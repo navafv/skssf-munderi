@@ -48,7 +48,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let controller = new AbortController()
-    restore(controller.signal)
+    const initial = controller.signal
+    queueMicrotask(() => { if (!initial.aborted) restore(initial) })
     function recheck(seal = false) {
       controller.abort()
       controller = new AbortController()

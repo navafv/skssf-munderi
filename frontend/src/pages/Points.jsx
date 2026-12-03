@@ -14,7 +14,7 @@ import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
-import { OptionList } from './ActivityConfigPage'
+import { OptionList } from '../components/ui'
 
 const endpoint = 'points/options/'
 const references = [

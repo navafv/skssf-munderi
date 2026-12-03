@@ -5,7 +5,7 @@ import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { Dropdown } from '../components/overlays'
 import { Badge, Button, Card, Checkbox, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
-import { apiRequest } from '../lib/api'
+import { apiRequest, subscribeRead } from '../lib/api'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
 import { useAuth } from '../lib/auth'
@@ -21,58 +21,92 @@ function useRead(onSaved) {
   const [error, setError] = useState(null)
   const { busy, submit } = useSubmission()
   function read(item, open) {
-    submit(async () => {
+    return submit(async () => {
       setError(null)
       try {
         const data = await apiRequest(root + (item ? item.id + '/read/' : 'read-all/'), { method: 'POST', body: { open } })
         window.dispatchEvent(new Event(refresh))
         onSaved?.()
-        if (data.destination) navigate(data.destination)
+        const destination = typeof data.destination === 'string' &&
+          /^\/(events|assigned-events|activities|my-activities|points|my-points|announcements|committees)(?:[/?]|$)/u.test(data.destination)
+        if (destination) navigate(data.destination)
         else if (open) setError(new Error('The related record is no longer available.'))
-      } catch (failure) { setError(failure) }
+        return !open || destination
+      } catch (failure) {
+        if (failure.name !== 'AbortError') setError(failure)
+        return false
+      }
     })
   }
   return { busy, error, read }
 }
 
 export function NotificationBell() {
-  const [data, setData] = useState({ unread: 0, recent: [] })
+  const [data, setData] = useState(null)
+  const [failure, setFailure] = useState(null)
+  const [retry, setRetry] = useState(0)
+  const { timezone } = useBranding()
   const action = useRead()
   useEffect(() => {
-    let controller
+    let pending
+    let needsRefresh = false
+    function cancel() { pending?.release(); pending = null }
     function load() {
       if (document.hidden || !navigator.onLine) {
-        controller?.abort()
+        cancel()
         return
       }
-      controller?.abort()
-      controller = new AbortController()
-      apiRequest(root + 'badge/', { signal: controller.signal, notifySession: false }).then(setData).catch(() => {})
+      if (pending) return
+      const request = subscribeRead(root + 'badge/')
+      pending = request
+      request.promise.then((response) => {
+        if (pending !== request) return
+        setData(response); setFailure(null)
+      }, (error) => {
+        if (pending === request && error.name !== 'AbortError') setFailure(error)
+      }).finally(() => {
+        if (pending !== request) return
+        cancel()
+        if (needsRefresh) {
+          needsRefresh = false
+          load()
+        }
+      })
+    }
+    function refreshBadge() {
+      if (pending) needsRefresh = true
+      else load()
     }
     load()
     const poll = window.setInterval(load, 60000)
     document.addEventListener('visibilitychange', load)
-    window.addEventListener(refresh, load)
+    window.addEventListener(refresh, refreshBadge)
     window.addEventListener('online', load)
     window.addEventListener('offline', load)
     return () => {
-      controller?.abort()
+      cancel()
       window.clearInterval(poll)
       document.removeEventListener('visibilitychange', load)
-      window.removeEventListener(refresh, load)
+      window.removeEventListener(refresh, refreshBadge)
       window.removeEventListener('online', load)
       window.removeEventListener('offline', load)
     }
-  }, [])
-  return <Dropdown label={`Notifications, ${data.unread} unread`}
-    trigger={<><Bell aria-hidden="true" />{data.unread > 0 && <Badge tone="info">{data.unread}</Badge>}</>}>
-    {(close) => <>
-      <FormError error={action.error} />
-      {data.recent.length === 0 && <p className="menu-item">No recent notifications</p>}
-      {data.recent.map((item) => <button key={item.id} className="menu-item" type="button" disabled={action.busy}
-        onClick={() => { action.read(item, true); close() }}>{item.read_at ? '' : '● '}{item.title}</button>)}
+  }, [retry])
+  return <Dropdown label={data && !failure ? `Notifications, ${data.unread} unread` : 'Notifications'}
+    trigger={<><Bell aria-hidden="true" />{!failure && data?.unread > 0 && <Badge tone="info">{data.unread}</Badge>}</>}>
+    {(close) => <div className="notice-menu">
+      <SectionHeader title="Notifications" />
+      <FormError error={action.error || failure} />
+      {failure && <Button tone="quiet" onClick={() => { setFailure(null); setRetry((value) => value + 1) }}>Retry notifications</Button>}
+      {!data && !failure && <p role="status" className="muted">Checking for notifications…</p>}
+      {data?.recent.length === 0 && <p className="muted">No recent notifications.</p>}
+      {data?.recent.map((item) => <button key={item.id} className="menu-item notice-item" type="button" disabled={action.busy}
+        onClick={async () => { if (await action.read(item, Boolean(item.resource))) close() }}>
+        <span><strong>{item.title}</strong><br /><time dateTime={item.created_at}>{formatActivityTime(item.created_at, timezone)}</time></span>
+        {!item.read_at && <Badge tone="info">Unread</Badge>}
+      </button>)}
       <Button to="/notifications" tone="quiet" onClick={close}>View all notifications</Button>
-    </>}
+    </div>}
   </Dropdown>
 }
 

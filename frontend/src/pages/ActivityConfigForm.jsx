@@ -9,7 +9,8 @@ import { apiRequest } from '../lib/api'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
-import { ConfigError, OptionList } from './ActivityConfigPage'
+import { ConfigError } from './ActivityConfigPage'
+import { OptionList } from '../components/ui'
 
 export function ActivityConfigFormPage() {
   const { section, id } = useParams()
@@ -208,7 +209,7 @@ export function ScoringFields({ draft, setting, allowNonScoring = false }) {
       </Select>
       {settings.mode && <Input key={amount} label={settingLabels[amount]} type="number" min={0} max={10000} step=".01"
         required value={settings[amount] ?? ''} onChange={(event) => setting(amount, event.target.value)} />}
-      <Input label="Late deduction (optional)" type="number" min={0} max={settings[amount] || 10000} step=".01"
+      <Input label="Late deduction (optional)" type="number" min={0} max={settings[amount] == null || settings[amount] === '' ? 10000 : settings[amount]} step=".01"
         value={settings.late_deduction ?? ''} onChange={(event) => setting('late_deduction', event.target.value)} />
     </div>}
   </section>

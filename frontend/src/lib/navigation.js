@@ -13,6 +13,7 @@ const committees = { path: "/committees", label: "Committees", icon: UsersRound 
 const myCommittee = { ...committees, label: 'My Committee' }
 const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
 const events = { path: "/events", label: "Events", icon: CalendarDays }
+const zoneCalendar = { path: '/events/calendar', label: 'Calendar', icon: CalendarDays }
 const assignedEvents = { path: '/assigned-events', label: 'Assigned Events', icon: List }
 const eventCalendar = { path: '/assigned-events/calendar', label: 'Event Calendar', icon: CalendarDays }
 const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
@@ -31,16 +32,31 @@ const password = { path: '/account/password', label: 'Change password', icon: Lo
 
 export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 
+const zoneGroups = [
+  { title: 'Workspace', items: [dashboard] },
+  { title: 'Organization', items: [clusters, units, committees, accounts] },
+  { title: 'Programs', items: [events, zoneCalendar, submittedActivities, configuration] },
+  { title: 'Performance', items: [points, rankings, analytics, reports] },
+  { title: 'Communications', items: [announcements, notifications] },
+  { title: 'Administration', items: [activity, zoneSettings, accountSettings] },
+]
+const localGroups = [
+  { title: 'Workspace', items: [dashboard, profile, myCommittee] },
+  { title: 'Programs', items: [assignedEvents, eventCalendar, myActivities] },
+  { title: 'Performance', items: [myPoints, rankings, performance, myReports] },
+  { title: 'Communications', items: [announcements, notifications] },
+  { title: 'Account', items: [accountSettings] },
+]
+
 export function navigationFor(user) {
-  if (!user) return [home]
-  if (user.must_change_password) return [password]
-  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, submittedActivities, rankings, analytics, reports, announcements, notifications, points, accounts, configuration, activity, zoneSettings]
-  return [dashboard, assignedEvents, eventCalendar, myActivities, rankings, performance, myPoints, myReports, announcements, notifications, profile, myCommittee, accountSettings]
+  if (!user) return [{ title: 'Portal', items: [home] }]
+  if (user.must_change_password) return [{ title: 'Account', items: [password] }]
+  return user.role === 'zone' ? zoneGroups : localGroups
 }
 
 export function breadcrumbsFor(path, temporary, role) {
   const committee = role === 'zone' ? committees : myCommittee
-  const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
+  const item = [dashboard, clusters, units, committee, events, zoneCalendar, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
     configuration, activity, zoneSettings, profile, performance, notifications, announcements, role === 'zone' ? reports : myReports, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {

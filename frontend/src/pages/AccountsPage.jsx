@@ -1,11 +1,12 @@
 import { KeyRound, Pencil, Plus, Search, ShieldCheck, ShieldOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { FormError } from '../components/AuthForm'
+import { fieldError, FormError } from '../components/AuthForm'
 import { OrganizationPicker } from '../components/OrganizationPicker'
 import { ConfirmDialog, RowActions } from '../components/overlays'
 import { useToast } from '../components/Toast'
 import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
+import { useData } from '../lib/useData'
 import { useAuth } from '../lib/auth'
 import { roleNames } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
@@ -42,9 +43,9 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
     <h2 ref={heading} tabIndex={-1}>{account.id ? 'Edit account' : 'Create account'}</h2>
     <FormError error={error} />
     <form className="stack" onSubmit={onSave}>
-      <div className="form-grid">
+      <fieldset className="form-grid" disabled={busy}>
         {textFields.map(([name, label, type, maxLength]) => (
-          <Input key={name} {...{ name, label, type, maxLength }} autoComplete="off" value={draft[name]}
+          <Input key={name} {...{ name, label, type, maxLength }} autoComplete="off" value={draft[name]} error={fieldError(error, name)}
             onChange={(event) => field(name, event.target.value)} required={name === 'username'} />
         ))}
         {!scope && <Select label="Role" name="role" value={draft.role} onChange={(event) => {
@@ -54,8 +55,8 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
         {!scope && <OrganizationPicker key={draft.role} role={draft.role} selected={draft.organization_id}
           label={account.organization?.name} onSelect={(value) => field('organization_id', value)} />}
 
-      </div>
-      <Checkbox label="Active account" name="is_active" checked={draft.is_active}
+      </fieldset>
+      <Checkbox label="Active account" name="is_active" checked={draft.is_active} disabled={busy}
         onChange={(event) => field('is_active', event.target.checked)} />
       <div className="actions">
         <Button type="submit" busy={busy}>{busy ? 'Saving…' : 'Save account'}</Button>
@@ -70,9 +71,6 @@ export function AccountsPage({ scope }) {
   const { user, restore } = useAuth()
   const toast = useToast()
   const [filters, setFilters] = useState(filtersDefault)
-  const [revision, setRevision] = useState(0)
-  const [list, setList] = useState(null)
-  const [listError, setListError] = useState(null)
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState(null)
   const [decision, setDecision] = useState(null)
@@ -84,18 +82,7 @@ export function AccountsPage({ scope }) {
   const { confirm, dialog } = useUnsaved(dirty)
   const { confirm: discardReason } = useUnsaved(Boolean(decision && reason))
 
-  useEffect(() => {
-    const controller = new AbortController()
-    setList(null)
-    setListError(null)
-    const query = new URLSearchParams(filters)
-    apiRequest(`${root}?${query}`, { signal: controller.signal }).then((result) => {
-      if (!controller.signal.aborted) setList(result)
-    }).catch((error) => {
-      if (!controller.signal.aborted) setListError(error)
-    })
-    return () => controller.abort()
-  }, [root, filters, revision])
+  const { data: list, error: listError, reload } = useData(root + '?' + new URLSearchParams(filters))
 
   function openForm(account) {
     confirm(() => {
@@ -116,7 +103,7 @@ export function AccountsPage({ scope }) {
     })
   }
 
-  function refresh() { setRevision((value) => value + 1) }
+  function refresh() { reload() }
 
   function save(fields, account, statusOnly = false) {
     submit(async () => {
@@ -202,7 +189,7 @@ export function AccountsPage({ scope }) {
       <Button type="submit" tone="secondary" icon={Search}>Apply filters</Button>
     </FilterBar>
     {listError && <ErrorState description={listError.message}
-      action={<Button tone="secondary" onClick={() => setFilters((value) => ({ ...value, page: 1 }))}>Reload accounts</Button>} />}
+      action={<Button tone="secondary" onClick={() => filters.page === 1 ? reload() : setFilters((value) => ({ ...value, page: 1 }))}>Reload accounts</Button>} />}
     {!list && !listError && <Skeleton label="Loading accounts…" />}
     {list?.results.length === 0 && <EmptyState title="No accounts found" description="Try a different search or filter." />}
     {list?.results.length > 0 && <Card className="directory">

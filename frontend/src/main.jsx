@@ -123,9 +123,9 @@ const router = createBrowserRouter([{
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ThemeProvider>
-      <ToastProvider>
-        <BrandingProvider><AuthProvider><RouterProvider router={router} /></AuthProvider></BrandingProvider>
-      </ToastProvider>
+      <BrandingProvider>
+        <AuthProvider><ToastProvider><RouterProvider router={router} /></ToastProvider></AuthProvider>
+      </BrandingProvider>
     </ThemeProvider>
   </StrictMode>,
 )

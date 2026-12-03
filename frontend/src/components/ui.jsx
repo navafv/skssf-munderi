@@ -1,10 +1,11 @@
-import { AlertCircle, Ban, ChevronLeft, ChevronRight, CircleCheck, Image, Inbox, LoaderCircle, Search, Upload } from 'lucide-react'
+import { AlertCircle, Ban, ChevronLeft, ChevronRight, CircleCheck, Image, Inbox, LoaderCircle, Search, SlidersHorizontal, Upload } from 'lucide-react'
 import { useId, useState } from 'react'
 import { Link } from 'react-router'
 
 export function Button({ to, href, tone = 'primary', icon: Icon, children, className = '', type = 'button', busy = false, disabled, ...props }) {
   const content = <>{busy ? <LoaderCircle className="spin" aria-hidden="true" /> : Icon && <Icon aria-hidden="true" />}{children}</>
   const classes = `button button--${tone} ${className}`
+  if ((to || href) && (disabled || busy)) return <span className={classes} role="link" aria-disabled="true" aria-busy={busy || undefined} aria-label={props['aria-label']}>{content}</span>
   if (to) return <Link className={classes} to={to} {...props}>{content}</Link>
   if (href) return <a className={classes} href={href} {...props}>{content}</a>
   return <button className={classes} type={type} disabled={disabled || busy} aria-busy={busy || undefined} {...props}>{content}</button>
@@ -22,31 +23,43 @@ export function Badge({ tone = 'neutral', children }) {
   return <span className={`badge badge--${tone}`}>{children}</span>
 }
 
-export function FormField({ id: suppliedId, label, hint, error, children }) {
+export function FormField({ id: suppliedId, label, hint, error, required, children }) {
   const fallbackId = useId()
   const id = suppliedId ?? fallbackId
   const detailsId = `${id}-details`
   return (
     <div className="form-field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{label}{required && <span aria-hidden="true" className="required-marker"> *</span>}</label>
       {children({ id, 'aria-describedby': hint || error ? detailsId : undefined, 'aria-invalid': error ? true : undefined })}
       {(hint || error) && <span id={detailsId} className={error ? 'field-error' : 'muted'}>{error || hint}</span>}
     </div>
   )
 }
 
-function Control({ as: Tag = 'input', label, hint, error, id, children, ...props }) {
+function Control({ as: Tag = 'input', label, hint, error, id, required, children, ...props }) {
   return (
-    <FormField {...{ label, hint, error, id }}>
-      {(attributes) => <Tag className="input" {...attributes} {...props}>{children}</Tag>}
+    <FormField {...{ label, hint, error, id, required }}>
+      {(attributes) => <Tag className="input" {...attributes} {...props} required={required}>{children}</Tag>}
     </FormField>
   )
 }
 
 export function Input(props) { return <Control {...props} /> }
 export function DateInput(props) { return <Control {...props} type="date" /> }
+export function DateTimeInput(props) { return <Control {...props} type="datetime-local" /> }
 export function Textarea(props) { return <Control as="textarea" rows={4} {...props} /> }
 export function Select(props) { return <Control as="select" {...props} /> }
+export function OptionList({ entries }) {
+  return Object.entries(entries).map(([value, label]) => <option key={value} value={value}>{label}</option>)
+}
+
+export function SearchableSelect({ search, footer, children, ...props }) {
+  return <div className="stack compact-stack">
+    {search && <SearchField maxLength={150} {...search} />}
+    <Select {...props}>{children}</Select>
+    {footer}
+  </div>
+}
 
 function Choice({ type, label, ...props }) {
   return <label className="choice"><input type={type} {...props} /><span>{label}</span></label>
@@ -63,7 +76,25 @@ export function SearchField({ label = 'Search', ...props }) {
 }
 
 export function FilterBar({ children, ...props }) {
-  return <form className="card filter-bar" role="search" {...props}>{children}</form>
+  return <section className="card filter-panel" aria-label="Filters">
+    <div className="filter-panel-label"><SlidersHorizontal aria-hidden="true" /><span>Filters</span></div>
+    <form className="filter-bar" role="search" {...props}>{children}</form>
+  </section>
+}
+
+export function ViewSwitch({ value, onChange, choices, label = 'View' }) {
+  return <div className="view-switch" role="group" aria-label={label}>
+    {choices.map(({ value: key, label: title, icon }) => <Button key={key} icon={icon} tone="quiet"
+      aria-pressed={value === key} onClick={() => onChange(key)}>{title}</Button>)}
+  </div>
+}
+
+export function LinkTabs({ items, current, label }) {
+  return <nav className="link-tabs" aria-label={label}>
+    {items.map(({ id, to, label: title }) => <Link key={id} to={to} aria-current={id === current ? 'page' : undefined}>
+      {title}
+    </Link>)}
+  </nav>
 }
 
 export function Pagination({ page, count, previous, next, onChange }) {

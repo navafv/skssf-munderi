@@ -13,6 +13,10 @@ function validationMessages(value, field = '') {
   return [field ? `${field}: ${value}` : value]
 }
 
+export function fieldError(error, name) {
+  return validationMessages(error?.details?.[name]).join(' ') || undefined
+}
+
 export function FormError({ error }) {
   if (!error) return null
   const messages = validationMessages(error.details)

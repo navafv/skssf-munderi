@@ -1,6 +1,7 @@
 import { ExternalLink, Instagram } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { OptionList, SettingsDetails } from '../pages/ActivityConfigPage'
+import { SettingsDetails } from '../pages/ActivityConfigPage'
+import { OptionList } from './ui'
 import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Pagination, SearchField, SectionHeader, Select, Skeleton } from './ui'
 import { ActivityStatus, DeadlineIndicator } from './presentation'
 import { formatActivityTime } from '../lib/branding'

@@ -38,10 +38,11 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
   }, [queue.length, editor, onDirty])
 
   function append(files, kind) {
-    const next = files.map((file) => ({ key: crypto.randomUUID(), file, kind }))
-    setQueue((current) => [...current, ...next].slice(0, 30))
+    const slots = Math.max(0, 30 - queue.length)
+    const next = files.slice(0, slots).map((file) => ({ key: crypto.randomUUID(), file, kind }))
+    setQueue((current) => [...current, ...next])
     setFileKey((key) => key + 1)
-    setFailure(null)
+    setFailure(files.length > slots ? new Error('The upload queue holds up to 30 files. Upload or remove queued files before adding more.') : null)
   }
 
   function replaceRow(rows, asset) {

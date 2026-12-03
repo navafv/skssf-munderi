@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { RichTextField } from '../components/RichTextField'
 import { FormError } from '../components/AuthForm'
 import { EventError, EventText, ReferenceCards } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
-import { Badge, Button, Card, Checkbox, DataTable, EmptyState, FileUpload, FilterBar, ImagePreview, Input,
-  PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Badge, Button, Card, Checkbox, DateTimeInput, DataTable, EmptyState, FileUpload, FilterBar, ImagePreview, Input,
+  PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { formatActivityTime, useBranding } from '../lib/branding'
@@ -201,14 +202,14 @@ function AnnouncementForm({ initial, refresh }) {
     <form onSubmit={save} className="stack">
       <fieldset disabled={busy} className="stack">
         <Input label="Title" required maxLength={150} value={form.title} onChange={(event) => change('title', event.target.value)} />
-        <Textarea label="Message" required maxLength={16000} value={form.message} hint="Use headings, lists, and bold text."
+        <RichTextField label="Message" required maxLength={16000} value={form.message}
           onChange={(event) => change('message', event.target.value)} />
         <div className="form-grid">
           <Select label="Priority" value={form.priority} onChange={(event) => change('priority', event.target.value)}>
             {['normal', 'high', 'urgent'].map((key) => <option key={key}>{key}</option>)}</Select>
           <Checkbox label="Featured" checked={form.featured} onChange={(event) => change('featured', event.target.checked)} />
-          <Input label={`Scheduled visibility (${timezone})`} type="datetime-local" value={form.scheduled_at} onChange={(event) => change('scheduled_at', event.target.value)} />
-          <Input label={`Expires (${timezone})`} type="datetime-local" value={form.expires_at} onChange={(event) => change('expires_at', event.target.value)} />
+          <DateTimeInput label={`Scheduled visibility (${timezone})`} value={form.scheduled_at} onChange={(event) => change('scheduled_at', event.target.value)} />
+          <DateTimeInput label={`Expires (${timezone})`} value={form.expires_at} onChange={(event) => change('expires_at', event.target.value)} />
           <Select label="Organization type" value={form.target_type} onChange={(event) => change('target_type', event.target.value)}>
             <option value="both">Cluster and Unit</option><option value="cluster">Cluster</option><option value="unit">Unit</option>
           </Select>

@@ -6,7 +6,7 @@ import { FormError } from '../components/AuthForm'
 import { CommitteeSummary } from "../components/CommitteeFields"
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FileUpload, FilterBar, ImagePreview, Input, Loading, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FileUpload, FilterBar, ImagePreview, Input, LinkTabs, Loading, PageHeader, Pagination, SearchField, SearchableSelect, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -38,22 +38,32 @@ function Failure({ error, reload }) {
 
 function ClusterPicker({ value, onChange, selectedName, activeOnly, required, name = 'cluster' }) {
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [picked, setPicked] = useState(null)
   const { data, error, reload } = useData(apiRoot('cluster') + '?' + new URLSearchParams({
-    search, ...(activeOnly ? { status: 'active' } : {}),
-  }))
+    search, page, ...(activeOnly ? { status: 'active' } : {}),
+  }), { delay: search ? 250 : 0 })
   const options = data?.results ?? []
-  return <div className="stack compact-stack">
-    <SearchField label="Find a Cluster" placeholder="Search by name or code" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={150} />
-    <Select label={required ? 'Parent Cluster' : 'Cluster filter'} {...{ name, required, value }}
-      onChange={(event) => onChange(event.target.value)}>
-      <option value="">{required ? 'Select a Cluster' : 'All Clusters'}</option>
-      {value && !options.some((item) => String(item.id) === String(value)) && <option value={value}>{selectedName || `Cluster #${value}`}</option>}
-      {options.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}
-    </Select>
-    {!data && !error && <Loading label="Finding Clusters…" />}
-    {error && <Alert tone="danger" action={<Button tone="quiet" onClick={reload}>Retry</Button>}>{error.message}</Alert>}
-    {data?.next && <small className="muted">Showing the first 20 matches. Refine your search to find other Clusters.</small>}
-  </div>
+  const searchProps = { label: 'Find a Cluster', placeholder: 'Search by name or code', value: search,
+    onChange: (event) => { setSearch(event.target.value); setPage(1) } }
+  return <SearchableSelect search={searchProps} label={required ? 'Parent Cluster' : 'Cluster filter'}
+    {...{ name, required, value }} onChange={(event) => {
+      const next = event.target.value
+      const record = options.find((item) => String(item.id) === next)
+      if (record) setPicked({ id: next, name: record.name })
+      onChange(next)
+    }} footer={<>
+      {!data && !error && <Loading label="Finding Clusters…" />}
+      {error && <Alert tone="danger" action={<Button tone="quiet" onClick={() => page === 1 ? reload() : setPage(1)}>Retry</Button>}>{error.message}</Alert>}
+      {data?.count === 0 && <p className="muted">No matching Clusters.</p>}
+      {(data?.previous || data?.next) && <Pagination {...data} {...{ page }} onChange={setPage} />}
+    </>}>
+    <option value="">{required ? 'Select a Cluster' : 'All Clusters'}</option>
+    {value && !options.some((item) => String(item.id) === String(value)) && <option value={value}>
+      {(picked?.id === String(value) && picked.name) || selectedName || 'Cluster #' + value}
+    </option>}
+    {options.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}
+  </SearchableSelect>
 }
 
 function OrganizationDirectory({ kind, cluster, clusterName }) {
@@ -181,7 +191,10 @@ function OrganizationDetail({ kind, id }) {
   const path = `${apiRoot(kind)}${id}/`
   const base = routeRoot(kind)
   const { data, error, reload } = useData(path)
-  const tab = params.get('tab') || 'profile'
+  const tabs = [['profile', 'Profile'], ...(kind === 'cluster' ? [['units', 'Units']] : []),
+    ['accounts', 'Accounts'], ['history', 'History'], ['performance', 'Performance']]
+  const requestedTab = params.get('tab')
+  const tab = tabs.some(([key]) => key === requestedTab) ? requestedTab : 'profile'
   if (error) return <Failure {...{ error, reload }} />
   if (!data) return <Skeleton label="Loading organization…" />
   const scope = { id, kind }
@@ -189,11 +202,7 @@ function OrganizationDetail({ kind, id }) {
   return <section className="stack">
     <PageHeader title={data.name} description={`${labels[kind]} · ${data.code}`}
       actions={<><Button to={base} tone="quiet" icon={ArrowLeft}>Directory</Button><Button to={`${base}/${id}/edit`} icon={Pencil}>Edit profile</Button></>} />
-    <nav className="actions" aria-label="Organization details">
-      {[['profile', 'Profile'], ...(kind === 'cluster' ? [['units', 'Units']] : []),
-        ['accounts', 'Accounts'], ['history', 'History'], ['performance', 'Performance']].map(([value, label]) =>
-        <Button key={value} to={`?tab=${value}`} tone={tab === value ? 'primary' : 'secondary'} aria-current={tab === value ? 'page' : undefined}>{label}</Button>)}
-    </nav>
+    <LinkTabs label="Organization details" current={tab} items={tabs.map(([id, label]) => ({ id, label, to: `?tab=${id}` }))} />
     {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={scope} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
       tab === 'units' && kind === 'cluster' ? <OrganizationDirectory kind="unit" cluster={id} clusterName={data.name} /> : <>
         <ProfileCard record={data} />

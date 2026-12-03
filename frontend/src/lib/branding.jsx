@@ -27,15 +27,15 @@ function accessibleColor(hex, reference, dark) {
 }
 
 export function BrandingProvider({ children }) {
-  const { data, reload } = useData('branding/')
+  const { data, reload } = useData('branding/', { publicRead: true })
   const [override, setOverride] = useState(null)
   const brand = { ...defaults, ...data, ...override }
   useEffect(() => {
     document.title = brand.portal_title || defaults.portal_title
     const style = document.documentElement.style
     if (/^#[a-f\d]{6}$/i.test(brand.brand_color ?? '')) {
-      style.setProperty('--configured-light', accessibleColor(brand.brand_color, '#e3f1e7', false))
-      style.setProperty('--configured-dark', accessibleColor(brand.brand_color, '#274335', true))
+      style.setProperty('--configured-light', accessibleColor(brand.brand_color, '#e4f5ec', false))
+      style.setProperty('--configured-dark', accessibleColor(brand.brand_color, '#203e34', true))
     } else {
       style.removeProperty('--configured-light')
       style.removeProperty('--configured-dark')
@@ -50,8 +50,10 @@ export function BrandingProvider({ children }) {
 
 export function useBranding() { return useContext(BrandingContext) }
 
-export function formatActivityTime(value, timezone) {
+export function formatActivityTime(value, timezone = defaults.timezone) {
   const options = { dateStyle: 'medium', timeStyle: 'short' }
-  try { return new Intl.DateTimeFormat('en-IN', { ...options, timeZone: timezone }).format(new Date(value)) }
-  catch { return new Intl.DateTimeFormat('en-IN', { ...options, timeZone: 'Asia/Kolkata' }).format(new Date(value)) }
+  if (!value) return '—'
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return 'Invalid date'
+  return new Intl.DateTimeFormat('en-IN', { ...options, timeZone: timezone || defaults.timezone }).format(date)
 }

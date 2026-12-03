@@ -1,9 +1,10 @@
 import { ArrowRight, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, Outlet, useSearchParams } from 'react-router'
-import { FormError } from '../components/AuthForm'
+import { fieldError, FormError } from '../components/AuthForm'
 import { AccessDenied, Alert, Avatar, Badge, Button, Card, ErrorState, Input, PageHeader, SectionHeader, Skeleton, TextLink } from '../components/ui'
 import { useAuth } from '../lib/auth'
+import { useBranding } from '../lib/branding'
 import { profileName, roleNames } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -22,6 +23,7 @@ export function ProtectedRoute({ allowTemporary = false, zoneOnly = false, organ
 export function LoginPage() {
   const { user, loading, expired, signIn } = useAuth()
   const [query] = useSearchParams()
+  const { name } = useBranding()
   const [error, setError] = useState(null)
   const { busy, submit } = useSubmission()
 
@@ -52,12 +54,12 @@ export function LoginPage() {
         {expired && <Alert>Your session expired. Sign in to continue.</Alert>}
         <form className="form-stack" onSubmit={onSubmit}>
           <FormError error={error} />
-          <Input label="Username" name="username" autoComplete="username" maxLength={150} required />
-          <Input label="Password" name="password" autoComplete="current-password" type="password" maxLength={1024} required />
+          <Input label="Username" name="username" autoComplete="username" maxLength={150} error={fieldError(error, 'username')} disabled={busy} required />
+          <Input label="Password" name="password" autoComplete="current-password" type="password" maxLength={1024} error={fieldError(error, 'password')} disabled={busy} required />
           <Button type="submit" busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
         </form>
       </Card>
-      <div className="auth-side" aria-hidden="true"><ShieldCheck /></div>
+      <aside className="auth-side"><span className="symbol"><ShieldCheck aria-hidden="true" /></span><h2>{name}</h2><p>Zone, Cluster and Unit workspace</p></aside>
     </div>
   )
 }
@@ -120,9 +122,11 @@ export function PasswordPage() {
         <form className="form-stack" onSubmit={onSubmit}
           onChange={(event) => setDirty(Array.from(new FormData(event.currentTarget).values()).some(Boolean))}>
           <FormError error={error} />
-          <Input label="Current password" name="current_password" type="password" autoComplete="current-password" maxLength={1024} required />
-          <Input label="New password" name="new_password" type="password" autoComplete="new-password" maxLength={1024} required />
-          <Input label="Confirm new password" name="confirmation" type="password" autoComplete="new-password" maxLength={1024} required />
+          <Input label="Current password" name="current_password" type="password" autoComplete="current-password" maxLength={1024}
+            error={fieldError(error, 'current_password')} disabled={busy} required />
+          <Input label="New password" name="new_password" type="password" autoComplete="new-password" maxLength={1024}
+            error={fieldError(error, 'new_password')} disabled={busy} required />
+          <Input label="Confirm new password" name="confirmation" type="password" autoComplete="new-password" maxLength={1024} disabled={busy} required />
           <Button type="submit" icon={KeyRound} busy={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
         </form>
       </Card>

@@ -1,7 +1,7 @@
 import { DashboardAnnouncements } from "./Announcements"
 import { DashboardPerformance } from "./Analytics"
 import { Building2, Network, Plus } from 'lucide-react'
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, SectionHeader, Skeleton } from '../components/ui'
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, SectionHeader, Skeleton, StatCard } from '../components/ui'
 import { roleNames } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { ActivityTable } from './ActivityPage'
@@ -13,6 +13,11 @@ export function ZoneDashboard() {
   if (error) return <ErrorState description={error.message} action={<Button onClick={reload}>Reload dashboard</Button>} />
   if (!data) return <Skeleton label="Loading Zone statistics…" />
   return <div className="stack">
+    <div className="event-metrics">
+      <StatCard title="Active Clusters" value={data.clusters.active} icon={Network} />
+      <StatCard title="Active Units" value={data.units.active} icon={Building2}
+        detail={data.blocked_active_units > 0 ? `${data.blocked_active_units} blocked by a parent Cluster` : undefined} />
+    </div>
     <div className="dashboard-grid">
       {[['clusters', 'Clusters', Network], ['units', 'Units', Building2]].map(([kind, title, Icon]) => (
         <Card className="stack" key={kind}>
@@ -23,6 +28,8 @@ export function ZoneDashboard() {
         </Card>
       ))}
     </div>
+    <DashboardPerformance zone />
+    <DashboardAnnouncements />
     <Card className="stack">
       <SectionHeader title="Accounts by role" actions={<Button to="/accounts" tone="secondary">Manage accounts</Button>} />
       <div className="role-metrics">{Object.entries(roleNames).map(([role, label]) => <section key={role}>
@@ -39,8 +46,6 @@ export function ZoneDashboard() {
         { key: 'unit_count', label: 'Total Units' }, { key: 'accessible_units', label: 'Active with access' },
       ]} /> : <EmptyState title="No Clusters yet" />}
     </Card>
-    <DashboardAnnouncements />
-    <DashboardPerformance zone />
     <Card className="stack">
       <SectionHeader title="Recent administrative activity" actions={<Button to="/activity" tone="secondary">View activity log</Button>} />
       {data.activity.length ? <ActivityTable rows={data.activity} /> : <p className="muted">No administrative activity yet.</p>}

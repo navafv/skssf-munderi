@@ -42,12 +42,9 @@ export function ActivityEvidence({ media }) {
       <SectionHeader title="Activity photographs" />
       <PhotoGallery photos={photos.map((item) => ({
         id: item.id, src: item.thumbnail || item.url, alt: item.caption || item.title || 'Activity photograph',
-        caption: item.caption || item.title,
+        caption: item.caption || item.title, fullSize: item.url, fullSizeLabel: item.is_cover ? 'Open cover photo' : 'Open photo',
       }))} />
-      <div className="actions">{photos.map((item, index) => <Button key={item.id} href={item.url}
-        target="_blank" rel="noopener noreferrer" tone="quiet">
-        {item.is_cover ? 'Open cover photo' : `Open photo ${index + 1}`}
-      </Button>)}</div>
+
     </Card>}
     {documents.length > 0 && <Card className="stack">
       <SectionHeader title="Supporting documents" />

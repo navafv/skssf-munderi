@@ -1,11 +1,11 @@
 import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, LayoutGrid, List, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { OptionList } from './ActivityConfigPage'
+import { LinkTabs, OptionList } from '../components/ui'
 import { EventSubmissionAction } from "../components/ActivityParts"
 import { Deadline, EventError, EventStatus } from '../components/EventParts'
 import { EventCard } from '../components/presentation'
-import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
+import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { assignedViews, deadlineStates, eventLink, eventRoot, eventStates, localDate, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
@@ -112,11 +112,9 @@ function EventDirectory({ assigned, options, view }) {
       <Button to={`${root}/calendar`} tone="secondary" icon={CalendarDays}>Calendar</Button>
       {!assigned && <Button to="/events/new" icon={Plus}>Create event</Button>}
     </>} />
-    {assigned ? <nav className="actions" aria-label="Assigned event views">
-      {Object.entries(assignedViews).map(([value, label]) => <Button key={value}
-        to={value === 'all' ? root : `${root}?view=${value}`}
-        tone={value === view ? 'primary' : 'secondary'} aria-current={value === view ? 'page' : undefined}>{label}</Button>)}
-    </nav> : <EventStats />}
+    {assigned ? <LinkTabs label="Assigned event views" current={view}
+      items={Object.entries(assignedViews).map(([id, label]) => ({ id, label, to: id === 'all' ? root : `${root}?view=${id}` }))} />
+      : <EventStats />}
     {options.error && <EventError error={options.error} retry={options.reload} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()
@@ -135,10 +133,8 @@ function EventDirectory({ assigned, options, view }) {
       }} /></Select>
       <Button type="submit" tone="secondary">Apply filters</Button>
     </FilterBar>
-    <div className="actions" aria-label="Event view">
-      <Button icon={LayoutGrid} tone={mode === 'cards' ? 'primary' : 'secondary'} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')}>Cards</Button>
-      <Button icon={List} tone={mode === 'table' ? 'primary' : 'secondary'} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>Table</Button>
-    </div>
+    <ViewSwitch label="Event view" value={mode} onChange={setMode}
+      choices={[{ value: 'cards', label: 'Cards', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }]} />
     {error && <EventError error={error} retry={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))} />}
     {!data && !error && <Skeleton label="Loading events…" />}
     {data?.count === 0 && <EmptyState title={assigned ? 'No matching assigned events' : 'No matching events'}
@@ -155,6 +151,10 @@ function EventDirectory({ assigned, options, view }) {
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const monthPattern = /^(19[0-9]{2}|[2-9][0-9]{3})-(0[1-9]|1[0-2])$/u
 const markerLabels = { event: 'Event date', opens: 'Submissions open', due: 'Submission deadline' }
+const calendarCategories = {
+  events: 'Event dates', corrections: 'Correction deadlines', terms: 'Committee terms',
+  periods: 'Reporting periods', announcements: 'Announcements',
+}
 
 function calendarMarkers(events, day, timezone) {
   const markers = []
@@ -177,7 +177,8 @@ export function EventCalendarPage({ assigned = false }) {
   const [params, setParams] = useSearchParams()
   const requestedMonth = params.get('month') || ''
   const month = monthPattern.test(requestedMonth) && requestedMonth <= '9998-12' ? requestedMonth : ''
-  const category = params.get('category') || 'events'
+  const requestedCategory = params.get('category')
+  const category = Object.hasOwn(calendarCategories, requestedCategory) ? requestedCategory : 'events'
   const layout = params.get('layout') === 'agenda' ? 'agenda' : 'month'
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
@@ -219,11 +220,13 @@ export function EventCalendarPage({ assigned = false }) {
       const content = <>
         <Badge tone={kind === 'due' ? 'warning' : kind === 'opens' ? 'info' : 'neutral'}>{markerLabels[kind]}</Badge>
         <span>{event.title}{event.status === 'closed' && <small> · Closed</small>}</span>
-        {assigned && kind === "due" && <EventSubmissionAction event={event} compact />}
         {agenda && time && <time className="muted" dateTime={date || undefined}>{time}</time>}
       </>
-      return <Button key={`${event.id}-${kind}`} tone="quiet" className="calendar-entry"
-        to={eventLink(event.id, '', assigned) + (assigned ? navigation : '')}>{content}</Button>
+      return <div className="calendar-record" key={`${event.id}-${kind}`}>
+        <Button tone="quiet" className="calendar-entry"
+          to={eventLink(event.id, '', assigned) + (assigned ? navigation : '')}>{content}</Button>
+        {assigned && kind === 'due' && <EventSubmissionAction event={event} compact />}
+      </div>
     })
   }
 
@@ -238,17 +241,14 @@ export function EventCalendarPage({ assigned = false }) {
           if (monthPattern.test(event.target.value) && event.target.value <= '9998-12') update({ month: event.target.value })
         }} />
         <Button tone="secondary" icon={ChevronRight} onClick={() => shift(1)} disabled={displayed === '9998-12'}>Next month</Button>
+        <Button tone="quiet" onClick={() => update({ month: localDate(Date.now(), data?.timezone || timezone).slice(0, 7) })}>This month</Button>
       </div>
       <SectionHeader title={monthTitle} description={data?.timezone} />
       <Select label="Calendar category" value={category} onChange={(event) => update({ category: event.target.value })}>
-        <option value="events">Assigned event dates</option><option value="corrections">Correction deadlines</option>
-        <option value="terms">Committee terms</option><option value="periods">Reporting periods</option>
-        <option value="announcements">Announcements</option>
+        <OptionList entries={calendarCategories} />
       </Select>
-      <div className="actions" aria-label="Calendar layout">
-        <Button tone={layout === 'month' ? 'primary' : 'secondary'} aria-pressed={layout === 'month'} onClick={() => update({ layout: 'month', page })}>Month</Button>
-        <Button tone={layout === 'agenda' ? 'primary' : 'secondary'} aria-pressed={layout === 'agenda'} onClick={() => update({ layout: 'agenda', page })}>Agenda</Button>
-      </div>
+      <ViewSwitch label="Calendar layout" value={layout} onChange={(value) => update({ layout: value, page })}
+        choices={[{ value: 'month', label: 'Month', icon: CalendarDays }, { value: 'agenda', label: 'Agenda', icon: List }]} />
       {error && <EventError error={error} retry={() => page === 1 ? reload() : update({})} />}
       {!data && !error && <Skeleton label="Loading calendar…" />}
       {data?.count === 0 && <EmptyState title="No entries in this category this month" />}

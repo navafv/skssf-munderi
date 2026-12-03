@@ -89,12 +89,12 @@ export function RankingsPage() {
       actions={<Button to={zone ? '/analytics' : '/performance'} tone="secondary">{zone ? 'Analytics and comparisons' : 'My performance'}</Button>} />
     {zone && <div className="actions">{Object.entries(roles).map(([key, name]) =>
       <Button key={key} to={'/rankings?' + encode({ ...base, kind: key })} tone={kind === key ? 'primary' : 'secondary'}>{name}</Button>)}</div>}
-    <Card>
+    <Card><details className="metric-details"><summary>How the leaderboard is calculated</summary>
       <p>Ranks use signed ledger totals for one organization type. Equal totals share a rank, with the following rank skipping the tied places.
         Search and display order leave ranks intact. The current population requires an active organization and, for Units, an active parent.
         The historical population includes organizations that existed by the selected term, period, or calendar cutoff. Event rankings use the assignment roster,
         including withdrawn recipients only in historical mode. Calendar filters use the transaction date. Term and reporting-period filters use the saved attribution.</p>
-    </Card>
+    </details></Card>
     <FilterBar key={encode(base)} onSubmit={(event) => {
       event.preventDefault(); setParams([['kind', kind], ...formValues(event.currentTarget)])
     }}>
@@ -284,8 +284,18 @@ export function DashboardPerformance({ zone = false }) {
   return <section className="stack">
     <SectionHeader title="Performance" actions={<Button to={zone ? '/analytics' : '/performance'} tone="quiet">View performance analysis</Button>} />
     <Load {...{ result }} label="Loading performance…">{(data) => zone ? <>
-      <Metrics items={data.events} labels={{ published: 'Visible published events', ongoing: 'Ongoing events' }} />
-      <Metrics items={data.summary} labels={counts} /><Metrics items={data.points} labels={balances} />
+      <div className="event-metrics">
+        <StatCard title="Ongoing events" value={data.events.ongoing} />
+        <StatCard title="Pending review" value={data.summary.pending} />
+        <StatCard title="Corrections requested" value={data.summary.corrections} />
+        <StatCard title="Net points" value={data.points.net} />
+      </div>
+      <Card><details className="metric-details"><summary>All event, submission and ledger totals</summary>
+        <div className="stack">
+          <Metrics items={data.events} labels={{ published: 'Visible published events', ongoing: 'Ongoing events' }} />
+          <Metrics items={data.summary} labels={counts} /><Metrics items={data.points} labels={balances} />
+        </div>
+      </details></Card>
       {Object.entries(data.participation).map(([kind, row]) => <Card className="stack" key={kind}>
         <SectionHeader title={`${roles[kind]} participation`} />
         <Metrics items={row} labels={{ participating: 'Participating organizations', completed: 'Completed places', eligible: 'Eligible places',

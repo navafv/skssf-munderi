@@ -1,6 +1,6 @@
 import { DashboardAnnouncements } from "./Announcements"
 import { DashboardPerformance } from "./Analytics"
-import { Building2, CalendarDays, List, UsersRound } from 'lucide-react'
+import { Building2, CalendarDays, ClipboardList, List, UsersRound, Wallet } from 'lucide-react'
 import { Link } from 'react-router'
 import { Deadline, EventError, EventUpdateList } from '../components/EventParts'
 import { EventSubmissionAction } from "../components/ActivityParts"
@@ -21,8 +21,8 @@ export function OrganizationDashboard({ user }) {
   if (!data) return <Skeleton label="Loading organization dashboard…" />
   const { organization, committee, counts } = data
   return <section className="stack">
-    <PageHeader title="Dashboard" description={`Welcome, ${profileName(user)}.`} />
-    <Card className="stack">
+    <PageHeader title={`${roleNames[organization.kind]} dashboard`} description={`Welcome, ${profileName(user)}.`} />
+    <Card className="stack workspace-summary">
       <div className="organization-dashboard-header">
         {organization.logo_url && <div className="organization-logo">
           <ImagePreview src={organization.logo_url} alt={`${organization.name} logo`} />
@@ -41,23 +41,21 @@ export function OrganizationDashboard({ user }) {
         <Button to="/my-activities" tone="secondary">My Activities</Button>
       </div>
     </Card>
-    <div className="event-metrics">
-      {Object.entries(counts).map(([key, value]) => <Link key={key} to={viewLink(key)} className="event-metric-link">
-        <StatCard title={metricLabels[key]} value={value} />
-      </Link>)}
-    </div>
-    <div className="event-metrics">
-      <Link to="/my-activities" className="event-metric-link"><StatCard title="Total activities" value={data.activities.total} /></Link>
-      <Link to="/my-activities?status=draft" className="event-metric-link"><StatCard title="Draft activities" value={data.activities.draft} /></Link>
-      <Link to="/my-activities?status=pending" className="event-metric-link"><StatCard title="Pending review" value={data.activities.pending} /></Link>
-      <Link to="/my-activities?status=correction_requested" className="event-metric-link"><StatCard title="Corrections requested" value={data.activities.correction_requested} /></Link>
-      <Link to="/my-activities?status=approved" className="event-metric-link"><StatCard title="Approved activities" value={data.activities.approved} /></Link>
-      <Link to="/my-activities?status=rejected" className="event-metric-link"><StatCard title="Rejected activities" value={data.activities.rejected} /></Link>
-      <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.points.net} /></Link>
-      <Link to={root + "?view=pending_submission"} className="event-metric-link"><StatCard title="Pending event reports" value={data.activities.pending_assigned} /></Link>
-    </div>
-    <DashboardAnnouncements />
-    <DashboardPerformance />
+    <section className="stack">
+      <SectionHeader title="Needs your attention" />
+      <div className="event-metrics">
+        <Link to={viewLink('approaching')} className="event-metric-link">
+          <StatCard title="Due within seven days" value={counts.approaching} icon={CalendarDays} />
+        </Link>
+        <Link to={viewLink('pending_submission')} className="event-metric-link">
+          <StatCard title="Pending event reports" value={data.activities.pending_assigned} icon={ClipboardList} />
+        </Link>
+        <Link to="/my-activities?status=correction_requested" className="event-metric-link">
+          <StatCard title="Corrections requested" value={data.activities.correction_requested} icon={ClipboardList} />
+        </Link>
+        <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.points.net} icon={Wallet} /></Link>
+      </div>
+    </section>
     <div className="dashboard-grid">
       <Card className="stack">
         <SectionHeader title="Upcoming deadlines" actions={<Button to={viewLink('approaching')} tone="quiet">View deadlines</Button>} />
@@ -75,6 +73,26 @@ export function OrganizationDashboard({ user }) {
         </> : <p className="muted">There is no active committee term.</p>}
       </Card>
     </div>
+    <DashboardAnnouncements />
+    <DashboardPerformance />
+    <Card className="stack">
+      <details className="metric-details">
+        <summary>All assignment and report totals</summary>
+        <div className="metric-sections">
+          <section className="stack"><SectionHeader title="Assigned events" />
+            <div className="event-metrics">{Object.entries(counts).map(([key, value]) =>
+              <Link key={key} to={viewLink(key)} className="event-metric-link"><StatCard title={metricLabels[key]} value={value} /></Link>)}</div>
+          </section>
+          <section className="stack"><SectionHeader title="Activity reports" />
+            <div className="event-metrics">{[
+              ['total', 'Total activities'], ['draft', 'Draft activities'], ['pending', 'Pending review'],
+              ['approved', 'Approved activities'], ['rejected', 'Rejected activities'],
+            ].map(([key, title]) => <Link key={key} to={key === 'total' ? '/my-activities' : '/my-activities?status=' + key}
+              className="event-metric-link"><StatCard {...{ title }} value={data.activities[key]} /></Link>)}</div>
+          </section>
+        </div>
+      </details>
+    </Card>
     <section className="stack">
       <SectionHeader title="Featured assigned events" actions={<Button to={viewLink('featured')} tone="secondary">View featured events</Button>} />
       {data.featured_events.length ? <div className="event-cards">

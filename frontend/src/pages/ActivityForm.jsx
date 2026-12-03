@@ -4,9 +4,10 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
 import { ActivityChoice } from '../components/ActivityChoice'
 import { activityLink, activityPath, SubmissionChecklist } from '../components/ActivityParts'
-import { EventError, EventText } from '../components/EventParts'
+import { EventError } from '../components/EventParts'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useToast } from '../components/Toast'
+import { RichTextField } from '../components/RichTextField'
 import { Alert, Button, Card, DateInput, Input, PageHeader, SectionHeader, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { eventLink, eventPath, localDate } from '../lib/events'
@@ -141,9 +142,8 @@ function ActivityForm({ initialRecord, event, options, correction }) {
               onChange={(event) => update('end_date', event.target.value)} />
           </div>
           <Textarea label="Short summary" maxLength={500} value={fields.summary} onChange={(event) => update('summary', event.target.value)} />
-          <Textarea label="Formatted activity report" maxLength={16000} value={fields.report}
-            hint="Use # Heading, - list item, or **bold**." onChange={(event) => update('report', event.target.value)} />
-          {fields.report && <details className="config-revision"><summary>Report formatting preview</summary><EventText value={fields.report} /></details>}
+          <RichTextField label="Formatted activity report" maxLength={16000} value={fields.report}
+            onChange={(event) => update('report', event.target.value)} />
         </Card>
         {!inherited && <Card className="stack">
           <SectionHeader title="Activity classification" />

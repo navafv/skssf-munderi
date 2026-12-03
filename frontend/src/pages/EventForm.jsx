@@ -2,9 +2,10 @@ import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
-import { EventError, EventText, OrganizationPicker } from '../components/EventParts'
+import { EventError, OrganizationPicker } from '../components/EventParts'
 import { useToast } from '../components/Toast'
-import { Alert, Button, Card, Checkbox, IconButton, Input, PageHeader, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { RichTextField } from '../components/RichTextField'
+import { Alert, Button, Card, Checkbox, DateTimeInput, IconButton, Input, PageHeader, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
 import { scoringDefaults, scoringValues, submissionDefaults, submissionValues } from '../lib/activityConfiguration'
 import { apiRequest } from '../lib/api'
 import { eventLink, eventPath, localDateTime, targetTypes } from '../lib/events'
@@ -12,7 +13,7 @@ import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 import { ScoringFields, SubmissionFields } from './ActivityConfigForm'
-import { OptionList } from './ActivityConfigPage'
+import { OptionList } from '../components/ui'
 
 const textFields = [
   ['title', 'Event title', 150], ['reference_code', 'Reference code', 40],
@@ -129,10 +130,8 @@ function EventForm({ event, options }) {
           <Input key={key} {...{ label, maxLength }} value={draft[key]} required={['title', 'reference_code'].includes(key)}
             pattern={key === 'reference_code' ? '[A-Za-z0-9_\\-]+' : undefined} onChange={(event) => field(key, event.target.value)} />)}</div>
         <Textarea label="Short summary" value={draft.summary} maxLength={500} rows={2} onChange={(event) => field('summary', event.target.value)} />
-        {longFields.map(([key, label, maxLength]) => <Textarea key={key} {...{ label, maxLength }} value={draft[key]} required={key === 'description'}
-          hint={key === 'description' ? 'Use # Heading, - list item, or **bold**. HTML is unavailable.' : undefined}
+        {longFields.map(([key, label, maxLength]) => <RichTextField key={key} {...{ label, maxLength }} value={draft[key]} required={key === 'description'}
           onChange={(event) => field(key, event.target.value)} />)}
-        {draft.description && <details className="config-revision"><summary>Description preview</summary><EventText value={draft.description} /></details>}
         <Checkbox label="Featured event" checked={draft.featured} onChange={(event) => field('featured', event.target.checked)} />
       </Card>
       {!frozen && <>
@@ -158,7 +157,7 @@ function EventForm({ event, options }) {
               <option value="">No reporting period</option>{periods.map((item) =>
                 <option value={item.id} key={item.id}>{item.name} · {item.start_date} to {item.end_date}</option>)}
             </Select>
-            {dateFields.map(([key, label]) => <Input key={key} {...{ label }} type="datetime-local" value={draft[key]}
+            {dateFields.map(([key, label]) => <DateTimeInput key={key} {...{ label }} value={draft[key]}
               min={key === 'end_at' ? draft.start_at || undefined : key === 'deadline_at' ? [draft.end_at, draft.submission_opens_at].sort().at(-1) || undefined :
                 key === 'start_at' && term ? term.start_date + 'T00:00' : undefined}
               max={key === 'scheduled_at' ? draft.submission_opens_at || undefined : ['start_at', 'end_at'].includes(key) && term ? term.end_date + 'T23:59' : undefined}

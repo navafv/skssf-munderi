@@ -5,10 +5,10 @@ import { ActivityBadges, activityLink, activityStates, activityTypes } from '../
 import { ActivityChoice } from '../components/ActivityChoice'
 import { EventError } from '../components/EventParts'
 import { EventCard } from '../components/presentation'
-import { Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, PageHeader, Pagination, SearchField, Select, Skeleton, StatCard } from '../components/ui'
+import { Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, PageHeader, Pagination, SearchField, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
-import { OptionList } from './ActivityConfigPage'
+import { OptionList } from '../components/ui'
 
 const references = [
   ['wing', 'Wing', 'wings'], ['category', 'Category', 'categories'],
@@ -80,10 +80,8 @@ function ActivityDirectory({ zone, state, options }) {
         submitted_at: 'Earliest submitted', '-start_date': 'Latest activity date', title: 'Title A–Z', '-title': 'Title Z–A' }} /></Select>
       <Button type="submit" tone="secondary">Apply filters</Button>
     </FilterBar>
-    <div className="actions" aria-label="Activity view">
-      <Button icon={LayoutGrid} tone={mode === 'cards' ? 'primary' : 'secondary'} aria-pressed={mode === 'cards'} onClick={() => setMode('cards')}>Cards</Button>
-      <Button icon={List} tone={mode === 'table' ? 'primary' : 'secondary'} aria-pressed={mode === 'table'} onClick={() => setMode('table')}>Table</Button>
-    </div>
+    <ViewSwitch label="Activity view" value={mode} onChange={setMode}
+      choices={[{ value: 'cards', label: 'Cards', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }]} />
     {error && <EventError error={error} retry={() => filters.page === 1 ? reload() : setFilters((old) => ({ ...old, page: 1 }))} />}
     {!data && !error && <Skeleton label="Loading activities…" />}
     {data?.count === 0 && <EmptyState title="No matching activities" />}

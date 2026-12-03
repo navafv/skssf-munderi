@@ -105,7 +105,7 @@ function ReviewHistory({ activity, zone, timezone }) {
       <small>{formatActivityTime(decision.created_at, timezone)}{decision.actor && ` · ${decision.actor}`}</small>
       {decision.remarks && <p className="preserve-lines">{decision.remarks}</p>}
       {decision.correction_deadline && <p>Correction deadline {formatActivityTime(decision.correction_deadline, timezone)}</p>}
-      {decision.internal_notes && <p className="preserve-lines"><strong>Private Zone notes</strong> {decision.internal_notes}</p>}
+      {zone && decision.internal_notes && <p className="preserve-lines"><strong>Private Zone notes</strong> {decision.internal_notes}</p>}
       {decision.scoring && <PointsBreakdown scoring={decision.scoring} />}
       {decision.transaction && <div><Button tone="quiet" to={pointsLink(decision.transaction, zone)}>View points transaction</Button></div>}
     </article>)}

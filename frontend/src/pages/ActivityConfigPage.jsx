@@ -1,3 +1,4 @@
+import { LinkTabs, OptionList } from '../components/ui'
 import { ArrowLeft, Pencil, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, Outlet, useParams } from 'react-router'
@@ -24,10 +25,6 @@ export function statusOptions(policy, period) {
   return policy ? ['active', 'inactive'] : period ? ['open', 'closed', 'archived'] : ['active', 'inactive', 'archived']
 }
 
-export function OptionList({ entries }) {
-  return Object.entries(entries).map(([value, label]) => <option key={value} value={value}>{label}</option>)
-}
-
 export function ConfigError({ error, reload }) {
   return <ErrorState description={error.message} action={<Button tone="secondary" onClick={reload}>Try again</Button>} />
 }
@@ -36,10 +33,8 @@ export function ActivityConfigurationLayout() {
   const { section } = useParams()
   if (!Object.hasOwn(sections, section)) return <Navigate to={configLink('wings')} replace />
   return <section className="stack">
-    <nav className="actions" aria-label="Activity configuration sections">
-      {Object.entries(sections).map(([value, item]) => <Button key={value} to={configLink(value)}
-        tone={section === value ? 'primary' : 'secondary'} aria-current={section === value ? 'page' : undefined}>{item.title}</Button>)}
-    </nav>
+    <LinkTabs label="Activity configuration sections" current={section}
+      items={Object.entries(sections).map(([id, item]) => ({ id, label: item.title, to: configLink(id) }))} />
     <Outlet />
   </section>
 }

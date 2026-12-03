@@ -1,6 +1,6 @@
 import { PortalStatus } from "./PortalStatus"
 import { Building2, ChevronDown, ChevronRight, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -23,16 +23,21 @@ function Brand({ compact = false }) {
   </Link>
 }
 
-function Navigation({ items, compact, close }) {
+function Navigation({ groups, compact = false }) {
   const { pathname } = useLocation()
-  const sections = ['/clusters', '/units', '/committees', '/activity-configuration', '/events', '/my-activities', '/activities', '/points', '/announcements', '/notifications']
+  const groupsWithDetailRoutes = ['/clusters', '/units', '/committees', '/activity-configuration', '/events',
+    '/assigned-events', '/my-activities', '/activities', '/points', '/announcements', '/notifications']
   return <nav className="workspace-nav" aria-label="Workspace navigation">
-    {items.map(({ path, label, icon: Icon }) => (
-      <NavLink key={path} to={path} end={!sections.includes(path) && (path !== '/assigned-events' || pathname === '/assigned-events/calendar')} className="workspace-link" onClick={close}
-        aria-label={compact ? label : undefined} title={compact ? label : undefined}>
-        <Icon aria-hidden="true" />{!compact && <span>{label}</span>}
-      </NavLink>
-    ))}
+    {groups.map(({ title, items }) => <section className="workspace-nav-group" aria-label={title} key={title}>
+      {!compact && <h2>{title}</h2>}
+      {items.map(({ path, label, icon: Icon }) => (
+        <NavLink key={path} to={path} className="workspace-link"
+          end={!groupsWithDetailRoutes.includes(path) || pathname === path + '/calendar'}
+          aria-label={compact ? label : undefined} title={compact ? label : undefined}>
+          <Icon aria-hidden="true" />{!compact && <span>{label}</span>}
+        </NavLink>
+      ))}
+    </section>)}
   </nav>
 }
 
@@ -59,9 +64,12 @@ function PortalShell() {
   const [drawerAt, setDrawerAt] = useState(null)
   const { busy, submit } = useSubmission()
   const guard = useNavigationGuard()
-  const items = navigationFor(user)
+  const groups = navigationFor(user)
   const workspace = user && location.pathname !== '/' && location.pathname !== '/login'
   const crumbs = workspace ? breadcrumbsFor(location.pathname, user.must_change_password, user.role) : []
+  useEffect(() => {
+    setDrawerAt((key) => key === location.key ? key : null)
+  }, [location.key])
 
   function logout() {
     guard.confirm(() => submit(async () => {
@@ -85,10 +93,10 @@ function PortalShell() {
       <a className="skip-link" href="#main-content">Skip to content</a>
       {workspace && <aside className="sidebar">
         <div className="sidebar-brand"><Brand compact={compact} /></div>
-        {!compact && <div className="sidebar-org"><span>{user.organization.name}</span><Badge>{roleNames[user.role]}</Badge></div>}
-        <Navigation items={items} compact={compact} />
+        {!compact && <div className="sidebar-org"><span>{user.organization.name}</span><Badge tone="info">{roleNames[user.role]} workspace</Badge></div>}
+        <Navigation groups={groups} compact={compact} />
         <div className="sidebar-footer"><Button tone="quiet" icon={compact ? PanelLeftOpen : PanelLeftClose}
-          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCompact(!compact)}>
+          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!compact} onClick={() => setCompact((value) => !value)}>
           {!compact && 'Collapse sidebar'}
         </Button></div>
       </aside>}
@@ -119,7 +127,7 @@ function PortalShell() {
         {!workspace && <footer className="public-footer">{portal_title}</footer>}
       </div>
       {workspace && drawerAt === location.key && <Drawer title="Workspace navigation" description={user.organization.name} onClose={() => setDrawerAt(null)}>
-        <Navigation items={items} close={() => setDrawerAt(null)} />
+        <Navigation groups={groups} />
       </Drawer>}
     </div>
   )

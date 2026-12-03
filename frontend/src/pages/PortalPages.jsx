@@ -1,4 +1,4 @@
-import { ArrowRight, Building2, MapPinOff, Settings } from 'lucide-react'
+import { ArrowRight, Building2, CalendarDays, ClipboardList, MapPinOff, Settings } from 'lucide-react'
 import { Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -10,16 +10,16 @@ const OrganizationDashboard = lazy(() => import('./OrganizationDashboard').then(
 
 export function HomePage() {
   const { user } = useAuth()
-  const { portal_title, portal_description } = useBranding()
+  const { name, portal_title, portal_description } = useBranding()
   return (
     <section className="hero">
       <div>
-        <span className="hero-mark"><Building2 aria-hidden="true" /></span>
+        <div className="hero-identity"><span className="hero-mark"><Building2 aria-hidden="true" /></span><span>{name}</span></div>
         <h1>{portal_title}</h1>
         {portal_description && <p>{portal_description}</p>}
-        <Button to={user ? '/dashboard' : '/login'} icon={ArrowRight}>{user ? 'Open dashboard' : 'Sign in'}</Button>
+        <Button to={user ? user.must_change_password ? '/account/password' : '/dashboard' : '/login'} icon={ArrowRight}>{user ? user.must_change_password ? 'Change password' : 'Open dashboard' : 'Sign in'}</Button>
       </div>
-      <div className="hero-art" aria-hidden="true"><span /><span /><span /></div>
+      
     </section>
   )
 }
@@ -29,7 +29,7 @@ export function DashboardPage() {
   if (user.role !== "zone") return <OrganizationDashboard user={user} />
   return (
     <section className="stack">
-      <PageHeader title="Dashboard" description={`Welcome, ${profileName(user)}.`} />
+      <PageHeader title="Zone dashboard" actions={<><Button to="/activities" tone="secondary" icon={ClipboardList}>Review activity</Button><Button to="/events/new" icon={CalendarDays}>Create event</Button></>} description={`Welcome, ${profileName(user)}.`} />
       <ZoneDashboard />
       <Card className="stack">
         <SectionHeader title="Zone administration" />

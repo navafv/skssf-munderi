@@ -5,7 +5,7 @@ import { ConfirmDialog } from '../components/overlays'
 import { PhotoGallery } from '../components/presentation'
 import { useToast } from '../components/Toast'
 import { Badge, Button, Card, Checkbox, EmptyState, FileUpload, ImagePreview, Input, SectionHeader, Select } from '../components/ui'
-import { apiRequest } from '../lib/api'
+import { apiRequest, apiUpload } from '../lib/api'
 import { eventPath } from '../lib/events'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -19,8 +19,12 @@ export function EventMediaGallery({ assets, actions }) {
   return <>
     {photos.length > 0 && <Card className="stack"><SectionHeader title="Gallery" />
       <PhotoGallery photos={photos.map((item) => ({ id: item.id, src: item.thumbnail || item.url,
-        alt: item.caption || item.title || kindNames[item.kind], caption: item.caption || item.title }))} /></Card>}
-    {assets.map((item) => <Card className="stack" key={item.id}>
+        alt: item.caption || item.title || kindNames[item.kind], caption: item.caption || item.title,
+        fullSize: item.url, photoActions: <>
+          <Badge tone={item.zone_only ? 'warning' : 'neutral'}>{item.zone_only ? 'Zone only' : kindNames[item.kind]}</Badge>{actions?.(item)}
+        </>,
+      }))} /></Card>}
+    {assets.filter((item) => item.kind === 'document').map((item) => <Card className="stack" key={item.id}>
       <SectionHeader title={item.title || kindNames[item.kind]} description={item.caption}
         actions={<Badge tone={item.zone_only ? 'warning' : 'neutral'}>{item.zone_only ? 'Zone only' : kindNames[item.kind]}</Badge>} />
       <div className="actions">
@@ -42,6 +46,7 @@ export function EventMedia({ event, onChange }) {
   const [preview, setPreview] = useState(null)
   const [removal, setRemoval] = useState(null)
   const [failure, setFailure] = useState(null)
+  const [progress, setProgress] = useState(null)
   const dirty = Boolean(editor && (file || JSON.stringify(editor.initial) !== JSON.stringify(draft)))
   const { confirm, dialog } = useUnsaved(dirty)
   const editable = ['draft', 'published'].includes(event.status)
@@ -77,9 +82,15 @@ export function EventMedia({ event, onChange }) {
       Object.entries(values).forEach(([key, value]) => data.set(key, value))
       if (file) data.set('file', file)
       try {
-        await apiRequest(asset ? `${path}${asset.id}/` : path, { method: asset ? 'PATCH' : 'POST', body: data })
+        const url = asset ? `${path}${asset.id}/` : path
+        const method = asset ? 'PATCH' : 'POST'
+        if (file) {
+          setProgress(0)
+          await apiUpload(url, data, { method, onProgress: setProgress })
+        } else await apiRequest(url, { method, body: data })
         finish('Event media saved.')
       } catch (error) { setFailure(error) }
+      finally { setProgress(null) }
     })
   }
 
@@ -100,7 +111,11 @@ export function EventMedia({ event, onChange }) {
     {editor && <Card><form className="stack" onSubmit={save} key={editor.asset?.id ?? 'new'}>
       <SectionHeader title={editor.asset ? `Edit ${kindNames[draft.kind].toLowerCase()}` : 'Add event media'} />
       <FormError error={failure} />
-      <div className="form-grid">
+      {progress !== null && <div role="status">
+        <p>{progress === 100 ? 'Validating upload…' : `Uploading · ${progress}%`}</p>
+        <progress value={progress} max="100" aria-label="Event file upload progress" />
+      </div>}
+      <fieldset disabled={busy} className="form-grid">
         {!editor.asset && <Select label="Media type" value={draft.kind} onChange={(event) => {
           const kind = event.target.value
           setFile(null)
@@ -110,10 +125,11 @@ export function EventMedia({ event, onChange }) {
         <Input label="Caption" value={draft.caption} maxLength={500} onChange={(event) => update('caption', event.target.value)} />
         <Input label="Display order" type="number" value={draft.display_order} required min={0} max={2147483647}
           onChange={(event) => update('display_order', event.target.value)} />
-      </div>
+      </fieldset>
       {draft.kind !== 'cover' && <Checkbox label="Restrict to Zone administrators" checked={draft.zone_only}
-        onChange={(event) => update('zone_only', event.target.checked)} />}
+        disabled={busy} onChange={(event) => update('zone_only', event.target.checked)} />}
       <FileUpload label={editor.asset ? 'Replacement file (optional)' : 'File'} key={draft.kind} required={!editor.asset}
+        disabled={busy}
         accept={draft.kind === 'document' ? 'application/pdf,.pdf' : 'image/png,image/jpeg,image/webp'}
         hint={draft.kind === 'document' ? 'Unencrypted static PDF. Up to 80 pages.' : 'PNG, JPEG or WebP. Up to 2048 × 2048 pixels.'}
         onFiles={([source]) => setFile(source ?? null)} />

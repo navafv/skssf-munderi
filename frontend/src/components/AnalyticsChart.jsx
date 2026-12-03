@@ -1,17 +1,19 @@
 import { Card, EmptyState, SectionHeader } from './ui'
 
 export function AnalyticsChart({ title, description, rows, field = 'value', suffix = '' }) {
-  const values = rows.map((row) => Number(row[field]))
-  const min = Math.min(0, ...values)
-  const max = Math.max(0, ...values)
+  const measured = rows.filter((row) => row[field] != null && row[field] !== '' && Number.isFinite(Number(row[field])))
+  const { min, max } = measured.reduce((range, row) => {
+    const value = Number(row[field])
+    return { min: Math.min(range.min, value), max: Math.max(range.max, value) }
+  }, { min: 0, max: 0 })
   const span = max - min || 1
   const zero = 100 * -min / span
   return <Card className="stack">
     <SectionHeader {...{ title, description }} />
-    {!rows.length ? <EmptyState title="No data for these filters" /> : <figure className="analytics-chart">
+    {!measured.length ? <EmptyState title="No data for these filters" /> : <figure className="analytics-chart">
       <div className="analytics-axis" aria-hidden="true"><span>{min}{suffix}</span><span>{max}{suffix}</span></div>
-      <ul aria-label={title}>{rows.map((row, index) => {
-        const value = values[index]
+      <ul aria-label={title}>{measured.map((row, index) => {
+        const value = Number(row[field])
         const position = 100 * (value - min) / span
         const text = `${row[field]}${suffix}`
         return <li key={row.id ?? `${row.label}-${index}`}>
@@ -25,6 +27,7 @@ export function AnalyticsChart({ title, description, rows, field = 'value', suff
           <strong>{text}</strong>
         </li>
       })}</ul>
+      {min < 0 && <figcaption className="muted">Negative values extend left from zero.</figcaption>}
     </figure>}
   </Card>
 }
