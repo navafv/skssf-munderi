@@ -1,7 +1,11 @@
-import { ChartNoAxesColumnIncreasing, Trophy, Building2, CalendarDays, ClipboardList, House, LayoutDashboard, List, LockKeyhole, Network, Settings, SlidersHorizontal, Wallet, UsersRound } from 'lucide-react'
+import { Bell, FileText, Megaphone, ChartNoAxesColumnIncreasing, Trophy, Building2, CalendarDays, ClipboardList, House, LayoutDashboard, List, LockKeyhole, Network, Settings, SlidersHorizontal, Wallet, UsersRound } from 'lucide-react'
 import { configLink, sections } from './activityConfiguration'
 
 const home = { path: '/', label: 'Home', icon: House }
+const notifications = { path: '/notifications', label: 'Notifications', icon: Bell }
+const announcements = { path: '/announcements', label: 'Announcements', icon: Megaphone }
+const reports = { path: '/reports', label: 'Reports', icon: FileText }
+const myReports = { ...reports, label: 'My Reports' }
 const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }
 const clusters = { path: '/clusters', label: 'Clusters', icon: Network }
 const units = { path: '/units', label: 'Units', icon: Building2 }
@@ -30,14 +34,14 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
-  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, submittedActivities, rankings, analytics, points, accounts, configuration, activity, zoneSettings]
-  return [dashboard, assignedEvents, eventCalendar, myActivities, rankings, performance, myPoints, profile, myCommittee, accountSettings]
+  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, submittedActivities, rankings, analytics, reports, announcements, notifications, points, accounts, configuration, activity, zoneSettings]
+  return [dashboard, assignedEvents, eventCalendar, myActivities, rankings, performance, myPoints, myReports, announcements, notifications, profile, myCommittee, accountSettings]
 }
 
 export function breadcrumbsFor(path, temporary, role) {
   const committee = role === 'zone' ? committees : myCommittee
   const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
-    configuration, activity, zoneSettings, profile, performance, accountSettings, password]
+    configuration, activity, zoneSettings, profile, performance, notifications, announcements, role === 'zone' ? reports : myReports, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
     if (path.startsWith(configuration.path + '/')) {
@@ -47,9 +51,9 @@ export function breadcrumbsFor(path, temporary, role) {
       if (path === entry.path) return [dashboard, configuration, entry]
       return [dashboard, configuration, entry, { path, label: path.endsWith('/edit') ? 'Edit' : path.endsWith('/new') ? 'Create' : 'Details' }]
     }
-    const root = [clusters, units, committee, events, assignedEvents, myActivities, submittedActivities, points].find((entry) => path.startsWith(entry.path + '/'))
+    const root = [clusters, units, committee, events, assignedEvents, myActivities, submittedActivities, points, notifications, announcements].find((entry) => path.startsWith(entry.path + '/'))
     if (!root) return []
-    const label = { "/events/calendar": "Calendar", "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members", "/points/adjust": "Post adjustment" }[path]
+    const label = { "/events/calendar": "Calendar", "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members", "/points/adjust": "Post adjustment", "/notifications/reminders": "Reminder settings" }[path]
       || (path.endsWith("/reverse") ? "Reverse adjustment" : path.endsWith("/correction") ? "Correction draft" : path.endsWith("/edit") ? "Edit" : path.endsWith("/new") ? "Create" : "Details")
     return [dashboard, root, { path, label }]
   }

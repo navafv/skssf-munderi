@@ -1,3 +1,4 @@
+import { NotificationBell } from "../pages/Notifications"
 import { Building2, ChevronDown, ChevronRight, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
@@ -96,6 +97,7 @@ export function AppShell() {
             </> : <Brand />}
             <div className="topbar-actions">
               <ThemeControl />
+              {user && !user.must_change_password && <NotificationBell key={user.id} />}
               {user ? account : !loading && location.pathname !== '/login' && <Button to="/login" tone="secondary">Sign in</Button>}
             </div>
           </div>

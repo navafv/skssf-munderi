@@ -50,7 +50,10 @@ def csrf_failure(request, reason=""):
 
 
 def audit(event, *, actor=None, target=None, **context):
-    AuditEvent.objects.create(event=event, actor=actor, target=target, **context)
+    entry = AuditEvent.objects.create(event=event, actor=actor, target=target, **context)
+    if event.startswith(("event.", "activity.", "review.", "points.", "committee.term_")):
+        from portal_updates.delivery import deliver_audit
+        deliver_audit(entry)
 
 
 def temporary_password(user):

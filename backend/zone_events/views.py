@@ -484,6 +484,12 @@ class EventCalendar(EventReader):
             stop = start + timedelta(days=monthrange(year, month)[1])
         except (ValueError, OverflowError) as error:
             raise ValidationError({"month": "Select a valid calendar month."}) from error
+        category = request.query_params.get("category", "events")
+        if category != "events":
+            from portal_updates.calendar import entries
+            response = entries(self, request, category, start, stop, tz)
+            response.data.update(month=value, timezone=tz.key, category=category)
+            return response
         now = timezone.now()
         queryset = visible_events(request.user, now=now).filter(status__in=(EventStatus.PUBLISHED, EventStatus.CLOSED)).filter(
             Q(start_at__lt=stop, end_at__gte=start) | Q(deadline_at__gte=start, deadline_at__lt=stop)

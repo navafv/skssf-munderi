@@ -65,7 +65,7 @@ export function ActivityPage({ scope }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
-      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option><option value="submission">Activity submissions</option><option value="review">Activity reviews</option><option value="points">Points ledger</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
+      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option><option value="submission">Activity submissions</option><option value="review">Activity reviews</option><option value="points">Points ledger</option><option value="announcement">Announcements</option><option value="report">Report exports</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
       <Button tone="secondary" type="submit">Apply filters</Button>
     </FilterBar>
     {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}

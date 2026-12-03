@@ -52,6 +52,7 @@ INSTALLED_APPS = [
     "zone_events.apps.ZoneEventsConfig",
     "activities.apps.ActivitiesConfig",
     "reviews",
+    "portal_updates",
 ]
 
 MIDDLEWARE = [

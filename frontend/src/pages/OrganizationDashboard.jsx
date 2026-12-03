@@ -1,3 +1,4 @@
+import { DashboardAnnouncements } from "./Announcements"
 import { DashboardPerformance } from "./Analytics"
 import { Building2, CalendarDays, List, UsersRound } from 'lucide-react'
 import { Link } from 'react-router'
@@ -55,6 +56,7 @@ export function OrganizationDashboard({ user }) {
       <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.points.net} /></Link>
       <Link to={root + "?view=pending_submission"} className="event-metric-link"><StatCard title="Pending event reports" value={data.activities.pending_assigned} /></Link>
     </div>
+    <DashboardAnnouncements />
     <DashboardPerformance />
     <div className="dashboard-grid">
       <Card className="stack">

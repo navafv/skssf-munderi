@@ -177,28 +177,31 @@ export function EventCalendarPage({ assigned = false }) {
   const [params, setParams] = useSearchParams()
   const requestedMonth = params.get('month') || ''
   const month = monthPattern.test(requestedMonth) && requestedMonth <= '9998-12' ? requestedMonth : ''
+  const category = params.get('category') || 'events'
   const layout = params.get('layout') === 'agenda' ? 'agenda' : 'month'
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
-  const { data, error, reload } = useData('events/calendar/?' + new URLSearchParams({ page, ...(month ? { month } : {}) }))
+  const { data, error, reload } = useData('events/calendar/?' + new URLSearchParams({ page, category, ...(month ? { month } : {}) }))
   const root = eventRoot(assigned)
   const displayed = data?.month || month || localDate(Date.now(), timezone).slice(0, 7)
   const [year, number] = displayed.split('-').map(Number)
   const first = new Date(Date.UTC(year, number - 1, 1))
   const dayCount = new Date(Date.UTC(year, number, 0)).getUTCDate()
   const monthTitle = new Intl.DateTimeFormat('en-IN', { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(first)
-  const matchingEvents = data?.results.map((event) => ({
+  const matchingEvents = (category === "events" ? data?.results : null)?.map((event) => ({
     event, starts: localDate(event.start_at, data.timezone), ends: localDate(event.end_at, data.timezone),
     opens: localDate(event.submission_opens_at, data.timezone), deadline: localDate(event.deadline_at, data.timezone),
   })) ?? []
   const days = Array.from({ length: dayCount }, (_, index) => {
     const number = index + 1
     const date = `${displayed}-${String(number).padStart(2, '0')}`
-    return { number, date, markers: calendarMarkers(matchingEvents, date, data?.timezone) }
+    const markers = category === 'events' ? calendarMarkers(matchingEvents, date, data?.timezone)
+      : (data?.results ?? []).filter((item) => item.day === date).map((item) => ({ item }))
+    return { number, date, markers }
   })
 
   function update(next) {
-    setParams({ ...(month ? { month } : {}), layout, page: '1', ...next })
+    setParams({ ...(month ? { month } : {}), layout, category, page: '1', ...next })
   }
 
   function shift(offset) {
@@ -209,7 +212,10 @@ export function EventCalendarPage({ assigned = false }) {
 
   const navigation = `?calendar=${displayed}&layout=${layout}`
   function dayEntries(day, agenda) {
-    return day.markers.map(({ event, kind, date, time }) => {
+    return day.markers.map(({ event, kind, date, time, item }) => {
+      if (item) return <Button key={item.id} tone="quiet" className="calendar-entry" to={item.url}>
+        <Badge tone={category === 'corrections' ? 'warning' : 'info'}>{item.label}</Badge><span>{item.title}</span>
+      </Button>
       const content = <>
         <Badge tone={kind === 'due' ? 'warning' : kind === 'opens' ? 'info' : 'neutral'}>{markerLabels[kind]}</Badge>
         <span>{event.title}{event.status === 'closed' && <small> · Closed</small>}</span>
@@ -234,13 +240,18 @@ export function EventCalendarPage({ assigned = false }) {
         <Button tone="secondary" icon={ChevronRight} onClick={() => shift(1)} disabled={displayed === '9998-12'}>Next month</Button>
       </div>
       <SectionHeader title={monthTitle} description={data?.timezone} />
+      <Select label="Calendar category" value={category} onChange={(event) => update({ category: event.target.value })}>
+        <option value="events">Assigned event dates</option><option value="corrections">Correction deadlines</option>
+        <option value="terms">Committee terms</option><option value="periods">Reporting periods</option>
+        <option value="announcements">Announcements</option>
+      </Select>
       <div className="actions" aria-label="Calendar layout">
         <Button tone={layout === 'month' ? 'primary' : 'secondary'} aria-pressed={layout === 'month'} onClick={() => update({ layout: 'month', page })}>Month</Button>
         <Button tone={layout === 'agenda' ? 'primary' : 'secondary'} aria-pressed={layout === 'agenda'} onClick={() => update({ layout: 'agenda', page })}>Agenda</Button>
       </div>
       {error && <EventError error={error} retry={() => page === 1 ? reload() : update({})} />}
       {!data && !error && <Skeleton label="Loading calendar…" />}
-      {data?.count === 0 && <EmptyState title="No events or submission dates this month" />}
+      {data?.count === 0 && <EmptyState title="No entries in this category this month" />}
       {data?.count > 0 && <>
         {layout === 'month' ? <div className="event-calendar">
           {weekdays.map((day) => <span className="event-weekday muted" key={day}>{day}</span>)}

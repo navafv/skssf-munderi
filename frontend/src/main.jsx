@@ -1,3 +1,6 @@
+import { AnnouncementDetailPage, AnnouncementFormPage, AnnouncementPage } from "./pages/Announcements"
+import { NotificationsPage, RemindersPage } from "./pages/Notifications"
+import { ReportsPage } from "./pages/Reports"
 import { AnalyticsPage, RankingsPage } from "./pages/Analytics"
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -37,6 +40,10 @@ const router = createBrowserRouter([{
     ] },
     { element: <ProtectedRoute />, children: [
       { path: 'dashboard', element: <DashboardPage /> },
+      { path: 'notifications', element: <NotificationsPage /> },
+      { path: 'announcements', element: <AnnouncementPage /> },
+      { path: 'announcements/:id', element: <AnnouncementDetailPage /> },
+      { path: 'reports', element: <ReportsPage /> },
       { path: 'rankings', element: <RankingsPage /> },
       { path: 'account', element: <AccountSettingsPage /> },
       { path: 'organization', element: <OwnOrganizationPage /> },
@@ -59,6 +66,9 @@ const router = createBrowserRouter([{
       { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
     ] },
     { element: <ProtectedRoute zoneOnly />, children: [
+      { path: 'notifications/reminders', element: <RemindersPage /> },
+      { path: 'announcements/new', element: <AnnouncementFormPage /> },
+      { path: 'announcements/:id/edit', element: <AnnouncementFormPage /> },
       { path: "analytics", element: <AnalyticsPage zone /> },
       { path: "points", element: <PointsPage zone /> },
       { path: "points/adjust", element: <PointsAdjustmentPage /> },

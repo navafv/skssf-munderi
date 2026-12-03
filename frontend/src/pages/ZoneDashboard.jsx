@@ -1,3 +1,4 @@
+import { DashboardAnnouncements } from "./Announcements"
 import { DashboardPerformance } from "./Analytics"
 import { Building2, Network, Plus } from 'lucide-react'
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, SectionHeader, Skeleton } from '../components/ui'
@@ -38,6 +39,7 @@ export function ZoneDashboard() {
         { key: 'unit_count', label: 'Total Units' }, { key: 'accessible_units', label: 'Active with access' },
       ]} /> : <EmptyState title="No Clusters yet" />}
     </Card>
+    <DashboardAnnouncements />
     <DashboardPerformance zone />
     <Card className="stack">
       <SectionHeader title="Recent administrative activity" actions={<Button to="/activity" tone="secondary">View activity log</Button>} />

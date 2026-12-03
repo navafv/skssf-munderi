@@ -34,3 +34,13 @@ Use a single Ubuntu VPS. Set `DJANGO_ENV=production`, a fresh random `DJANGO_SEC
 `backend/config/` holds Django configuration and API routing. `backend/accounts/` owns the custom user model. `backend/organizations/` owns the Zone hierarchy, branding settings, wings and committee terms. Shared layout, styling and API access live in `frontend/src/`.
 
 Organizational records can be suspended or archived while keeping their relationships. Cluster membership links units to clusters for organizational purposes. Phase 3 invalidates earlier Django sessions on upgrade.
+
+### In-app reminders
+
+Schedule the idempotent reminder command hourly on the VPS. Use the deployment user's crontab and adjust both paths to the installation.
+
+```cron
+15 * * * * cd /srv/skssf/backend && /srv/skssf/.venv/bin/python manage.py process_portal_reminders
+```
+
+The command uses the configured Zone timezone and the reminder rules in Notifications. Scheduled announcements and publication notifications become visible on time without cron.
