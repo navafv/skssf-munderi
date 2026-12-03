@@ -69,7 +69,10 @@ class Migration(migrations.Migration):
                     models.CheckConstraint(condition=models.Q(target_mode__in=("all", "selected")), name="event_valid_target_mode"),
                     models.CheckConstraint(condition=models.Q(end_at__gte=models.F("start_at")), name="event_date_order"),
                     models.CheckConstraint(
-                        condition=models.Q(deadline_at__gte=models.F("submission_opens_at"), deadline_at__gte=models.F("end_at")),
+                        condition=(
+                            models.Q(deadline_at__gte=models.F("submission_opens_at"))
+                            & models.Q(deadline_at__gte=models.F("end_at"))
+                        ),
                         name="event_submission_date_order",
                     ),
                     models.CheckConstraint(
