@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: system-ui, "Noto Sans Malayalam", "Nirmala UI", Kartika, sans-serif;
+  --color-canvas: #f6f8f5;
+  --color-surface: #ffffff;
+  --color-ink: #172821;
+  --color-muted: #4e6056;
+  --color-line: #d9e4da;
+  --color-brand: #146447;
+  --color-brand-hover: #0d5038;
+  --color-tint: #e7f3e9;
+  --radius-panel: 1.25rem;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+  }
+
+  h1 {
+    @apply text-3xl leading-tight font-semibold tracking-tight sm:text-4xl;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 4px;
+  }
+}
+
+@layer components {
+  .shell {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-8;
+  }
+
+  .skip-link {
+    @apply sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-surface focus:p-3;
+  }
+
+  .brand-mark {
+    @apply inline-grid size-10 shrink-0 place-items-center rounded-xl bg-tint text-brand;
+  }
+
+  .brand:hover {
+    @apply text-brand;
+  }
+
+  .nav-link {
+    @apply inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-muted hover:bg-tint hover:text-brand;
+  }
+
+  .nav-link[aria-current="page"] {
+    @apply bg-tint text-brand;
+  }
+
+  .hero,
+  .message-panel {
+    @apply rounded-panel border border-line bg-surface p-6 sm:p-10;
+  }
+
+  .hero {
+    @apply bg-linear-to-br from-surface to-tint py-12 sm:py-24;
+  }
+
+  .hero h1 {
+    @apply sm:text-5xl;
+  }
+
+  .message-panel {
+    @apply max-w-2xl;
+  }
+
+  .message-panel h1 {
+    @apply mt-4;
+  }
+
+  .page-copy {
+    @apply mt-3 text-base leading-relaxed text-muted sm:text-lg;
+  }
+
+  .button {
+    @apply mt-6 inline-flex min-h-11 items-center gap-2 rounded-lg bg-brand px-5 py-2.5 font-semibold text-white hover:bg-brand-hover;
+  }
+}
