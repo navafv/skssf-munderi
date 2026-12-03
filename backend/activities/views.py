@@ -1,0 +1,314 @@
+from collections.abc import Mapping
+
+from django.db import transaction
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
+from rest_framework import status
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.fields import DateField
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.models import User
+from accounts.permissions import PortalAccess, ZoneAccess
+from accounts.security import audit
+from activity_config.models import ActivityType, CategoryStatus, EventCategory, PeriodStatus, ReportingPeriod
+from committees.services import lock_actor
+from committees.views import optional_id
+from organizations.models import Cluster, CommitteeTerm, CommitteeTermStatus, Unit, Wing
+from organizations.views import paginate
+from zone_events.models import Event
+from zone_events.organization import OrganizationEventAccess
+from zone_events.services import event_zone, zone_timezone
+
+from .media import cleanup_after_commit, cleanup_files, private_download, stored_files, update_media
+from .models import ActivityMedia, SubmissionStatus
+from .output import activity_data
+from .serializers import AddMediaInput, CreateDraftInput, EditDraftInput, EditMediaInput, SubmitInput, VersionInput
+from .services import (
+    DraftConflict, active_assignment, activity_queryset, classified_as, draft_audit, draft_record,
+    new_draft, preview_submission, require_editable, validate_draft_fields,
+)
+
+
+class OrganizationWrite(APIView):
+    permission_classes = [OrganizationEventAccess]
+
+
+class ActivityRead(APIView):
+    permission_classes = [PortalAccess]
+
+
+def read_activity(user, pk):
+    return get_object_or_404(activity_queryset(user, detail=True), pk=pk)
+
+
+def request_version(data):
+    supplied = VersionInput(data=data)
+    supplied.is_valid(raise_exception=True)
+    return supplied.validated_data["version"]
+
+
+class Directory(ActivityRead):
+    def get(self, request):
+        user = request.user
+        now = timezone.now()
+        queryset = activity_queryset(user)
+        params = request.query_params
+        search = params.get("search", "").strip()[:150]
+        if search:
+            queryset = queryset.filter(Q(title__icontains=search) | Q(reference_code__icontains=search)
+                                       | Q(event__title__icontains=search))
+        for field in ("wing", "category", "term", "reporting_period", "event"):
+            value = params.get(field, "")
+            if field == "wing" and value == "general":
+                queryset = queryset.filter(wing__isnull=True)
+            elif value:
+                queryset = queryset.filter(**{f"{field}_id": optional_id(value, field)})
+        kind = params.get("activity_type", "")
+        state = params.get("status", "")
+        if kind:
+            if kind not in ActivityType.values:
+                raise ValidationError({"activity_type": "Select a valid activity type."})
+            queryset = queryset.filter(activity_type=kind)
+        if state:
+            if state not in SubmissionStatus.values:
+                raise ValidationError({"status": "Select a valid status."})
+            queryset = queryset.filter(status=state)
+        admin_filters = {field: params.get(field, "") for field in ("cluster", "unit", "submitted_from", "submitted_to")}
+        if any(admin_filters.values()):
+            if user.role != User.Role.ZONE:
+                raise NotFound()
+            cluster_id = optional_id(admin_filters["cluster"], "cluster")
+            unit_id = optional_id(admin_filters["unit"], "unit")
+            if cluster_id:
+                queryset = queryset.filter(Q(cluster_id=cluster_id) | Q(parent_cluster_id=cluster_id))
+            if unit_id:
+                queryset = queryset.filter(unit_id=unit_id)
+            bounds = {key: DateField().run_validation(value) for key, value in admin_filters.items()
+                      if key.startswith("submitted_") and value}
+            if bounds.get("submitted_to") and bounds.get("submitted_from") and bounds["submitted_to"] < bounds["submitted_from"]:
+                raise ValidationError({"submitted_to": "The end date must be on or after the start date."})
+            zone = zone_timezone()
+            with timezone.override(zone):
+                if "submitted_from" in bounds:
+                    queryset = queryset.filter(submitted_at__date__gte=bounds["submitted_from"])
+                if "submitted_to" in bounds:
+                    queryset = queryset.filter(submitted_at__date__lte=bounds["submitted_to"])
+                return self.page(request, queryset, now)
+        return self.page(request, queryset, now)
+
+    def page(self, request, queryset, now):
+        sort = request.query_params.get("sort", "-updated_at")
+        if sort not in {"title", "-title", "-updated_at", "-submitted_at", "submitted_at", "-start_date"}:
+            raise ValidationError({"sort": "Select a valid sort order."})
+        return paginate(self, request, queryset.order_by(sort, "-pk"),
+                        lambda page: [activity_data(row, request.user, now=now) for row in page])
+
+
+class Options(ActivityRead):
+    def get(self, request):
+        actor = request.user
+        search = request.query_params.get("search", "").strip()[:150]
+        selected = request.query_params.get("filter", "")
+        editor = request.query_params.get("editor") == "1"
+        if editor and actor.role == User.Role.ZONE:
+            raise NotFound()
+        queryset = activity_queryset(actor).order_by()
+        if editor:
+            sources = {
+                "wings": (Wing.objects.filter(is_active=True), "name"),
+                "categories": (EventCategory.objects.filter(status=CategoryStatus.ACTIVE), "name"),
+                "terms": (CommitteeTerm.objects.filter(status=CommitteeTermStatus.ACTIVE), "name"),
+                "periods": (ReportingPeriod.objects.filter(status=PeriodStatus.OPEN, term__status=CommitteeTermStatus.ACTIVE), "name"),
+            }
+        else:
+            sources = {
+                key: (model.objects.filter(pk__in=queryset.values(field)), name) for key, model, field, name in (
+                    ("wings", Wing, "wing_id", "name"), ("categories", EventCategory, "category_id", "name"),
+                    ("terms", CommitteeTerm, "term_id", "name"), ("periods", ReportingPeriod, "reporting_period_id", "name"),
+                )
+            }
+            if actor.role == User.Role.ZONE:
+                sources.update({
+                    "clusters": (Cluster.objects.filter(Q(pk__in=queryset.values("cluster_id")) |
+                                                        Q(pk__in=queryset.values("parent_cluster_id"))), "name"),
+                    "units": (Unit.objects.filter(pk__in=queryset.values("unit_id")), "name"),
+                    "events": (Event.objects.filter(pk__in=queryset.values("event_id")), "title"),
+                })
+        if selected and selected not in sources:
+            raise ValidationError({"filter": "Select a valid choice type."})
+        result, more = {}, {}
+        for key, (choices, name) in sources.items():
+            if selected and selected != key:
+                continue
+            fields = [name]
+            if editor and key in {"terms", "periods"}:
+                fields += ["start_date", "end_date"] + (["term_id"] if key == "periods" else [])
+            rows = list(choices.filter(**{name + "__icontains": search}).order_by(name, "pk").values("id", *fields)[:41])
+            result[key] = [{"name": row[name], **row} for row in rows[:40]]
+            more[key] = len(rows) > 40
+        return Response({**result, "more": more})
+
+
+class ZoneSubmissionStats(APIView):
+    permission_classes = [ZoneAccess]
+
+    def get(self, request):
+        return Response(activity_queryset(request.user).aggregate(
+            submitted=Count("pk"), assigned=Count("pk", filter=Q(activity_type=ActivityType.ASSIGNED)),
+            independent=Count("pk", filter=Q(activity_type=ActivityType.INDEPENDENT)),
+            late=Count("pk", filter=Q(is_late=True)),
+        ))
+
+
+class StartDraft(OrganizationWrite):
+    @transaction.atomic
+    def post(self, request):
+        actor = lock_actor(request)
+        assigned = isinstance(request.data, Mapping) and "event_id" in request.data
+        supplied = CreateDraftInput(data=request.data, context={"assigned": assigned})
+        supplied.is_valid(raise_exception=True)
+        values = dict(supplied.validated_data)
+        record, created = new_draft(actor, values.pop("event_id", None), values)
+        return Response(activity_data(read_activity(actor, record.pk), actor, detail=True),
+                        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class Detail(ActivityRead):
+    def get(self, request, pk):
+        return Response(activity_data(read_activity(request.user, pk), request.user, detail=True))
+
+
+class ManageDraft(OrganizationWrite):
+    @transaction.atomic
+    def patch(self, request, pk):
+        actor = lock_actor(request)
+        current = read_activity(actor, pk)
+        supplied = EditDraftInput(data=request.data, context={"assigned": bool(current.event_id)})
+        supplied.is_valid(raise_exception=True)
+        values = dict(supplied.validated_data)
+        record = draft_record(actor, pk, values.pop("version"))
+        require_editable(record)
+        if values:
+            for key, value in values.items():
+                setattr(record, key, value)
+            validate_draft_fields(record, values)
+            record.version += 1
+            record.save()
+        return Response(activity_data(record, actor, detail=True))
+
+    @transaction.atomic
+    def delete(self, request, pk):
+        actor = lock_actor(request)
+        record = draft_record(actor, pk, request_version(request.data))
+        files = [file for item in record.shown_media for file in stored_files(item)]
+        draft_audit(actor, "deleted", record)
+        record.delete()
+        cleanup_after_commit(files)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class Submission(OrganizationWrite):
+    def get(self, request, pk):
+        record = read_activity(request.user, pk)
+        if record.status != SubmissionStatus.DRAFT:
+            raise ValidationError({"detail": "Submitted activities are read-only."})
+        return Response({**preview_submission(record, timezone.now()),
+                         "activity": activity_data(record, request.user, detail=True)})
+
+    @transaction.atomic
+    def post(self, request, pk):
+        actor = lock_actor(request)
+        supplied = SubmitInput(data=request.data)
+        supplied.is_valid(raise_exception=True)
+        record = draft_record(actor, pk, supplied.validated_data["version"])
+        now = timezone.now()
+        preview = preview_submission(record, now)
+        if not preview["token"]:
+            raise ValidationError({"detail": "This draft does not meet all submission requirements. Review the preview."})
+        if not constant_time_compare(preview["token"], supplied.validated_data["token"]):
+            raise DraftConflict("The deadline, policy or activity changed. Review a new preview.")
+        labels = classified_as(record)
+        organization = actor.organization
+        parent = organization.cluster if actor.role == User.Role.UNIT else None
+        record.parent_cluster = parent
+        record.classification_snapshot = {
+            **labels, "organization_name": organization.name, "organization_code": organization.code,
+            "parent_cluster_name": parent.name if parent else None,
+            "event_title": record.event.title if record.event_id else None,
+            "timezone": (event_zone(record.event) if record.event_id else zone_timezone()).key,
+        }
+        if record.event_id:
+            assignment = active_assignment(actor, record.event)
+            if assignment is None or assignment.pk != record.current_assignment_id:
+                raise DraftConflict("The event assignment is no longer active.")
+            record.assignment = assignment
+            record.submitted_deadline_at = record.event.deadline_at
+        record.scoring_snapshot = preview["policies"]["scoring"]
+        record.submission_snapshot = preview["policies"]["submission"]
+        record.submitted_at = now
+        record.is_late = preview["window"]["late"]
+        record.status = SubmissionStatus.SUBMITTED
+        record.version += 1
+        record.save()
+        audit("activity.submitted", actor=actor, subject_type="activity", subject_id=record.pk,
+              subject_label=record.reference_code, details={
+                  "organization": organization.name, "activity_type": record.activity_type,
+                  "event_id": record.event_id, "is_late": record.is_late,
+              })
+        return Response(activity_data(record, actor, detail=True))
+
+
+def save_upload(request, pk, media_id=None):
+    supplied_cls = AddMediaInput if media_id is None else EditMediaInput
+    if not isinstance(request.data, Mapping):
+        raise ValidationError("Provide valid media fields.")
+    supplied = supplied_cls(data={key: request.data[key] for key in request.data})
+    supplied.is_valid(raise_exception=True)
+    values = dict(supplied.validated_data)
+    written = []
+    try:
+        with transaction.atomic():
+            actor = lock_actor(request)
+            record = draft_record(actor, pk, values.pop("version"))
+            require_editable(record)
+            item = get_object_or_404(record.media, pk=media_id) if media_id is not None else None
+            result = update_media(actor, record, values, written, item)
+    except Exception:
+        cleanup_files(written)
+        raise
+    return Response(result, status=status.HTTP_201_CREATED if media_id is None else status.HTTP_200_OK)
+
+
+class UploadMedia(OrganizationWrite):
+    def post(self, request, pk):
+        return save_upload(request, pk)
+
+
+class ManageMedia(OrganizationWrite):
+    def patch(self, request, pk, media_id):
+        return save_upload(request, pk, media_id)
+
+    @transaction.atomic
+    def delete(self, request, pk, media_id):
+        actor = lock_actor(request)
+        record = draft_record(actor, pk, request_version(request.data))
+        require_editable(record)
+        item = get_object_or_404(record.media, pk=media_id)
+        paths = stored_files(item)
+        draft_audit(actor, "media_removed", record, media_id=item.pk)
+        item.delete()
+        cleanup_after_commit(paths)
+        record.version += 1
+        record.save(update_fields=("version", "updated_at"))
+        return Response({"version": record.version})
+
+
+class DownloadMedia(ActivityRead):
+    def get(self, request, pk, media_id):
+        scoped = activity_queryset(request.user).order_by().filter(pk=pk).values("pk")
+        item = get_object_or_404(ActivityMedia, activity_id__in=scoped, pk=media_id)
+        return private_download(item, request.query_params.get("size", ""))

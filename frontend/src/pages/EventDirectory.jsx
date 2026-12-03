@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, LayoutGrid, List, P
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { OptionList } from './ActivityConfigPage'
+import { EventSubmissionAction } from "../components/ActivityParts"
 import { Deadline, EventError, EventStatus } from '../components/EventParts'
 import { EventCard } from '../components/presentation'
 import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
@@ -35,6 +36,7 @@ export function EventDirectoryCard({ event, assigned = false }) {
         {event.maximum_points != null && <Badge>Max {event.maximum_points} points</Badge>}</div>
       {assigned && event.end_at !== event.start_at && <p className="muted">Ends {formatActivityTime(event.end_at, event.timezone)}</p>}
       <Deadline {...{ event, assigned }} />
+      {assigned && <EventSubmissionAction {...{ event }} />}
       <div><Button to={eventLink(event.id, '', assigned)} tone="secondary">Open event</Button></div>
     </div>} />
 }
@@ -102,7 +104,7 @@ function EventDirectory({ assigned, options, view }) {
     </> },
     { key: 'deadline_at', label: 'Deadline', render: (row) => <Deadline event={row} {...{ assigned }} /> },
     { key: 'maximum_points', label: 'Max points', render: (row) => row.maximum_points ?? '—' },
-    { key: 'status', label: 'Status', render: (row) => <EventStatus event={row} /> },
+    { key: 'status', label: 'Status', render: (row) => <><EventStatus event={row} />{assigned && <EventSubmissionAction event={row} compact />}</> },
   ]
   return <section className="stack">
     <PageHeader title={assigned ? 'Assigned Events' : 'Events'}
@@ -211,6 +213,7 @@ export function EventCalendarPage({ assigned = false }) {
       const content = <>
         <Badge tone={kind === 'due' ? 'warning' : kind === 'opens' ? 'info' : 'neutral'}>{markerLabels[kind]}</Badge>
         <span>{event.title}{event.status === 'closed' && <small> · Closed</small>}</span>
+        {assigned && kind === "due" && <EventSubmissionAction event={event} compact />}
         {agenda && time && <time className="muted" dateTime={date || undefined}>{time}</time>}
       </>
       return <Button key={`${event.id}-${kind}`} tone="quiet" className="calendar-entry"

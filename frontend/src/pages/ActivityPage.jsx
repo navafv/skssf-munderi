@@ -34,6 +34,9 @@ export function ActivityTable({ rows }) {
     { key: 'actor', label: 'By', render: (item) => item.actor || 'System' },
     { key: 'details', label: 'Details', render: ({ details, event }) => {
       if (event.startsWith('event.')) return <EventAuditDetails {...{ details, timezone }} />
+      if (event === 'activity.submitted') return <>{details.organization}
+        <small>{details.activity_type === 'assigned' ? 'Assigned event report' : 'Independent activity'}{details.is_late ? ' · Late' : ''}</small>
+      </>
       if (details.member_name) return [details.member_name, details.designation, details.term, details.source_term ? "Copied from " + details.source_term : ""].filter(Boolean).join(" · ")
       if (details.from_term) return `${details.from_term} → ${details.to_term} · ${details.member_count} members`
       if (details.version) return `Revision ${details.version}${details.to_status ? " · " + details.to_status : ""}`
@@ -58,7 +61,7 @@ export function ActivityPage({ scope }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
-      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
+      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option><option value="submission">Activity submissions</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
       <Button tone="secondary" type="submit">Apply filters</Button>
     </FilterBar>
     {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}

@@ -40,6 +40,8 @@ def visible_events(actor, *, detail=False, now=None):
         )
         queryset = queryset.filter(Exists(belonging), status__in=SHARED_STATUSES, visible_at__lte=now or timezone.now())
         queryset = queryset.exclude(status=EventStatus.CANCELLED, updated_at__lt=F("visible_at"))
+        from activities.eligibility import with_activity_progress
+        queryset = with_activity_progress(queryset, actor)
         assets = assets.filter(zone_only=False)
     if not detail:
         assets = assets.filter(kind=AssetKind.COVER)

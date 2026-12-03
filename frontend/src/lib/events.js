@@ -10,6 +10,7 @@ export const assignedViews = {
   all: 'All assigned', upcoming: 'Upcoming', ongoing: 'Ongoing', accepting: 'Open for submissions',
   approaching: 'Due within 7 days', deadline_passed: 'Deadline passed', closed: 'Closed',
   cancelled: 'Cancelled', featured: 'Featured',
+  pending_submission: "Pending submissions",
 }
 export const availabilityLabels = {
   not_open: 'Submissions open later', open: 'Open for submissions', passed: 'Deadline passed',

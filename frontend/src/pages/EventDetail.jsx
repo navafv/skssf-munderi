@@ -2,6 +2,7 @@ import { Archive, ArrowLeft, CalendarClock, Copy, Pencil, Send } from 'lucide-re
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
+import { EventSubmissionAction } from "../components/ActivityParts"
 import { Deadline, EventError, EventPolicies, EventStatus, EventText, EventUpdateList, ReferenceCards } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
@@ -113,6 +114,7 @@ function EventDetail({ id, assigned }) {
     <div className="actions"><EventStatus {...{ event }} /><Deadline {...{ event, assigned }} countdown />
       {event.maximum_points != null && <Badge tone="info">Maximum {event.maximum_points} points</Badge>}
     </div>
+    {assigned && <EventSubmissionAction {...{ event }} />}
     <nav className="actions" aria-label="Event details">
       {Object.entries(tabs).map(([value, label]) => <Button key={value}
         to={`?${new URLSearchParams({ ...Object.fromEntries(params), tab: value })}`}

@@ -12,6 +12,8 @@ const events = { path: "/events", label: "Events", icon: CalendarDays }
 const assignedEvents = { path: '/assigned-events', label: 'Assigned Events', icon: List }
 const eventCalendar = { path: '/assigned-events/calendar', label: 'Event Calendar', icon: CalendarDays }
 const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
+const myActivities = { path: "/my-activities", label: "My Activities", icon: ClipboardList }
+const submittedActivities = { path: "/activities", label: "Submitted Activities", icon: ClipboardList }
 const configuration = { path: "/activity-configuration", label: "Activity configuration", icon: SlidersHorizontal }
 const zoneSettings = { path: '/settings', label: 'Settings', icon: Settings }
 const profile = { path: '/organization', label: 'My Organization', icon: Building2 }
@@ -23,13 +25,13 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
-  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, accounts, configuration, activity, zoneSettings]
-  return [dashboard, assignedEvents, eventCalendar, profile, myCommittee, accountSettings]
+  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, submittedActivities, accounts, configuration, activity, zoneSettings]
+  return [dashboard, assignedEvents, eventCalendar, myActivities, profile, myCommittee, accountSettings]
 }
 
 export function breadcrumbsFor(path, temporary, role) {
   const committee = role === 'zone' ? committees : myCommittee
-  const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, accounts,
+  const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, myActivities, submittedActivities, accounts,
     configuration, activity, zoneSettings, profile, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
@@ -40,7 +42,7 @@ export function breadcrumbsFor(path, temporary, role) {
       if (path === entry.path) return [dashboard, configuration, entry]
       return [dashboard, configuration, entry, { path, label: path.endsWith('/edit') ? 'Edit' : path.endsWith('/new') ? 'Create' : 'Details' }]
     }
-    const root = [clusters, units, committee, events, assignedEvents].find((entry) => path.startsWith(entry.path + '/'))
+    const root = [clusters, units, committee, events, assignedEvents, myActivities, submittedActivities].find((entry) => path.startsWith(entry.path + '/'))
     if (!root) return []
     const label = { "/events/calendar": "Calendar", "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members" }[path]
       || (path.endsWith("/edit") ? "Edit" : path.endsWith("/new") ? "Create" : "Details")

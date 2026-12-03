@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from accounts.account_views import locked_zone_actor
 from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess, ZoneAccess
+from activities.eligibility import pending_assignments
 from activity_config.models import EventCategory, ReportingPeriod
 from activity_config.services import ELIGIBILITY_TYPES, eligible_querysets
 from committees.views import optional_id
@@ -120,7 +121,9 @@ def filter_events(queryset, params, *, zone, now):
             raise ValidationError({"deadline_status": "Select a valid deadline state."})
         queryset = queryset.filter(choices[deadline])
     view = params.get("view", "")
-    if view:
+    if view == "pending_submission" and not zone:
+        queryset = pending_assignments(queryset, now)
+    elif view:
         choices = assigned_views(now)
         if view not in choices:
             raise ValidationError({"view": "Select a valid event view."})

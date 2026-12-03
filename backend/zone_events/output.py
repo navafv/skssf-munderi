@@ -1,5 +1,7 @@
 from django.utils import timezone
 
+from activities.eligibility import event_activity_progress
+
 from .models import AssetKind, EventStatus
 from .services import classification_snapshot
 from .timing import event_timing
@@ -41,6 +43,8 @@ def event_row(event, *, zone=False, detail=False, tz=None, now=None):
     if zone:
         result.update(target_type=event.target_type, target_mode=event.target_mode, scheduled_at=instant(event.scheduled_at),
                       published_at=instant(event.published_at), scheduled=bool(event.visible_at and event.visible_at > now))
+    elif hasattr(event, "activity_status"):
+        result["activity_submission"] = event_activity_progress(event, now)
     if detail:
         def policy_view(snapshot):
             if not snapshot or zone:

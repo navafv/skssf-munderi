@@ -8,6 +8,9 @@ import { BrandingProvider } from "./lib/branding"
 import { ThemeProvider } from './lib/preferences'
 import { AccountsPage } from './pages/AccountsPage'
 import { ActivityPage } from "./pages/ActivityPage"
+import { ActivityDirectoryPage } from "./pages/ActivityDirectory"
+import { ActivityDetailPage } from "./pages/ActivityDetail"
+import { ActivityFormPage } from "./pages/ActivityForm"
 import { EventCalendarPage, EventDirectoryPage } from "./pages/EventDirectory"
 import { EventDetailPage } from "./pages/EventDetail"
 import { EventFormPage } from "./pages/EventForm"
@@ -41,11 +44,17 @@ const router = createBrowserRouter([{
       { path: 'committees/:id/edit', element: <CommitteeMemberFormPage /> },
     ] },
     { element: <ProtectedRoute organizationOnly />, children: [
+      { path: "my-activities", element: <ActivityDirectoryPage /> },
+      { path: "my-activities/new", element: <ActivityFormPage /> },
+      { path: "my-activities/:id/edit", element: <ActivityFormPage /> },
+      { path: "my-activities/:id", element: <ActivityDetailPage /> },
       { path: 'assigned-events', element: <EventDirectoryPage assigned /> },
       { path: 'assigned-events/calendar', element: <EventCalendarPage assigned /> },
       { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
     ] },
     { element: <ProtectedRoute zoneOnly />, children: [
+      { path: "activities", element: <ActivityDirectoryPage zone /> },
+      { path: "activities/:id", element: <ActivityDetailPage zone /> },
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'activity', element: <ActivityPage /> },
       { path: 'events', element: <EventDirectoryPage /> },

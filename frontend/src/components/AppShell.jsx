@@ -20,7 +20,7 @@ function Brand({ compact = false }) {
 
 function Navigation({ items, compact, close }) {
   const { pathname } = useLocation()
-  const sections = ['/clusters', '/units', '/committees', '/activity-configuration', '/events']
+  const sections = ['/clusters', '/units', '/committees', '/activity-configuration', '/events', '/my-activities', '/activities']
   return <nav className="workspace-nav" aria-label="Workspace navigation">
     {items.map(({ path, label, icon: Icon }) => (
       <NavLink key={path} to={path} end={!sections.includes(path) && (path !== '/assigned-events' || pathname === '/assigned-events/calendar')} className="workspace-link" onClick={close}

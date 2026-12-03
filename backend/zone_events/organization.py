@@ -7,6 +7,8 @@ from rest_framework.views import APIView
 
 from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess
+from activities.eligibility import pending_assignments
+from activities.models import Activity, SubmissionStatus
 from activity_config.models import EventCategory, ReportingPeriod
 from committees.services import committee_summary
 from organizations.models import CommitteeTerm, Wing
@@ -94,6 +96,11 @@ class OrganizationDashboard(OrganizationEventView):
         })
         featured = queryset.filter(views["featured"]).order_by("-start_at", "-pk")[:6]
         deadlines = queryset.filter(views["approaching"]).order_by("deadline_at", "pk")[:6]
+        activity_counts = Activity.objects.filter(**{f"{actor.role}_id": getattr(actor, f"{actor.role}_id")}).aggregate(
+            total=Count("pk"), draft=Count("pk", filter=Q(status=SubmissionStatus.DRAFT)),
+            submitted=Count("pk", filter=Q(status=SubmissionStatus.SUBMITTED)),
+        )
+        activity_counts["pending_assigned"] = pending_assignments(queryset, now).count()
         return Response({
             "organization": own_organization_identity(actor),
             "committee": committee_summary(actor.role, actor.organization),
@@ -102,6 +109,7 @@ class OrganizationDashboard(OrganizationEventView):
             "featured_events": [event_row(event, tz=zone_key, now=now) for event in featured],
             "next_deadlines": [event_row(event, tz=zone_key, now=now) for event in deadlines],
             "updates": [update_row(entry) for entry in public_updates(queryset)[:8]],
+            "activities": activity_counts,
         })
 
 

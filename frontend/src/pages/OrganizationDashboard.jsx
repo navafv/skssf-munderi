@@ -1,6 +1,7 @@
 import { Building2, CalendarDays, List, UsersRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { Deadline, EventError, EventUpdateList } from '../components/EventParts'
+import { EventSubmissionAction } from "../components/ActivityParts"
 import { Badge, Button, Card, EmptyState, ImagePreview, PageHeader, SectionHeader, Skeleton, StatCard } from '../components/ui'
 import { assignedViews, eventLink, eventRoot } from '../lib/events'
 import { profileName, roleNames } from '../lib/navigation'
@@ -35,6 +36,7 @@ export function OrganizationDashboard({ user }) {
         <Button to={`${root}/calendar`} tone="secondary" icon={CalendarDays}>Event Calendar</Button>
         <Button to="/organization" tone="secondary" icon={Building2}>My Organization</Button>
         <Button to="/committees" tone="secondary" icon={UsersRound}>My Committee</Button>
+        <Button to="/my-activities" tone="secondary">My Activities</Button>
       </div>
     </Card>
     <div className="event-metrics">
@@ -42,12 +44,19 @@ export function OrganizationDashboard({ user }) {
         <StatCard title={metricLabels[key]} value={value} />
       </Link>)}
     </div>
+    <div className="event-metrics">
+      <Link to="/my-activities" className="event-metric-link"><StatCard title="Total activities" value={data.activities.total} /></Link>
+      <Link to="/my-activities?status=draft" className="event-metric-link"><StatCard title="Draft activities" value={data.activities.draft} /></Link>
+      <Link to="/my-activities?status=submitted" className="event-metric-link"><StatCard title="Submitted activities" value={data.activities.submitted} /></Link>
+      <Link to={root + "?view=pending_submission"} className="event-metric-link"><StatCard title="Pending event reports" value={data.activities.pending_assigned} /></Link>
+    </div>
     <div className="dashboard-grid">
       <Card className="stack">
         <SectionHeader title="Upcoming deadlines" actions={<Button to={viewLink('approaching')} tone="quiet">View deadlines</Button>} />
         {data.next_deadlines.length ? <ul className="event-deadline-list">{data.next_deadlines.map((event) => <li key={event.id}>
           <Button to={eventLink(event.id, '', true)} tone="quiet">{event.title}</Button>
           <Deadline {...{ event }} assigned />
+          <EventSubmissionAction {...{ event }} compact />
         </li>)}</ul> : <p className="muted">No assigned deadlines in the next seven days.</p>}
       </Card>
       <Card className="stack">
