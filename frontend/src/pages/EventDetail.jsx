@@ -1,3 +1,4 @@
+import { EventPerformance } from "./Analytics"
 import { Archive, ArrowLeft, CalendarClock, Copy, Pencil, Send } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
@@ -17,7 +18,7 @@ import { EventMedia, EventMediaGallery } from './EventMedia'
 import { EventRecipients } from './EventRecipients'
 
 const commonTabs = { overview: 'Overview', guidelines: 'Guidelines', media: 'Media', references: 'References', rules: 'Rules' }
-const adminTabs = { ...commonTabs, recipients: 'Recipients', history: 'History' }
+const adminTabs = { ...commonTabs, recipients: 'Recipients', performance: 'Performance', history: 'History' }
 const assignedTabs = { ...commonTabs, updates: 'Updates' }
 const lifecycle = {
   close: ['Close event', 'The published record and recipient history will remain available.'],
@@ -142,6 +143,7 @@ function EventDetail({ id, assigned }) {
         description={event.status === 'draft' ? 'Review the resolved rules together with the proposed recipients.' : 'This event was never published.'}
         action={event.status === 'draft' && <Button onClick={() => setAction('publish')}>Preview recipients and rules</Button>} />)}
     {tab === 'recipients' && <EventRecipients {...{ event }} />}
+    {!assigned && tab === 'performance' && <EventPerformance id={id} />}
     {tab === 'history' && <EventHistory id={id} />}
     {tab === 'updates' && <AssignedUpdates {...{ event }} />}
     {!assigned && (action === 'publish' ? <PublishDialog {...{ event }} onClose={() => setAction(null)} onSaved={complete} />

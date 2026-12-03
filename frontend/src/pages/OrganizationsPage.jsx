@@ -1,3 +1,4 @@
+import { AnalyticsPage } from "./Analytics"
 import { ArrowLeft, Building2, Pencil, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
@@ -186,10 +187,10 @@ function OrganizationDetail({ kind, id }) {
       actions={<><Button to={base} tone="quiet" icon={ArrowLeft}>Directory</Button><Button to={`${base}/${id}/edit`} icon={Pencil}>Edit profile</Button></>} />
     <nav className="actions" aria-label="Organization details">
       {[['profile', 'Profile'], ...(kind === 'cluster' ? [['units', 'Units']] : []),
-        ['accounts', 'Accounts'], ['history', 'History']].map(([value, label]) =>
+        ['accounts', 'Accounts'], ['history', 'History'], ['performance', 'Performance']].map(([value, label]) =>
         <Button key={value} to={`?tab=${value}`} tone={tab === value ? 'primary' : 'secondary'} aria-current={tab === value ? 'page' : undefined}>{label}</Button>)}
     </nav>
-    {tab === 'accounts' ? <AccountsPage scope={scope} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
+    {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={scope} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
       tab === 'units' && kind === 'cluster' ? <OrganizationDirectory kind="unit" cluster={id} clusterName={data.name} /> : <>
         <ProfileCard record={data} />
         <CommitteeSummary summary={data.committee} scope={scope} />

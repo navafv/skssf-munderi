@@ -100,6 +100,7 @@ class EventAssignment(models.Model):
     unit = models.ForeignKey("organizations.Unit", on_delete=models.PROTECT, null=True, blank=True)
     organization_name = models.CharField(max_length=150)
     organization_code = models.CharField(max_length=32)
+    parent_cluster = models.ForeignKey("organizations.Cluster", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     parent_cluster_name = models.CharField(max_length=150, blank=True)
     assigned_at = models.DateTimeField(default=timezone.now)
     assigned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")

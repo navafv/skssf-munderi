@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ClipboardList, House, LayoutDashboard, List, LockKeyhole, Network, Settings, SlidersHorizontal, Wallet, UsersRound } from 'lucide-react'
+import { ChartNoAxesColumnIncreasing, Trophy, Building2, CalendarDays, ClipboardList, House, LayoutDashboard, List, LockKeyhole, Network, Settings, SlidersHorizontal, Wallet, UsersRound } from 'lucide-react'
 import { configLink, sections } from './activityConfiguration'
 
 const home = { path: '/', label: 'Home', icon: House }
@@ -13,6 +13,9 @@ const assignedEvents = { path: '/assigned-events', label: 'Assigned Events', ico
 const eventCalendar = { path: '/assigned-events/calendar', label: 'Event Calendar', icon: CalendarDays }
 const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
 const myActivities = { path: "/my-activities", label: "My Activities", icon: ClipboardList }
+const rankings = { path: '/rankings', label: 'Rankings', icon: Trophy }
+const analytics = { path: '/analytics', label: 'Analytics', icon: ChartNoAxesColumnIncreasing }
+const performance = { path: '/performance', label: 'My Performance', icon: ChartNoAxesColumnIncreasing }
 const myPoints = { path: '/my-points', label: 'My Points', icon: Wallet }
 const points = { path: '/points', label: 'Points Management', icon: Wallet }
 const submittedActivities = { path: "/activities", label: "Activity Review", icon: ClipboardList }
@@ -27,14 +30,14 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
-  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, submittedActivities, points, accounts, configuration, activity, zoneSettings]
-  return [dashboard, assignedEvents, eventCalendar, myActivities, myPoints, profile, myCommittee, accountSettings]
+  if (user.role === 'zone') return [dashboard, clusters, units, committees, events, submittedActivities, rankings, analytics, points, accounts, configuration, activity, zoneSettings]
+  return [dashboard, assignedEvents, eventCalendar, myActivities, rankings, performance, myPoints, profile, myCommittee, accountSettings]
 }
 
 export function breadcrumbsFor(path, temporary, role) {
   const committee = role === 'zone' ? committees : myCommittee
-  const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, points, accounts,
-    configuration, activity, zoneSettings, profile, accountSettings, password]
+  const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
+    configuration, activity, zoneSettings, profile, performance, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
     if (path.startsWith(configuration.path + '/')) {

@@ -324,3 +324,14 @@ tbody td .dropdown-panel { position: static; box-shadow: var(--shadow); }
 .activity-checks { display: grid; gap: var(--space-2); }
 .activity-checks li { border-bottom: 1px solid var(--line); padding-block: var(--space-2); }
 .activity-checks li:last-child { border-bottom: 0; }
+
+.analytics-chart { display: grid; gap: var(--space-2); }
+.analytics-chart ul { display: grid; gap: var(--space-2); }
+.analytics-chart li { display: grid; grid-template-columns: minmax(5rem, 1fr) minmax(3rem, 2fr) minmax(3rem, auto); align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
+.analytics-chart svg { width: 100%; height: 1rem; color: var(--brand); background: var(--subtle); }
+.analytics-positive { fill: currentColor; }
+.analytics-negative { fill: var(--danger); }
+.analytics-zero { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.analytics-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--text-xs); }
+.analytics-rank-name { display: flex; align-items: center; gap: var(--space-2); }
+.analytics-rank-name img { width: 2rem; height: 2rem; object-fit: contain; border-radius: 50%; }

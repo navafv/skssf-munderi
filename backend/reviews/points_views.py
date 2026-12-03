@@ -17,7 +17,10 @@ from activity_config.models import EventCategory, ReportingPeriod
 from committees.views import optional_id
 from organizations.models import Cluster, CommitteeTerm, Unit, Wing
 from organizations.views import paginate
+from zone_events.models import Event
+from zone_events.services import zone_timezone
 
+from .analytics import bounds, date_filters, dated
 from .models import PointsKind, PointsTransaction
 from .points import award_dimensions, ledger_for, organization_balance, points_audit, reversal_values, totals, validate_related
 from .serializers import AdjustmentInput, ConfirmInput, ReversalInput
@@ -31,6 +34,7 @@ LOOKUPS = {
     "wings": (Wing, "wing_id", "name"),
     "categories": (EventCategory, "category_id", "name"),
     "activities": (Activity, "activity_id", "reference_code"),
+    "events": (Event, "event_id", "title"),
     "terms": (CommitteeTerm, "term_id", "name"),
     "periods": (ReportingPeriod, "reporting_period_id", "name"),
 }
@@ -69,7 +73,7 @@ def filtered_ledger(request):
         if kind not in PointsKind.values:
             raise ValidationError({"kind": "Select a valid transaction type."})
         rows = rows.filter(kind=kind)
-    for key in ("wing", "category", "activity", "term", "reporting_period", "cluster", "unit", "transaction"):
+    for key in ("wing", "category", "activity", "term", "reporting_period", "event", "cluster", "unit", "transaction"):
         value = params.get(key)
         if value:
             if key in {"cluster", "unit"} and request.user.role != User.Role.ZONE:
@@ -85,6 +89,8 @@ def filtered_ledger(request):
         if org_type not in KINDS:
             raise ValidationError({"organization_type": "Select Cluster or Unit."})
         rows = rows.filter(**{f"{org_type}__isnull": False})
+    if params.get("from") or params.get("through"):
+        rows = dated(rows, "created_at", bounds(*date_filters(params), zone_timezone()))
     return rows
 
 

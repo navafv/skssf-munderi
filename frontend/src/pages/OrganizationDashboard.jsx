@@ -1,3 +1,4 @@
+import { DashboardPerformance } from "./Analytics"
 import { Building2, CalendarDays, List, UsersRound } from 'lucide-react'
 import { Link } from 'react-router'
 import { Deadline, EventError, EventUpdateList } from '../components/EventParts'
@@ -54,6 +55,7 @@ export function OrganizationDashboard({ user }) {
       <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.points.net} /></Link>
       <Link to={root + "?view=pending_submission"} className="event-metric-link"><StatCard title="Pending event reports" value={data.activities.pending_assigned} /></Link>
     </div>
+    <DashboardPerformance />
     <div className="dashboard-grid">
       <Card className="stack">
         <SectionHeader title="Upcoming deadlines" actions={<Button to={viewLink('approaching')} tone="quiet">View deadlines</Button>} />

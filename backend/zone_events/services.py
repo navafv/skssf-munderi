@@ -90,9 +90,9 @@ def targets(event, *, selected=None):
     )
 
 
-def row_groups(querysets):
+def row_groups(querysets, *, capture_parent=False):
     yield "cluster", querysets["clusters"].order_by("pk").values("id", "name", "code")
-    yield "unit", querysets["units"].order_by("pk").values("id", "name", "code", "cluster__name")
+    yield "unit", querysets["units"].order_by("pk").values("id", "name", "code", "cluster__name", *(("cluster_id",) if capture_parent else ()))
 
 
 def recipient_plan(querysets):
@@ -111,12 +111,12 @@ def recipient_plan(querysets):
 
 def create_assignments(event, querysets, actor, assigned_at):
     def rows():
-        for kind, queryset in row_groups(querysets):
+        for kind, queryset in row_groups(querysets, capture_parent=True):
             for record in queryset.iterator(chunk_size=500):
                 yield EventAssignment(
                     event=event, **{f"{kind}_id": record["id"]}, organization_name=record["name"],
                     organization_code=record["code"], parent_cluster_name=record.get("cluster__name", ""),
-                    assigned_at=assigned_at, assigned_by=actor,
+                    parent_cluster_id=record.get("cluster_id"), assigned_at=assigned_at, assigned_by=actor,
                 )
 
     batch = []

@@ -1,3 +1,4 @@
+import { AnalyticsPage, RankingsPage } from "./pages/Analytics"
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
@@ -36,6 +37,7 @@ const router = createBrowserRouter([{
     ] },
     { element: <ProtectedRoute />, children: [
       { path: 'dashboard', element: <DashboardPage /> },
+      { path: 'rankings', element: <RankingsPage /> },
       { path: 'account', element: <AccountSettingsPage /> },
       { path: 'organization', element: <OwnOrganizationPage /> },
       { path: 'committees', element: <CommitteeDirectory /> },
@@ -48,6 +50,7 @@ const router = createBrowserRouter([{
       { path: "my-activities", element: <ActivityDirectoryPage /> },
       { path: "my-activities/new", element: <ActivityFormPage /> },
       { path: "my-activities/:id/correction", element: <ActivityFormPage correction /> },
+      { path: "performance", element: <AnalyticsPage /> },
       { path: "my-points", element: <PointsPage /> },
       { path: "my-activities/:id/edit", element: <ActivityFormPage /> },
       { path: "my-activities/:id", element: <ActivityDetailPage /> },
@@ -56,6 +59,7 @@ const router = createBrowserRouter([{
       { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
     ] },
     { element: <ProtectedRoute zoneOnly />, children: [
+      { path: "analytics", element: <AnalyticsPage zone /> },
       { path: "points", element: <PointsPage zone /> },
       { path: "points/adjust", element: <PointsAdjustmentPage /> },
       { path: "points/:id/reverse", element: <PointsAdjustmentPage /> },

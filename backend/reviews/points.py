@@ -31,8 +31,8 @@ def organization_balance(dimensions):
     )["total"]
 
 
-def totals(rows):
-    return {key: str(value) for key, value in rows.aggregate(
+def total_expressions():
+    return dict(
         late_deductions=Sum(Cast(KeyTextTransform("deduction", "decision__scoring"),
                                   DecimalField(max_digits=11, decimal_places=2)), filter=Q(kind=PointsKind.AWARD), default=ZERO),
         awards=Sum("amount", filter=Q(kind=PointsKind.AWARD), default=ZERO),
@@ -40,7 +40,11 @@ def totals(rows):
         additions=Sum("amount", filter=Q(kind=PointsKind.ADD), default=ZERO),
         reversals=Sum("amount", filter=Q(kind=PointsKind.REVERSAL), default=ZERO),
         net=Sum("amount", default=ZERO),
-    ).items()}
+    )
+
+
+def totals(rows):
+    return {key: str(value) for key, value in rows.aggregate(**total_expressions()).items()}
 
 
 def award_dimensions(activity):
