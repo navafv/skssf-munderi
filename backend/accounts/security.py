@@ -38,7 +38,7 @@ class PortalSecurityMiddleware(MiddlewareMixin):
             return redirect("/account/password/")
 
     def process_response(self, request, response):
-        if request.path.startswith(("/api/auth/", "/api/accounts/", "/api/organizations/", "/api/zone/")):
+        if request.path.startswith(("/api/auth/", "/api/accounts/", "/api/organizations/", "/api/zone/", "/api/committees/")):
             response["Cache-Control"] = "no-store"
         return response
 

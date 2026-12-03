@@ -47,6 +47,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "accounts.apps.AccountsConfig",
     "organizations.apps.OrganizationsConfig",
+    "committees.apps.CommitteesConfig",
 ]
 
 MIDDLEWARE = [

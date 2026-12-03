@@ -4,6 +4,7 @@ const home = { path: '/', label: 'Home', icon: House }
 const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }
 const clusters = { path: '/clusters', label: 'Clusters', icon: Network }
 const units = { path: '/units', label: 'Units', icon: Building2 }
+const committees = { path: "/committees", label: "Committees", icon: UsersRound }
 const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
 const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
 const zoneSettings = { path: '/settings', label: 'Settings', icon: Settings }
@@ -16,17 +17,18 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
-  if (user.role === 'zone') return [dashboard, clusters, units, accounts, activity, zoneSettings]
-  return [dashboard, profile, accountSettings]
+  if (user.role === 'zone') return [dashboard, clusters, units, committees, accounts, activity, zoneSettings]
+  return [dashboard, profile, committees, accountSettings]
 }
 
 export function breadcrumbsFor(path, temporary) {
-  const item = [dashboard, clusters, units, accounts, activity, zoneSettings, profile, accountSettings, password]
+  const item = [dashboard, clusters, units, committees, accounts, activity, zoneSettings, profile, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
-    const root = [clusters, units].find((entry) => path.startsWith(entry.path + '/'))
+    const root = [clusters, units, committees].find((entry) => path.startsWith(entry.path + '/'))
     if (!root) return []
-    const label = path.endsWith('/edit') ? 'Edit profile' : path.endsWith('/new') ? 'Create' : 'Details'
+    const label = { "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members" }[path]
+      || (path.endsWith("/edit") ? "Edit" : path.endsWith("/new") ? "Create" : "Details")
     return [dashboard, root, { path, label }]
   }
   if (temporary || item === dashboard) return [item]

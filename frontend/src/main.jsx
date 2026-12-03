@@ -8,6 +8,10 @@ import { BrandingProvider } from "./lib/branding"
 import { ThemeProvider } from './lib/preferences'
 import { AccountsPage } from './pages/AccountsPage'
 import { ActivityPage } from "./pages/ActivityPage"
+import { CommitteeConfigPage } from "./pages/CommitteeConfigPage"
+import { CommitteeDirectory } from "./pages/CommitteeDirectory"
+import { CommitteeMemberDetailPage, CommitteeMemberFormPage } from "./pages/CommitteeMemberPage"
+import { CommitteeTransitionPage } from "./pages/CommitteeTransitionPage"
 import { OrganizationDetailPage, OrganizationFormPage, OrganizationListPage, OwnOrganizationPage, ZoneSettingsPage } from "./pages/OrganizationsPage"
 import { AccountSettingsPage, LoginPage, PasswordPage, ProtectedRoute } from './pages/AuthPages'
 import { DashboardPage, HomePage, NotFoundPage } from './pages/PortalPages'
@@ -25,10 +29,17 @@ const router = createBrowserRouter([{
       { path: 'dashboard', element: <DashboardPage /> },
       { path: 'account', element: <AccountSettingsPage /> },
       { path: 'organization', element: <OwnOrganizationPage /> },
+      { path: 'committees', element: <CommitteeDirectory /> },
+      { path: 'committees/new', element: <CommitteeMemberFormPage /> },
+      { path: 'committees/transition', element: <CommitteeTransitionPage /> },
+      { path: 'committees/:id', element: <CommitteeMemberDetailPage /> },
+      { path: 'committees/:id/edit', element: <CommitteeMemberFormPage /> },
     ] },
     { element: <ProtectedRoute zoneOnly />, children: [
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'activity', element: <ActivityPage /> },
+      { path: 'committees/terms', element: <CommitteeConfigPage mode="terms" /> },
+      { path: 'committees/designations', element: <CommitteeConfigPage mode="designations" /> },
       { path: 'settings', element: <ZoneSettingsPage /> },
       ...['cluster', 'unit'].flatMap((kind) => [
         { path: kind + 's', element: <OrganizationListPage kind={kind} /> },

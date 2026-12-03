@@ -27,7 +27,7 @@ TRANSITIONS = {
     "archive": ({Status.ACTIVE, Status.SUSPENDED}, Status.ARCHIVED, "archived"),
     "restore": ({Status.ARCHIVED}, Status.SUSPENDED, "restored"),
 }
-ADMIN_ACTIVITY = Q(event__startswith="organization.") | Q(event__startswith="zone.") | Q(event__startswith="account.")
+ADMIN_ACTIVITY = Q(event__startswith="organization.") | Q(event__startswith="zone.") | Q(event__startswith="account.") | Q(event__startswith="committee.")
 
 
 class Conflict(APIException):
@@ -98,6 +98,8 @@ class OrganizationDetail(ZoneView):
         record = get_object_or_404(records(kind, request.user.zone_id), pk=pk)
         data = dict(ORGANIZATIONS[kind][1](record).data)
         data["account_count"] = record.accounts.count()
+        from committees.services import committee_summary
+        data["committee"] = committee_summary(kind, record)
         if kind == "cluster":
             data["unit_count"] = record.units.count()
         return Response(data)
@@ -191,7 +193,7 @@ class ActivityLog(ZoneView):
         search = request.query_params.get("search", "").strip()[:150]
         category = request.query_params.get("category", "")
         if category:
-            prefixes = {"organization": "organization.", "zone": "zone.", "account": "account."}
+            prefixes = {"organization": "organization.", "zone": "zone.", "account": "account.", "committee": "committee."}
             if category not in prefixes:
                 raise ValidationError({"category": "Select a valid event category."})
             queryset = queryset.filter(event__startswith=prefixes[category])
@@ -200,7 +202,7 @@ class ActivityLog(ZoneView):
             queryset = queryset.filter(event=event)
         if search:
             queryset = queryset.filter(Q(event__icontains=search) | Q(subject_label__icontains=search) |
-                                       Q(actor__username__icontains=search) | Q(target__username__icontains=search))
+                                       Q(actor__username__icontains=search) | Q(target__username__icontains=search) | Q(details__member_name__icontains=search))
         return paginate(self, request, queryset, lambda page: [activity_row(entry) for entry in page])
 
 
@@ -237,6 +239,8 @@ class OwnOrganization(APIView):
         if user.role not in ORGANIZATIONS:
             raise NotFound()
         data = dict(ORGANIZATIONS[user.role][1](user.organization).data)
+        from committees.services import committee_summary
+        data["committee"] = committee_summary(user.role, user.organization)
         for field in ("cluster", "cluster_name", "cluster_status"):
             data.pop(field, None)
         return Response(data)

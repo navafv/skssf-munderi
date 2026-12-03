@@ -24,6 +24,7 @@ Use a single Ubuntu VPS. Set `DJANGO_ENV=production`, a fresh random `DJANGO_SEC
 - For Django admin access, proxy `/admin/` with the same Gunicorn target and headers.
 - Serve `/static/` from `backend/staticfiles/`. Keep `backend/media/` writable by Django and outside the public web root until access rules are defined.
 - Set a request body limit of 3 MB for logo uploads, for example `client_max_body_size 3m;` in the Nginx API location. Logo responses use the API, so the media directory can remain outside the public web root.
+- Keep `backend/private-media/` writable by Django and outside public static or media routes. Committee photos are served through the authenticated API.
 
 ## Project layout
 

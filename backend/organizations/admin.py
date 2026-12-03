@@ -7,7 +7,7 @@ from rest_framework.exceptions import APIException
 from accounts.account_views import locked_zone_actor
 from accounts.security import audit
 
-from .models import Cluster, CommitteeTerm, OrganizationStatus, Unit, Wing, Zone, ZoneSettings
+from .models import Cluster, CommitteeTerm, CommitteeTermStatus, OrganizationStatus, Unit, Wing, Zone, ZoneSettings
 from .logos import clean_logo
 from .services import audit_organization, revoke_organization_sessions
 
@@ -97,11 +97,27 @@ class WingAdmin(admin.ModelAdmin):
 
 
 @admin.register(CommitteeTerm)
-class CommitteeTermAdmin(admin.ModelAdmin):
+class CommitteeTermAdmin(ZoneLockedAdmin):
     list_display = ("name", "start_date", "end_date", "status")
     list_filter = ("status",)
     search_fields = ("name",)
     readonly_fields = ("created_at", "updated_at")
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = (*self.readonly_fields, "status")
+        if obj and obj.status != CommitteeTermStatus.DRAFT:
+            return (*fields, "name", "description", "start_date", "end_date")
+        return fields
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if form.changed_data:
+            audit("committee.term_updated" if change else "committee.term_created", actor=request.user,
+                  subject_type="committeeterm", subject_id=obj.pk, subject_label=obj.name,
+                  details={"fields": list(form.changed_data)})
 
 
 @admin.register(ZoneSettings)

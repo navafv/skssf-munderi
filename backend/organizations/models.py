@@ -91,10 +91,12 @@ class Wing(TimestampedRecord):
 class CommitteeTermStatus(models.TextChoices):
     DRAFT = "draft", "Draft"
     ACTIVE = "active", "Active"
+    CLOSED = "closed", "Closed"
     ARCHIVED = "archived", "Archived"
 
 
 class CommitteeTerm(TimestampedRecord):
+    description = models.TextField(blank=True)
     name = models.CharField(max_length=150)
     start_date = models.DateField()
     end_date = models.DateField()

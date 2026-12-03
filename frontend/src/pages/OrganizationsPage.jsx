@@ -2,6 +2,7 @@ import { ArrowLeft, Building2, Pencil, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
+import { CommitteeSummary } from "../components/CommitteeFields"
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
 import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FileUpload, FilterBar, ImagePreview, Input, Loading, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
@@ -124,7 +125,7 @@ export function OwnOrganizationPage() {
   if (user.role === 'zone') return <Navigate to="/settings" replace />
   if (error) return <Failure {...{ error, reload }} />
   return <section className="stack"><PageHeader title={data?.name || 'Organization profile'} />
-    {data ? <ProfileCard record={data} own /> : <Skeleton label="Loading organization profile…" />}
+    {data ? <><ProfileCard record={data} own /><CommitteeSummary summary={data.committee} scope={{ kind: user.role, id: user.organization.id }} /></> : <Skeleton label="Loading organization profile…" />}
   </section>
 }
 
@@ -188,6 +189,7 @@ function OrganizationDetail({ kind, id }) {
     {tab === 'accounts' ? <AccountsPage scope={scope} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
       tab === 'units' && kind === 'cluster' ? <OrganizationDirectory kind="unit" cluster={id} clusterName={data.name} /> : <>
         <ProfileCard record={data} />
+        <CommitteeSummary summary={data.committee} scope={scope} />
         <Card className="stack">
           <SectionHeader title="Lifecycle" />
           <div className="actions">{actions.map((value) =>
