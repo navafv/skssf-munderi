@@ -63,10 +63,14 @@ class Zone(Organization):
 
 
 class Cluster(Organization):
+    description = models.TextField(blank=True)
+    logo = models.FileField(upload_to="organizations/cluster/", blank=True)
     zone = models.ForeignKey(Zone, on_delete=models.PROTECT, related_name="clusters")
 
 
 class Unit(Organization):
+    description = models.TextField(blank=True)
+    logo = models.FileField(upload_to="organizations/unit/", blank=True)
     cluster = models.ForeignKey(Cluster, on_delete=models.PROTECT, related_name="units")
 
 

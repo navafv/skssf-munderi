@@ -89,6 +89,10 @@ class User(AbstractUser):
 
 
 class AuditEvent(models.Model):
+    subject_type = models.CharField(max_length=16, blank=True)
+    subject_id = models.PositiveBigIntegerField(null=True, blank=True)
+    subject_label = models.CharField(max_length=180, blank=True)
+    details = models.JSONField(default=dict, blank=True)
     event = models.CharField(max_length=32)
     actor = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
     target = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
@@ -96,6 +100,7 @@ class AuditEvent(models.Model):
 
     class Meta:
         ordering = ("-created_at", "-pk")
+        indexes = [models.Index(fields=("subject_type", "subject_id", "-created_at"), name="audit_subject_created_idx")]
 
 
 class LoginAttempt(models.Model):

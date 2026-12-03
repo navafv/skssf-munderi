@@ -40,10 +40,10 @@ function Overlay({ title, description, children, actions, onClose, busy, drawer 
 export function Modal(props) { return <Overlay {...props} /> }
 export function Drawer(props) { return <Overlay {...props} drawer /> }
 
-export function ConfirmDialog({ confirmLabel = 'Confirm', destructive = false, busy, onConfirm, onClose, ...props }) {
+export function ConfirmDialog({ confirmLabel = 'Confirm', destructive = false, busy, disabled, onConfirm, onClose, ...props }) {
   return <Modal {...props} {...{ busy, onClose }} actions={<>
     <Button tone="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-    <Button tone={destructive ? 'danger' : 'primary'} busy={busy} onClick={onConfirm}>{confirmLabel}</Button>
+    <Button tone={destructive ? 'danger' : 'primary'} busy={busy} disabled={disabled} onClick={onConfirm}>{confirmLabel}</Button>
   </>} />
 }
 

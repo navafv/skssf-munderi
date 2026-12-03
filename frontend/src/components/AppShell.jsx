@@ -2,6 +2,7 @@ import { Building2, ChevronDown, ChevronRight, LogOut, Menu, Moon, PanelLeftClos
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../lib/auth'
+import { useBranding } from '../lib/branding'
 import { breadcrumbsFor, navigationFor, profileName, roleNames } from '../lib/navigation'
 import { themes, useTheme } from '../lib/preferences'
 import { Drawer, Dropdown } from './overlays'
@@ -9,16 +10,18 @@ import { useToast } from './Toast'
 import { Avatar, Badge, Button, IconButton, Radio } from './ui'
 
 function Brand({ compact = false }) {
-  return <Link className="brand" to="/" aria-label="SKSSF Munderi Zone home">
-    <span className="brand-mark"><Building2 aria-hidden="true" /></span>
-    {!compact && <span><strong>SKSSF</strong><small>Munderi Zone</small></span>}
+  const { name, logo_url } = useBranding()
+  const [failed, setFailed] = useState(null)
+  return <Link className="brand" to="/" aria-label={name + " home"}>
+    <span className="brand-mark">{logo_url && logo_url !== failed ? <img src={logo_url} alt="" onError={() => setFailed(logo_url)} /> : <Building2 aria-hidden="true" />}</span>
+    {!compact && <span><strong>{name}</strong></span>}
   </Link>
 }
 
 function Navigation({ items, compact, close }) {
   return <nav className="workspace-nav" aria-label="Workspace navigation">
     {items.map(({ path, label, icon: Icon }) => (
-      <NavLink key={path} to={path} end className="workspace-link" onClick={close}
+      <NavLink key={path} to={path} end={path !== "/clusters" && path !== "/units"} className="workspace-link" onClick={close}
         aria-label={compact ? label : undefined} title={compact ? label : undefined}>
         <Icon aria-hidden="true" />{!compact && <span>{label}</span>}
       </NavLink>
@@ -36,6 +39,7 @@ function ThemeControl() {
 
 export function AppShell() {
   const { user, loading, signOut } = useAuth()
+  const { portal_title } = useBranding()
   const location = useLocation()
   const toast = useToast()
   const [compact, setCompact] = useState(false)
@@ -95,7 +99,7 @@ export function AppShell() {
           </div>
         </header>
         <main id="main-content" className="main-content" tabIndex={-1}><Outlet /></main>
-        {!workspace && <footer className="public-footer">SKSSF Munderi Zone Management Portal</footer>}
+        {!workspace && <footer className="public-footer">{portal_title}</footer>}
       </div>
       {workspace && drawerAt === location.key && <Drawer title="Workspace navigation" description={user.organization.name} onClose={() => setDrawerAt(null)}>
         <Navigation items={items} close={() => setDrawerAt(null)} />

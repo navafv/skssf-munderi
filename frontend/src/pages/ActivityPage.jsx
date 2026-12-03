@@ -1,0 +1,45 @@
+import { useState } from 'react'
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
+import { formatActivityTime, useBranding } from '../lib/branding'
+import { useData } from '../lib/useData'
+
+export function ActivityTable({ rows }) {
+  const { timezone } = useBranding()
+  const columns = [
+    { key: 'event', label: 'Event', rowHeader: true, render: (item) => <Badge>{item.event.replace(/[._]/g, ' ')}</Badge> },
+    { key: 'subject', label: 'Organization / Account', render: (item) => <>{item.subject || '—'}{item.account && item.account !== item.subject && <small>{item.account}</small>}</> },
+    { key: 'actor', label: 'By', render: (item) => item.actor || 'System' },
+    { key: 'details', label: 'Details', render: ({ details }) => {
+      if (details.from_cluster) return `${details.from_cluster.name} → ${details.to_cluster.name}`
+      if (details.from_status) return <>{details.from_status} → {details.to_status}{details.affected_unit_ids?.length > 0 && <small>{details.affected_unit_ids.length} affected Units</small>}</>
+      if (details.to_organization) return details.to_organization
+      return details.fields?.length ? details.fields.map((name) => name.replaceAll('_', ' ')).join(', ') : '—'
+    } },
+    { key: 'created_at', label: 'Date and time', render: (item) => <time dateTime={item.created_at}>{formatActivityTime(item.created_at, timezone)}</time> },
+  ]
+  return <DataTable columns={columns} rows={rows} label="Administrative activity" />
+}
+
+export function ActivityPage({ scope }) {
+  const [filters, setFilters] = useState({ search: '', category: '', page: 1 })
+  const path = scope ? `organizations/${scope.kind}s/${scope.id}/activity/` : 'zone/activity/'
+  const { data, error, reload } = useData(`${path}?${new URLSearchParams(filters)}`)
+  return <section className="stack">
+    {scope ? <SectionHeader title="Administrative history" /> : <PageHeader title="Activity log" description="Review organization and account administration." />}
+    <FilterBar onSubmit={(event) => {
+      event.preventDefault()
+      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
+    }}>
+      <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
+      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option>{!scope && <option value="zone">Zone settings</option>}</Select>
+      <Button tone="secondary" type="submit">Apply filters</Button>
+    </FilterBar>
+    {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}
+    {!data && !error && <Skeleton label="Loading administrative activity…" />}
+    {data?.results.length === 0 && <EmptyState title="No activity found" />}
+    {data?.results.length > 0 && <Card className="directory">
+      <ActivityTable rows={data.results} />
+      <Pagination {...data} page={filters.page} onChange={(page) => setFilters((previous) => ({ ...previous, page }))} />
+    </Card>}
+  </section>
+}

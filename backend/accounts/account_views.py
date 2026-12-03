@@ -4,7 +4,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import NotAuthenticated, PermissionDenied, ValidationError
+from rest_framework.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -43,6 +43,31 @@ def manageable_account(actor, pk):
     return target
 
 
+def organization_scope(actor, kind, pk):
+    if kind is None:
+        return {}
+    lookup = {"zone_id": actor.zone_id} if kind == "cluster" else {"cluster__zone_id": actor.zone_id}
+    get_object_or_404(ORGANIZATIONS[kind], pk=pk, **lookup)
+    return {f"{kind}_id": pk, "role": kind}
+
+
+def enforce_account_scope(target, fields, scope):
+    if not scope:
+        return
+    role = scope["role"]
+    pk = scope[f"{role}_id"]
+    if target is not None and (target.role != role or getattr(target, f"{role}_id") != pk):
+        raise NotFound()
+    if fields.get("role", role) != role or fields.get("organization_id", pk) != pk:
+        raise ValidationError({"detail": "This account must belong to the selected organization."})
+    fields.update(role=role, organization_id=pk)
+
+
+def account_context(user):
+    return {"subject_type": user.role, "subject_id": user.organization.pk,
+            "subject_label": user.organization.name}
+
+
 def update_account(user, fields):
     role = fields.pop("role", user.role)
     organization_id = fields.pop("organization_id", getattr(user, f"{user.role}_id", None))
@@ -75,8 +100,9 @@ class ZoneAccountsView(APIView):
 
 
 class AccountList(ZoneAccountsView):
-    def get(self, request):
-        queryset = User.objects.select_related(*ACCOUNT_RELATIONS).order_by("username", "pk")
+    def get(self, request, kind=None, organization_pk=None):
+        scope = organization_scope(request.user, kind, organization_pk)
+        queryset = User.objects.filter(**scope).select_related(*ACCOUNT_RELATIONS).order_by("username", "pk")
         search = request.query_params.get("search", "").strip()[:150]
         role = request.query_params.get("role", "")
         active = request.query_params.get("active", "")
@@ -98,15 +124,18 @@ class AccountList(ZoneAccountsView):
         return paginator.get_paginated_response(AccountOutput(page, many=True).data)
 
     @transaction.atomic
-    def post(self, request):
+    def post(self, request, kind=None, organization_pk=None):
         actor = locked_zone_actor(request.user)
+        scope = organization_scope(actor, kind, organization_pk)
         supplied = AccountInput(data=request.data)
         supplied.is_valid(raise_exception=True)
         user = User()
-        update_account(user, dict(supplied.validated_data))
+        fields = dict(supplied.validated_data)
+        enforce_account_scope(None, fields, scope)
+        update_account(user, fields)
         password = temporary_password(user)
         save_account(user)
-        audit("account.created", actor=actor, target=user)
+        audit("account.created", actor=actor, target=user, **account_context(user))
         return Response(
             {"account": AccountOutput(user).data, "temporary_password": password},
             status=status.HTTP_201_CREATED,
@@ -115,8 +144,9 @@ class AccountList(ZoneAccountsView):
 
 class AccountDetail(ZoneAccountsView):
     @transaction.atomic
-    def patch(self, request, pk):
+    def patch(self, request, pk, kind=None, organization_pk=None):
         actor = locked_zone_actor(request.user)
+        scope = organization_scope(actor, kind, organization_pk)
         target = manageable_account(actor, pk)
         supplied = AccountInput(data=request.data, partial=True)
         supplied.is_valid(raise_exception=True)
@@ -126,7 +156,10 @@ class AccountDetail(ZoneAccountsView):
             if "organization_id" not in supplied.validated_data:
                 raise ValidationError({"organization_id": "Select an organization for the new role."})
         before = (target.username, target.email, target.role, target.organization.pk, target.is_active)
-        update_account(target, dict(supplied.validated_data))
+        previous_context = account_context(target)
+        fields = dict(supplied.validated_data)
+        enforce_account_scope(target, fields, scope)
+        update_account(target, fields)
         if before[2] == User.Role.ZONE and before[4] and (target.role != User.Role.ZONE or not target.is_active):
             others = User.objects.filter(role=User.Role.ZONE, is_active=True).exclude(pk=target.pk)
             others = others.exclude(Q(password="") | Q(password__startswith=UNUSABLE_PASSWORD_PREFIX))
@@ -139,21 +172,27 @@ class AccountDetail(ZoneAccountsView):
         event = "account.updated"
         if before[4] != target.is_active:
             event = "account.activated" if target.is_active else "account.suspended"
-        audit(event, actor=actor, target=target)
+        context = account_context(target)
+        audit(event, actor=actor, target=target, **context)
+        if (before[2], before[3]) != (after[2], after[3]):
+            audit("account.reassigned", actor=actor, target=target, **previous_context,
+                  details={"to_organization": context["subject_label"]})
         return Response(AccountOutput(target).data)
 
 
 class AccountPasswordReset(ZoneAccountsView):
     @transaction.atomic
-    def post(self, request, pk):
+    def post(self, request, pk, kind=None, organization_pk=None):
         actor = locked_zone_actor(request.user)
+        scope = organization_scope(actor, kind, organization_pk)
         if pk == actor.pk:
             raise ValidationError({"detail": "Use account settings to change your own password."})
         target = manageable_account(actor, pk)
+        enforce_account_scope(target, {}, scope)
         password = temporary_password(target)
         target.session_version += 1
         target.save(update_fields=("password", "must_change_password", "session_version"))
-        audit("account.password_reset", actor=actor, target=target)
+        audit("account.password_reset", actor=actor, target=target, **account_context(target))
         return Response({"temporary_password": password})
 
 

@@ -1,9 +1,14 @@
-import { House, LayoutDashboard, LockKeyhole, Settings, UsersRound } from 'lucide-react'
+import { Building2, ClipboardList, House, LayoutDashboard, LockKeyhole, Network, Settings, UsersRound } from 'lucide-react'
 
 const home = { path: '/', label: 'Home', icon: House }
 const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }
+const clusters = { path: '/clusters', label: 'Clusters', icon: Network }
+const units = { path: '/units', label: 'Units', icon: Building2 }
 const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
-const settings = { path: '/account', label: 'Account settings', icon: Settings }
+const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
+const zoneSettings = { path: '/settings', label: 'Settings', icon: Settings }
+const profile = { path: '/organization', label: 'Organization profile', icon: Building2 }
+const accountSettings = { path: '/account', label: 'Account settings', icon: Settings }
 const password = { path: '/account/password', label: 'Change password', icon: LockKeyhole }
 
 export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
@@ -11,14 +16,21 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
-  return [dashboard, ...(user.role === 'zone' ? [accounts] : []), settings]
+  if (user.role === 'zone') return [dashboard, clusters, units, accounts, activity, zoneSettings]
+  return [dashboard, profile, accountSettings]
 }
 
 export function breadcrumbsFor(path, temporary) {
-  const item = [dashboard, accounts, settings, password].find((entry) => entry.path === path)
-  if (!item) return []
+  const item = [dashboard, clusters, units, accounts, activity, zoneSettings, profile, accountSettings, password]
+    .find((entry) => entry.path === path)
+  if (!item) {
+    const root = [clusters, units].find((entry) => path.startsWith(entry.path + '/'))
+    if (!root) return []
+    const label = path.endsWith('/edit') ? 'Edit profile' : path.endsWith('/new') ? 'Create' : 'Details'
+    return [dashboard, root, { path, label }]
+  }
   if (temporary || item === dashboard) return [item]
-  return item === password ? [dashboard, settings, password] : [dashboard, item]
+  return item === password ? [dashboard, accountSettings, password] : [dashboard, item]
 }
 
 export function profileName(user) {

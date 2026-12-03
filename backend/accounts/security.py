@@ -38,7 +38,7 @@ class PortalSecurityMiddleware(MiddlewareMixin):
             return redirect("/account/password/")
 
     def process_response(self, request, response):
-        if request.path.startswith(("/api/auth/", "/api/accounts/")):
+        if request.path.startswith(("/api/auth/", "/api/accounts/", "/api/organizations/", "/api/zone/")):
             response["Cache-Control"] = "no-store"
         return response
 
@@ -49,8 +49,8 @@ def csrf_failure(request, reason=""):
     return django_csrf_failure(request, reason=reason)
 
 
-def audit(event, *, actor=None, target=None):
-    AuditEvent.objects.create(event=event, actor=actor, target=target)
+def audit(event, *, actor=None, target=None, **context):
+    AuditEvent.objects.create(event=event, actor=actor, target=target, **context)
 
 
 def temporary_password(user):

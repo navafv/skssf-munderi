@@ -23,13 +23,14 @@ export async function apiRequest(path, options = {}) {
     const token = getCsrfToken()
     if (token) requestHeaders.set('X-CSRFToken', token)
   }
-  if (body !== undefined) requestHeaders.set('Content-Type', 'application/json')
+  const multipart = body instanceof FormData
+  if (body !== undefined && !multipart) requestHeaders.set('Content-Type', 'application/json')
 
   const response = await fetch(url, {
     ...requestOptions,
     method,
     headers: requestHeaders,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: multipart || body === undefined ? body : JSON.stringify(body),
     credentials: 'same-origin',
     mode: 'same-origin',
     cache: 'no-store',
