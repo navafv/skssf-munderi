@@ -1,9 +1,10 @@
-import { ArrowRight, Building2, MapPinOff, Settings, ShieldCheck } from 'lucide-react'
-import { Button, Card, EmptyState, PageHeader, SectionHeader, StatCard } from '../components/ui'
+import { ArrowRight, Building2, MapPinOff, Settings } from 'lucide-react'
+import { Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { ZoneDashboard } from './ZoneDashboard'
-import { profileName, roleNames } from '../lib/navigation'
+import { OrganizationDashboard } from "./OrganizationDashboard"
+import { profileName } from '../lib/navigation'
 
 export function HomePage() {
   const { user } = useAuth()
@@ -23,18 +24,14 @@ export function HomePage() {
 
 export function DashboardPage() {
   const { user } = useAuth()
+  if (user.role !== "zone") return <OrganizationDashboard user={user} />
   return (
     <section className="stack">
       <PageHeader title="Dashboard" description={`Welcome, ${profileName(user)}.`} />
-      {user.role === "zone" && <ZoneDashboard />}
-      {user.role !== "zone" && <div className="dashboard-grid">
-        <StatCard icon={Building2} title="Organization" value={user.organization.name} detail={user.organization.code} />
-        <StatCard icon={ShieldCheck} title="Account role" value={roleNames[user.role]} />
-      </div>}
+      <ZoneDashboard />
       <Card className="stack">
-        <SectionHeader title={user.role === 'zone' ? 'Zone administration' : 'Your workspace'} />
+        <SectionHeader title="Zone administration" />
         <div className="actions">
-          {user.role !== "zone" && <Button to="/organization" icon={Building2}>View organization profile</Button>}
           <Button to="/account" tone="secondary" icon={Settings}>Account settings</Button>
           {user.is_staff && <Button href="/admin/" tone="secondary" icon={ArrowRight}>Django admin</Button>}
         </div>

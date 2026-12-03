@@ -13,6 +13,26 @@ import { useUnsaved } from '../lib/useUnsaved'
 const blank = { kind: 'image', title: '', caption: '', display_order: 0, zone_only: false }
 const kindNames = { cover: 'Cover image', image: 'Reference image', document: 'Reference PDF' }
 
+export function EventMediaGallery({ assets, actions }) {
+  const photos = assets.filter((item) => item.kind !== 'document')
+  if (!assets.length) return <EmptyState title="No media attached" />
+  return <>
+    {photos.length > 0 && <Card className="stack"><SectionHeader title="Gallery" />
+      <PhotoGallery photos={photos.map((item) => ({ id: item.id, src: item.thumbnail || item.url,
+        alt: item.caption || item.title || kindNames[item.kind], caption: item.caption || item.title }))} /></Card>}
+    {assets.map((item) => <Card className="stack" key={item.id}>
+      <SectionHeader title={item.title || kindNames[item.kind]} description={item.caption}
+        actions={<Badge tone={item.zone_only ? 'warning' : 'neutral'}>{item.zone_only ? 'Zone only' : kindNames[item.kind]}</Badge>} />
+      <div className="actions">
+        <Button href={item.url} icon={Download} tone="secondary" target="_blank" rel="noopener noreferrer">
+          {item.kind === 'document' ? 'Download PDF' : 'Open full image'}
+        </Button>
+        {actions?.(item)}
+      </div>
+    </Card>)}
+  </>
+}
+
 export function EventMedia({ event, onChange }) {
   const toast = useToast()
   const { busy, submit } = useSubmission()
@@ -73,7 +93,6 @@ export function EventMedia({ event, onChange }) {
     })
   }
 
-  const photos = event.assets.filter((item) => item.kind !== 'document')
   return <section className="stack">
     <SectionHeader title="Media and reference files"
       description="One cover, up to 12 reference images and 10 static PDFs. Each upload may be up to 2 MB."
@@ -102,23 +121,12 @@ export function EventMedia({ event, onChange }) {
       <div className="actions"><Button type="submit" busy={busy} disabled={Boolean(editor.asset ? !dirty : !file)}>Save media</Button>
         <Button tone="secondary" disabled={busy} onClick={() => confirm(() => { setEditor(null); setFile(null); setFailure(null) })}>Cancel</Button></div>
     </form></Card>}
-    {!event.assets.length && <EmptyState title="No media attached" />}
-    {photos.length > 0 && <Card className="stack"><SectionHeader title="Gallery" />
-      <PhotoGallery photos={photos.map((item) => ({ id: item.id, src: item.thumbnail || item.url,
-        alt: item.caption || item.title || kindNames[item.kind], caption: item.caption || item.title }))} /></Card>}
-    {event.assets.map((item) => <Card className="stack" key={item.id}>
-      <SectionHeader title={item.title || kindNames[item.kind]} description={item.caption}
-        actions={<Badge tone={item.zone_only ? 'warning' : 'neutral'}>{item.zone_only ? 'Zone only' : kindNames[item.kind]}</Badge>} />
-      <div className="actions"><Button href={item.url} icon={Download} tone="secondary" target="_blank" rel="noopener noreferrer">
-        {item.kind === 'document' ? 'Download PDF' : 'Open full image'}</Button>
-        {editable && <>
-          <Button icon={Pencil} tone="quiet" disabled={busy} onClick={() => open(item)}>Edit or replace</Button>
-          <Button icon={Trash2} tone="quiet" disabled={busy} onClick={() => confirm(() => {
-            setEditor(null); setFailure(null); setRemoval(item)
-          })}>Remove</Button>
-        </>}
-      </div>
-    </Card>)}
+    <EventMediaGallery assets={event.assets} actions={editable ? (item) => <>
+      <Button icon={Pencil} tone="quiet" disabled={busy} onClick={() => open(item)}>Edit or replace</Button>
+      <Button icon={Trash2} tone="quiet" disabled={busy} onClick={() => confirm(() => {
+        setEditor(null); setFailure(null); setRemoval(item)
+      })}>Remove</Button>
+    </> : undefined} />
     {removal && <ConfirmDialog title={`Remove ${removal.title || kindNames[removal.kind].toLowerCase()}?`}
       description="This file will stop appearing on the event." confirmLabel="Remove file" destructive busy={busy}
       onConfirm={remove} onClose={() => { setRemoval(null); setFailure(null) }}><FormError error={failure} /></ConfirmDialog>}

@@ -235,6 +235,16 @@ class ZoneDashboard(ZoneView):
         })
 
 
+def own_organization_identity(user):
+    record = user.organization
+    serializer = ORGANIZATIONS[user.role][1]()
+    return {
+        "name": record.name, "code": record.code, "kind": user.role,
+        "logo_url": serializer.get_logo_url(record),
+        "parent_cluster_name": record.cluster.name if user.role == User.Role.UNIT else None,
+    }
+
+
 class OwnOrganization(APIView):
     permission_classes = [PortalAccess]
 
@@ -247,6 +257,7 @@ class OwnOrganization(APIView):
         data["committee"] = committee_summary(user.role, user.organization)
         for field in ("cluster", "cluster_name", "cluster_status"):
             data.pop(field, None)
+        data.update(own_organization_identity(user))
         return Response(data)
 
 

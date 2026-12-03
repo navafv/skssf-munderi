@@ -40,6 +40,11 @@ const router = createBrowserRouter([{
       { path: 'committees/:id', element: <CommitteeMemberDetailPage /> },
       { path: 'committees/:id/edit', element: <CommitteeMemberFormPage /> },
     ] },
+    { element: <ProtectedRoute organizationOnly />, children: [
+      { path: 'assigned-events', element: <EventDirectoryPage assigned /> },
+      { path: 'assigned-events/calendar', element: <EventCalendarPage assigned /> },
+      { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
+    ] },
     { element: <ProtectedRoute zoneOnly />, children: [
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'activity', element: <ActivityPage /> },

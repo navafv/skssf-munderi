@@ -305,3 +305,18 @@ tbody td .dropdown-panel { position: static; box-shadow: var(--shadow); }
 .event-audit { width: min(28rem, 65vw); overflow-wrap: anywhere; }
 .event-audit dt { font-weight: 650; margin-top: var(--space-1); }
 .event-audit summary { cursor: pointer; }
+
+.assigned-event-thumbnail { width: 3rem; height: 2.25rem; object-fit: cover; border-radius: var(--radius-sm); }
+.event-update-list { display: grid; gap: var(--space-2); }
+.event-update-list li, .event-agenda-day { border-bottom: 1px solid var(--line); padding-bottom: var(--space-2); }
+.event-update-list li:last-child, .event-agenda-day:last-child { border-bottom: 0; }
+.calendar-entry { align-items: flex-start; min-width: 0; }
+.event-calendar-day .calendar-entry .badge { margin-bottom: var(--space-1); }
+.event-calendar-day .calendar-entry > span { display: block; }
+.event-agenda-day .calendar-entry { justify-content: flex-start; flex-wrap: wrap; text-align: start; }
+
+.event-metric-link { display: block; border-radius: var(--radius-lg); }
+.event-metric-link > .card { height: 100%; }
+.event-metric-link:hover > .card { background: var(--subtle); }
+.organization-dashboard-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
+.organization-dashboard-header .organization-logo { width: min(100%, 7rem); }

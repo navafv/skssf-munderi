@@ -2,21 +2,22 @@ import { Archive, ArrowLeft, CalendarClock, Copy, Pencil, Send } from 'lucide-re
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
-import { Deadline, EventError, EventPolicies, EventStatus, EventText, ReferenceCards } from '../components/EventParts'
+import { Deadline, EventError, EventPolicies, EventStatus, EventText, EventUpdateList, ReferenceCards } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, EmptyState, ImagePreview, Input, PageHeader, Pagination, SectionHeader, Skeleton, Textarea } from '../components/ui'
+import { AccessDenied, Badge, Button, Card, EmptyState, ImagePreview, Input, PageHeader, Pagination, SectionHeader, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { formatActivityTime } from '../lib/branding'
-import { eventLink, eventPath, targetTypes } from '../lib/events'
+import { eventLink, eventPath, eventRoot, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { ActivityTable } from './ActivityPage'
-import { EventMedia } from './EventMedia'
+import { EventMedia, EventMediaGallery } from './EventMedia'
 import { EventRecipients } from './EventRecipients'
 
-const tabs = { overview: 'Overview', guidelines: 'Guidelines', media: 'Media', references: 'References', rules: 'Rules',
-  recipients: 'Recipients', history: 'History' }
+const commonTabs = { overview: 'Overview', guidelines: 'Guidelines', media: 'Media', references: 'References', rules: 'Rules' }
+const adminTabs = { ...commonTabs, recipients: 'Recipients', history: 'History' }
+const assignedTabs = { ...commonTabs, updates: 'Updates' }
 const lifecycle = {
   close: ['Close event', 'The published record and recipient history will remain available.'],
   cancel: ['Cancel event', 'Cancellation is recorded in the event history.'],
@@ -29,6 +30,7 @@ function EventOverview({ event }) {
     ['Reference code', event.reference_code], ['Wing', event.wing_name || 'General activity'], ['Category', event.category_name],
     ['Committee term', event.term_name], ['Reporting period', event.reporting_period_name],
     ['Starts', time(event.start_at)], ['Ends', time(event.end_at)], ['Submission opens', time(event.submission_opens_at)],
+    ['Submission deadline', time(event.deadline_at)],
     ['Venue', event.venue], ['Organizer', event.organizer], ['Contact', event.contact],
   ]
   if (event.visible_at) fields.push(['Visible from', time(event.visible_at)])
@@ -64,39 +66,61 @@ function EventHistory({ id }) {
   </Card>
 }
 
-export function EventDetailPage() {
-  const { id } = useParams()
-  return <EventDetail key={id} id={id} />
+function AssignedUpdates({ event }) {
+  const [page, setPage] = useState(1)
+  const { data, error, reload } = useData(eventPath(event.id, `updates/?page=${page}`))
+  return <Card className="stack">
+    <SectionHeader title="Event updates" />
+    {error && <EventError error={error} retry={() => page === 1 ? reload() : setPage(1)} />}
+    {!data && !error && <Skeleton label="Loading event updates…" />}
+    {data && <EventUpdateList updates={data.results} timezone={event.timezone} />}
+    {data?.count > 0 && <Pagination {...data} {...{ page }} onChange={setPage} />}
+  </Card>
 }
 
-function EventDetail({ id }) {
+export function EventDetailPage({ assigned = false }) {
+  const { id } = useParams()
+  return <EventDetail key={`${assigned}-${id}`} {...{ id, assigned }} />
+}
+
+function EventDetail({ id, assigned }) {
   const [params] = useSearchParams()
+  const tabs = assigned ? assignedTabs : adminTabs
   const selected = params.get('tab')
   const tab = Object.hasOwn(tabs, selected) ? selected : 'overview'
   const [action, setAction] = useState(null)
   const { data: event, error, reload } = useData(eventPath(id))
+  if (assigned && error?.status === 404) return <EmptyState title="Event unavailable"
+    description="This event is unavailable to your organization." action={<Button to={eventRoot(true)}>Assigned Events</Button>} />
+  if (assigned && error?.status === 403) return <AccessDenied description="Your account cannot open this event." />
   if (error) return <EventError error={error} retry={reload} />
   if (!event) return <Skeleton label="Loading event…" />
-  const editable = ['draft', 'published'].includes(event.status)
+  const editable = !assigned && ['draft', 'published'].includes(event.status)
   const complete = () => { setAction(null); reload() }
+  const month = params.get('calendar') || ''
+  const calendarBack = assigned && /^\d{4}-(0[1-9]|1[0-2])$/u.test(month)
+    ? `${eventRoot(true)}/calendar?${new URLSearchParams({ month, layout: params.get('layout') === 'agenda' ? 'agenda' : 'month' })}` : null
 
   return <section className="stack">
     <PageHeader title={event.title} description={event.summary || event.reference_code} actions={<>
-      <Button to="/events" tone="secondary" icon={ArrowLeft}>Events</Button>
+      <Button to={calendarBack || eventRoot(assigned)} tone="secondary" icon={ArrowLeft}>
+        {calendarBack ? 'Calendar' : assigned ? 'Assigned Events' : 'Events'}
+      </Button>
       {editable && <Button to={eventLink(id, '/edit')} tone="secondary" icon={Pencil}>Edit</Button>}
-      <Button tone="secondary" icon={Copy} onClick={() => setAction('duplicate')}>Duplicate</Button>
-      {event.status === 'draft' && <Button icon={Send} onClick={() => setAction('publish')}>Preview & publish</Button>}
+      {!assigned && <Button tone="secondary" icon={Copy} onClick={() => setAction('duplicate')}>Duplicate</Button>}
+      {!assigned && event.status === 'draft' && <Button icon={Send} onClick={() => setAction('publish')}>Preview & publish</Button>}
     </>} />
-    <div className="actions"><EventStatus {...{ event }} /><Deadline {...{ event }} countdown />
+    <div className="actions"><EventStatus {...{ event }} /><Deadline {...{ event, assigned }} countdown />
       {event.maximum_points != null && <Badge tone="info">Maximum {event.maximum_points} points</Badge>}
     </div>
     <nav className="actions" aria-label="Event details">
-      {Object.entries(tabs).map(([value, label]) => <Button key={value} to={`?tab=${value}`}
+      {Object.entries(tabs).map(([value, label]) => <Button key={value}
+        to={`?${new URLSearchParams({ ...Object.fromEntries(params), tab: value })}`}
         aria-current={tab === value ? 'page' : undefined} tone={value === tab ? 'primary' : 'secondary'}>{label}</Button>)}
     </nav>
     {tab === 'overview' && <>
       <EventOverview {...{ event }} />
-      {event.status !== 'archived' && <Card className="stack"><SectionHeader title="Event administration" />
+      {!assigned && event.status !== 'archived' && <Card className="stack"><SectionHeader title="Event administration" />
         <div className="actions">
           {event.status === 'published' && <Button tone="secondary" icon={CalendarClock} onClick={() => setAction('extend')}>Extend deadline</Button>}
           {event.status === 'published' && !event.scheduled && <Button tone="secondary" onClick={() => setAction('close')}>Close event</Button>}
@@ -106,7 +130,9 @@ function EventDetail({ id }) {
       </Card>}
     </>}
     {tab === 'guidelines' && <EventGuidelines {...{ event }} />}
-    {tab === 'media' && <EventMedia {...{ event }} onChange={reload} />}
+    {tab === 'media' && (assigned
+      ? <section className="stack"><SectionHeader title="Gallery and reference documents" /><EventMediaGallery assets={event.assets} /></section>
+      : <EventMedia {...{ event }} onChange={reload} />)}
     {tab === 'references' && <ReferenceCards references={event.references} />}
     {tab === 'rules' && (event.scoring_policy || event.submission_policy
       ? <EventPolicies scoring={event.scoring_policy} submission={event.submission_policy} />
@@ -115,8 +141,9 @@ function EventDetail({ id }) {
         action={event.status === 'draft' && <Button onClick={() => setAction('publish')}>Preview recipients and rules</Button>} />)}
     {tab === 'recipients' && <EventRecipients {...{ event }} />}
     {tab === 'history' && <EventHistory id={id} />}
-    {action === 'publish' ? <PublishDialog {...{ event }} onClose={() => setAction(null)} onSaved={complete} />
-      : action && <EventAction key={action} {...{ event, action }} onClose={() => setAction(null)} onSaved={complete} />}
+    {tab === 'updates' && <AssignedUpdates {...{ event }} />}
+    {!assigned && (action === 'publish' ? <PublishDialog {...{ event }} onClose={() => setAction(null)} onSaved={complete} />
+      : action && <EventAction key={action} {...{ event, action }} onClose={() => setAction(null)} onSaved={complete} />)}
   </section>
 }
 

@@ -4,7 +4,7 @@ import { OptionList, SettingsDetails } from '../pages/ActivityConfigPage'
 import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Pagination, SearchField, SectionHeader, Select, Skeleton } from './ui'
 import { ActivityStatus, DeadlineIndicator } from './presentation'
 import { formatActivityTime } from '../lib/branding'
-import { deadlineStates, eventStates, eventTones, phaseStates } from '../lib/events'
+import { availabilityLabels, deadlineStates, eventLink, eventStates, eventTones, phaseStates } from '../lib/events'
 import { useData } from '../lib/useData'
 
 export function EventError({ error, retry }) {
@@ -19,7 +19,7 @@ export function EventStatus({ event }) {
   </div>
 }
 
-export function Deadline({ event, countdown = false }) {
+export function Deadline({ event, countdown = false, assigned = false }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!countdown) return
@@ -29,12 +29,22 @@ export function Deadline({ event, countdown = false }) {
   const lifetime = Date.parse(event.deadline_at) - now
   const state = countdown && lifetime < 0 ? 'passed' : event.deadline_status
   const inactive = ['closed', 'cancelled', 'archived'].includes(event.status)
+  const availability = countdown && event.status === 'published' && !event.scheduled
+    ? lifetime < 0 ? 'passed' : Date.parse(event.submission_opens_at) > now ? 'not_open' : 'open'
+    : event.submission_availability
   const minutes = Math.ceil(Math.max(0, lifetime) / 60000)
   const remaining = minutes >= 1440 ? `${Math.floor(minutes / 1440)}d ${Math.floor(minutes % 1440 / 60)}h` :
     minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
   return <div className="actions">
-    <DeadlineIndicator dateTime={event.deadline_at} label={formatActivityTime(event.deadline_at, event.timezone)} tone={state === 'passed' ? 'warning' : 'info'} />
-    {countdown && <span className="muted">{inactive ? eventStates[event.status] : state === 'passed' ? deadlineStates.passed : `${remaining} remaining`}</span>}
+    <DeadlineIndicator dateTime={event.deadline_at} label={formatActivityTime(event.deadline_at, event.timezone)}
+      tone={inactive ? 'neutral' : state === 'passed' || event.approaching_deadline ? 'warning' : 'info'} />
+    {assigned && <Badge tone={availability === 'open' ? 'success' : availability === 'passed' ? 'warning' : 'neutral'}>
+      {availabilityLabels[availability]}
+    </Badge>}
+    {assigned && event.approaching_deadline && availability !== 'passed' && !countdown && <Badge tone="warning">Due within 7 days</Badge>}
+    {countdown && (!assigned || !inactive && availability !== 'passed') && <span className="muted">
+      {inactive ? eventStates[event.status] : state === 'passed' ? deadlineStates.passed : `${remaining} remaining`}
+    </span>}
   </div>
 }
 
@@ -67,21 +77,44 @@ export function EventText({ value }) {
 export function ReferenceCards({ references }) {
   if (!references.length) return <EmptyState title="No reference links" />
   return <div className="event-cards">{references.map((item, index) => {
-    let domain
+    let url
     try {
-      const url = new URL(item.url)
+      url = new URL(item.url)
       if (url.protocol !== 'https:') return null
-      domain = url.hostname
     } catch { return null }
+    const instagram = item.platform === 'instagram'
+    const marker = instagram
+      ? /^\/reels?\//u.test(url.pathname) ? 'Instagram Reel'
+        : url.pathname.startsWith('/p/') ? 'Instagram post' : 'Instagram reference'
+      : 'Website'
     return <Card className="stack" key={`${item.url}-${index}`}>
-      <SectionHeader title={item.title || (item.platform === 'instagram' ? 'Instagram reference' : domain)}
-        actions={<Badge>{item.platform === 'instagram' ? 'Instagram' : 'Website'}</Badge>} />
-      <p className="muted">{domain}</p>
+      <SectionHeader title={item.title || (instagram ? marker : url.hostname)} actions={<Badge>{marker}</Badge>} />
+      <p className="muted">{url.hostname}</p>
       {item.description && <p>{item.description}</p>}
-      <div><Button href={item.url} icon={item.platform === 'instagram' ? Instagram : ExternalLink}
+      <div><Button href={item.url} icon={instagram ? Instagram : ExternalLink}
         target="_blank" rel="noopener noreferrer" tone="secondary">Open reference</Button></div>
     </Card>
   })}</div>
+}
+
+const updateLabels = {
+  published: 'Event published', updated: 'Event details updated', deadline_extended: 'Deadline extended',
+  closed: 'Event closed', cancelled: 'Event cancelled',
+}
+
+export function EventUpdateList({ updates, timezone, showEvent = false }) {
+  if (!updates.length) return <p className="muted">No event updates yet.</p>
+  return <ul className="event-update-list">{updates.map((update) => <li key={update.id}>
+    <div className="actions">
+      <strong>{updateLabels[update.type]}</strong>
+      {showEvent && <Button to={eventLink(update.event_id, '', true) + '?tab=updates'} tone="quiet">{update.title}</Button>}
+    </div>
+    <time className="muted" dateTime={update.created_at}>{formatActivityTime(update.created_at, timezone)}</time>
+    {update.previous_deadline && update.deadline && <p>
+      <time dateTime={update.previous_deadline}>{formatActivityTime(update.previous_deadline, timezone)}</time>
+      {' → '}<time dateTime={update.deadline}>{formatActivityTime(update.deadline, timezone)}</time>
+    </p>}
+  </li>)}</ul>
 }
 
 export function EventPolicies({ scoring, submission }) {

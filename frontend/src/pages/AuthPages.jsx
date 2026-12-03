@@ -8,13 +8,14 @@ import { profileName, roleNames } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 
-export function ProtectedRoute({ allowTemporary = false, zoneOnly = false }) {
+export function ProtectedRoute({ allowTemporary = false, zoneOnly = false, organizationOnly = false }) {
   const { user, loading, error, restore } = useAuth()
   if (loading) return <Skeleton label="Checking your session…" />
   if (error) return <ErrorState description={error} action={<Button onClick={() => restore()}>Try again</Button>} />
   if (!user) return <Navigate to="/login" replace />
   if (user.must_change_password && !allowTemporary) return <Navigate to="/account/password" replace />
   if (zoneOnly && user.role !== 'zone') return <AccessDenied />
+  if (organizationOnly && !['cluster', 'unit'].includes(user.role)) return <AccessDenied description="This workspace is available to Cluster and Unit accounts." />
   return <Outlet />
 }
 

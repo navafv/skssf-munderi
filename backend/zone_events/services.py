@@ -28,7 +28,7 @@ def event_zone(event):
     return ZoneInfo(event.publication_timezone) if event.publication_timezone else zone_timezone()
 
 
-def visible_events(actor, *, detail=False):
+def visible_events(actor, *, detail=False, now=None):
     queryset = Event.objects.select_related("wing", "category", "term", "reporting_period")
     assets = EventAsset.objects.filter(removed_at__isnull=True)
     if actor.role != User.Role.ZONE:
@@ -38,7 +38,7 @@ def visible_events(actor, *, detail=False):
             event_id=OuterRef("pk"), withdrawn_at__isnull=True,
             **{f"{actor.role}_id": getattr(actor, f"{actor.role}_id")},
         )
-        queryset = queryset.filter(Exists(belonging), status__in=SHARED_STATUSES, visible_at__lte=timezone.now())
+        queryset = queryset.filter(Exists(belonging), status__in=SHARED_STATUSES, visible_at__lte=now or timezone.now())
         queryset = queryset.exclude(status=EventStatus.CANCELLED, updated_at__lt=F("visible_at"))
         assets = assets.filter(zone_only=False)
     if not detail:

@@ -25,6 +25,7 @@ from organizations.models import CommitteeTerm, Wing
 from organizations.views import activity_row, paginate
 
 from .media import prepare_attachment
+from .timing import assigned_views, deadline_filters
 from .models import AssetKind, Event, EventAsset, EventStatus
 from .output import assignment_row, event_row, media_row
 from .serializers import (
@@ -54,8 +55,8 @@ def zone_event(actor, pk):
     return get_object_or_404(visible_events(actor, detail=True), pk=pk)
 
 
-def render_event(event, actor, *, detail=False, tz=None):
-    return event_row(event, zone=actor.role == User.Role.ZONE, detail=detail, tz=tz or zone_timezone().key)
+def render_event(event, actor, *, detail=False, tz=None, now=None):
+    return event_row(event, zone=actor.role == User.Role.ZONE, detail=detail, tz=tz or zone_timezone().key, now=now)
 
 
 class EventOptions(ZoneEventView):
@@ -90,7 +91,7 @@ class EligibleOrganizations(ZoneEventView):
         return paginate(self, request, queryset.order_by("name", "pk").values(*fields), list)
 
 
-def filter_events(queryset, params, *, zone):
+def filter_events(queryset, params, *, zone, now):
     search = params.get("search", "").strip()[:150]
     if search:
         queryset = queryset.filter(Q(title__icontains=search) | Q(reference_code__icontains=search) | Q(summary__icontains=search))
@@ -113,15 +114,17 @@ def filter_events(queryset, params, *, zone):
             raise ValidationError({"target_type": "Select a valid administrative target type."})
         queryset = queryset.filter(target_type=target)
     deadline = params.get("deadline_status", "")
-    now = timezone.now()
-    if deadline == "passed":
-        queryset = queryset.filter(deadline_at__lt=now)
-    elif deadline == "not_open":
-        queryset = queryset.filter(submission_opens_at__gt=now)
-    elif deadline == "open":
-        queryset = queryset.filter(submission_opens_at__lte=now, deadline_at__gte=now)
-    elif deadline:
-        raise ValidationError({"deadline_status": "Select a valid deadline state."})
+    if deadline:
+        choices = deadline_filters(now)
+        if deadline not in choices:
+            raise ValidationError({"deadline_status": "Select a valid deadline state."})
+        queryset = queryset.filter(choices[deadline])
+    view = params.get("view", "")
+    if view:
+        choices = assigned_views(now)
+        if view not in choices:
+            raise ValidationError({"view": "Select a valid event view."})
+        queryset = queryset.filter(choices[view])
     ordering = params.get("sort", "-start_at")
     if ordering not in {"start_at", "-start_at", "deadline_at", "-deadline_at", "title", "-updated_at"}:
         raise ValidationError({"sort": "Select a valid sort order."})
@@ -130,11 +133,14 @@ def filter_events(queryset, params, *, zone):
 
 class EventList(EventReader):
     def get(self, request):
+        now = timezone.now()
         queryset = filter_events(
-            visible_events(request.user), request.query_params, zone=request.user.role == User.Role.ZONE,
+            visible_events(request.user, now=now), request.query_params,
+            zone=request.user.role == User.Role.ZONE, now=now,
         )
         zone_key = zone_timezone().key
-        return paginate(self, request, queryset, lambda page: [render_event(row, request.user, tz=zone_key) for row in page])
+        return paginate(self, request, queryset,
+                        lambda page: [render_event(row, request.user, tz=zone_key, now=now) for row in page])
 
 
 class CreateEvent(ZoneEventView):
@@ -463,7 +469,7 @@ class EventDashboard(ZoneEventView):
         return Response({"counts": stats, "next_deadlines": [render_event(row, request.user, tz=tz) for row in pending[:6]]})
 
 
-class EventCalendar(ZoneEventView):
+class EventCalendar(EventReader):
     def get(self, request):
         tz = zone_timezone()
         value = request.query_params.get("month", timezone.localdate(timezone=tz).strftime("%Y-%m"))
@@ -475,9 +481,12 @@ class EventCalendar(ZoneEventView):
             stop = start + timedelta(days=monthrange(year, month)[1])
         except (ValueError, OverflowError) as error:
             raise ValidationError({"month": "Select a valid calendar month."}) from error
-        queryset = visible_events(request.user).filter(status__in=(EventStatus.PUBLISHED, EventStatus.CLOSED)).filter(
-            Q(start_at__lt=stop, end_at__gte=start) | Q(deadline_at__gte=start, deadline_at__lt=stop),
+        now = timezone.now()
+        queryset = visible_events(request.user, now=now).filter(status__in=(EventStatus.PUBLISHED, EventStatus.CLOSED)).filter(
+            Q(start_at__lt=stop, end_at__gte=start) | Q(deadline_at__gte=start, deadline_at__lt=stop)
+            | Q(submission_opens_at__gte=start, submission_opens_at__lt=stop),
         ).order_by("start_at", "pk")
-        response = paginate(self, request, queryset, lambda page: [render_event(row, request.user, tz=tz.key) for row in page])
+        response = paginate(self, request, queryset,
+                            lambda page: [render_event(row, request.user, tz=tz.key, now=now) for row in page])
         response.data.update(month=value, timezone=tz.key)
         return response

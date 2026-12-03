@@ -113,6 +113,8 @@ function ProfileCard({ record, own = false }) {
     <dl className="detail-grid">
       {[['Code', record.code], ['Address', record.address], ['Contact name', record.contact_name],
         ['Contact email', record.contact_email], ['Contact phone', record.contact_phone],
+        ...(own ? [['Organization type', labels[record.kind]]] : []),
+        ...(own && record.parent_cluster_name ? [['Parent Cluster', record.parent_cluster_name]] : []),
         ...(!own && record.cluster_name ? [['Parent Cluster', <Button to={`/clusters/${record.cluster}`} tone="quiet">{record.cluster_name}</Button>]] : [])
       ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-lines">{value || 'Unspecified'}</dd></div>)}
     </dl>
@@ -124,7 +126,8 @@ export function OwnOrganizationPage() {
   const { data, error, reload } = useData(user.role === 'zone' ? null : 'organizations/me/')
   if (user.role === 'zone') return <Navigate to="/settings" replace />
   if (error) return <Failure {...{ error, reload }} />
-  return <section className="stack"><PageHeader title={data?.name || 'Organization profile'} />
+  return <section className="stack"><PageHeader title={data?.name || 'My Organization'}
+    description={data ? `${labels[data.kind]} · ${data.code}` : undefined} />
     {data ? <><ProfileCard record={data} own /><CommitteeSummary summary={data.committee} scope={{ kind: user.role, id: user.organization.id }} /></> : <Skeleton label="Loading organization profile…" />}
   </section>
 }

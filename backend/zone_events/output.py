@@ -2,6 +2,7 @@ from django.utils import timezone
 
 from .models import AssetKind, EventStatus
 from .services import classification_snapshot
+from .timing import event_timing
 
 
 def instant(value):
@@ -20,17 +21,14 @@ def media_row(asset, *, zone=False):
     return result
 
 
-def event_row(event, *, zone=False, detail=False, tz=None):
-    now = timezone.now()
+def event_row(event, *, zone=False, detail=False, tz=None, now=None):
+    now = now or timezone.now()
     cover = next((asset for asset in event.visible_assets if asset.kind == AssetKind.COVER), None)
-    window = "upcoming" if event.start_at > now else "ongoing" if event.end_at >= now else "ended"
-    deadline_state = ("passed" if event.deadline_at < now else
-                      "not_open" if event.submission_opens_at > now else "open")
     scoring = event.scoring_snapshot
     settings = scoring["settings"] if scoring else {}
     result = {
         "id": event.pk, "title": event.title, "reference_code": event.reference_code,
-        "summary": event.summary, "status": event.status, "time_status": window, "deadline_status": deadline_state,
+        "summary": event.summary, "status": event.status, **event_timing(event, now),
         "featured": event.featured, "wing": event.wing_id, "category": event.category_id,
         "term": event.term_id, "reporting_period": event.reporting_period_id,
         "start_at": instant(event.start_at), "end_at": instant(event.end_at), "deadline_at": instant(event.deadline_at),

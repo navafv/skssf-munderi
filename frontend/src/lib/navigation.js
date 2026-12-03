@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ClipboardList, House, LayoutDashboard, LockKeyhole, Network, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
+import { Building2, CalendarDays, ClipboardList, House, LayoutDashboard, List, LockKeyhole, Network, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
 import { configLink, sections } from './activityConfiguration'
 
 const home = { path: '/', label: 'Home', icon: House }
@@ -6,13 +6,16 @@ const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboar
 const clusters = { path: '/clusters', label: 'Clusters', icon: Network }
 const units = { path: '/units', label: 'Units', icon: Building2 }
 const committees = { path: "/committees", label: "Committees", icon: UsersRound }
+const myCommittee = { ...committees, label: 'My Committee' }
 const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
 const events = { path: "/events", label: "Events", icon: CalendarDays }
+const assignedEvents = { path: '/assigned-events', label: 'Assigned Events', icon: List }
+const eventCalendar = { path: '/assigned-events/calendar', label: 'Event Calendar', icon: CalendarDays }
 const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
 const configuration = { path: "/activity-configuration", label: "Activity configuration", icon: SlidersHorizontal }
 const zoneSettings = { path: '/settings', label: 'Settings', icon: Settings }
-const profile = { path: '/organization', label: 'Organization profile', icon: Building2 }
-const accountSettings = { path: '/account', label: 'Account settings', icon: Settings }
+const profile = { path: '/organization', label: 'My Organization', icon: Building2 }
+const accountSettings = { path: '/account', label: 'Account Settings', icon: Settings }
 const password = { path: '/account/password', label: 'Change password', icon: LockKeyhole }
 
 export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
@@ -21,11 +24,13 @@ export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
   if (user.role === 'zone') return [dashboard, clusters, units, committees, events, accounts, configuration, activity, zoneSettings]
-  return [dashboard, profile, committees, accountSettings]
+  return [dashboard, assignedEvents, eventCalendar, profile, myCommittee, accountSettings]
 }
 
-export function breadcrumbsFor(path, temporary) {
-  const item = [dashboard, clusters, units, committees, events, accounts, configuration, activity, zoneSettings, profile, accountSettings, password]
+export function breadcrumbsFor(path, temporary, role) {
+  const committee = role === 'zone' ? committees : myCommittee
+  const item = [dashboard, clusters, units, committee, events, assignedEvents, eventCalendar, accounts,
+    configuration, activity, zoneSettings, profile, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
     if (path.startsWith(configuration.path + '/')) {
@@ -35,7 +40,7 @@ export function breadcrumbsFor(path, temporary) {
       if (path === entry.path) return [dashboard, configuration, entry]
       return [dashboard, configuration, entry, { path, label: path.endsWith('/edit') ? 'Edit' : path.endsWith('/new') ? 'Create' : 'Details' }]
     }
-    const root = [clusters, units, committees, events].find((entry) => path.startsWith(entry.path + '/'))
+    const root = [clusters, units, committee, events, assignedEvents].find((entry) => path.startsWith(entry.path + '/'))
     if (!root) return []
     const label = { "/events/calendar": "Calendar", "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members" }[path]
       || (path.endsWith("/edit") ? "Edit" : path.endsWith("/new") ? "Create" : "Details")

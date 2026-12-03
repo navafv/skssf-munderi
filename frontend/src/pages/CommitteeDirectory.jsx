@@ -47,7 +47,7 @@ function Directory() {
   ]
 
   return <section className="stack">
-    <PageHeader title="Committees" description={term ? `${term.name} · ${term.status}` : 'View current and previous committees.'}
+    <PageHeader title={zone ? "Committees" : "My Committee"} description={term ? `${term.name} · ${term.status}` : 'View current and previous committees.'}
       actions={<>
         {term?.status === 'active' && scope.id && <Button icon={Plus} to={scopeLink('/committees/new', scope)}>Add member</Button>}
         {options.active_term && scope.id && options.terms.some((item) => ['closed', 'archived'].includes(item.status)) &&
