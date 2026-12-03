@@ -1,5 +1,6 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import NotAuthenticated, NotFound, ValidationError
@@ -51,7 +52,8 @@ def committee_summary(kind, record):
     if not term:
         return {"term": None, "active": 0, "total": 0}
     queryset = CommitteeMember.objects.filter(term=term, **{kind: record})
-    return {"term": term.name, "active": queryset.filter(status=MemberStatus.ACTIVE).count(), "total": queryset.count()}
+    counts = queryset.aggregate(active=Count("pk", filter=Q(status=MemberStatus.ACTIVE)), total=Count("pk"))
+    return {"term": term.name, **counts}
 
 
 def require_writable(term):

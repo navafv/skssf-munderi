@@ -1,3 +1,4 @@
+from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
@@ -5,6 +6,8 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationError
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.utils.decorators import method_decorator
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,8 +16,8 @@ from organizations.models import Cluster, Unit, Zone
 
 from .models import User
 from .permissions import ZoneAccess
-from .security import audit, temporary_password
-from .serializers import AccountInput, AccountOutput
+from .security import audit
+from .serializers import AccountInput, AccountOutput, TemporaryPasswordInput
 
 ORGANIZATIONS = {User.Role.ZONE: Zone, User.Role.CLUSTER: Cluster, User.Role.UNIT: Unit}
 ACCOUNT_RELATIONS = ("zone", "cluster__zone", "unit__cluster__zone")
@@ -23,7 +26,7 @@ ACCOUNT_RELATIONS = ("zone", "cluster__zone", "unit__cluster__zone")
 def locked_zone_actor(user):
     # Serialize administrative mutations, including simultaneous attempts to remove the last Zone account.
     Zone.objects.select_for_update().get(pk=user.zone_id)
-    actor = User.objects.select_for_update().get(pk=user.pk)
+    actor = User.objects.select_related(*ACCOUNT_RELATIONS).select_for_update(of=("self",)).get(pk=user.pk)
     if (
         actor.session_version != user.session_version
         or not actor.is_active
@@ -95,6 +98,19 @@ class AccountListPagination(PageNumberPagination):
     page_size = 20
 
 
+@sensitive_variables()
+def set_temporary_password(user, password):
+    if not password or len(set(password)) < 12:
+        raise ValidationError({"temporary_password": "Generate a strong temporary password before continuing."})
+    try:
+        validate_password(password, user)
+    except DjangoValidationError as error:
+        raise ValidationError({"temporary_password": error.messages}) from error
+    user.set_password(password)
+    user.must_change_password = True
+
+
+@method_decorator(sensitive_post_parameters(), name="dispatch")
 class ZoneAccountsView(APIView):
     permission_classes = [ZoneAccess]
 
@@ -124,6 +140,7 @@ class AccountList(ZoneAccountsView):
         return paginator.get_paginated_response(AccountOutput(page, many=True).data)
 
     @transaction.atomic
+    @sensitive_variables()
     def post(self, request, kind=None, organization_pk=None):
         actor = locked_zone_actor(request.user)
         scope = organization_scope(actor, kind, organization_pk)
@@ -131,13 +148,15 @@ class AccountList(ZoneAccountsView):
         supplied.is_valid(raise_exception=True)
         user = User()
         fields = dict(supplied.validated_data)
+        password = fields.pop("temporary_password", None)
+        fields.pop("reason", None)
         enforce_account_scope(None, fields, scope)
         update_account(user, fields)
-        password = temporary_password(user)
+        set_temporary_password(user, password)
         save_account(user)
         audit("account.created", actor=actor, target=user, **account_context(user))
         return Response(
-            {"account": AccountOutput(user).data, "temporary_password": password},
+            {"account": AccountOutput(user).data},
             status=status.HTTP_201_CREATED,
         )
 
@@ -158,6 +177,11 @@ class AccountDetail(ZoneAccountsView):
         before = (target.username, target.email, target.role, target.organization.pk, target.is_active)
         previous_context = account_context(target)
         fields = dict(supplied.validated_data)
+        if "temporary_password" in fields:
+            raise ValidationError({"temporary_password": "Use the separate password reset action."})
+        reason = fields.pop("reason", "")
+        if target.is_active and fields.get("is_active") is False and not reason:
+            raise ValidationError({"reason": "Give a reason for suspending this account."})
         enforce_account_scope(target, fields, scope)
         update_account(target, fields)
         if before[2] == User.Role.ZONE and before[4] and (target.role != User.Role.ZONE or not target.is_active):
@@ -173,7 +197,9 @@ class AccountDetail(ZoneAccountsView):
         if before[4] != target.is_active:
             event = "account.activated" if target.is_active else "account.suspended"
         context = account_context(target)
-        audit(event, actor=actor, target=target, **context)
+        changes = sorted(set(supplied.validated_data) - {"reason"})
+        audit(event, actor=actor, target=target, **context,
+              details={"fields": changes, **({"reason": reason} if reason else {})})
         if (before[2], before[3]) != (after[2], after[3]):
             audit("account.reassigned", actor=actor, target=target, **previous_context,
                   details={"to_organization": context["subject_label"]})
@@ -182,6 +208,7 @@ class AccountDetail(ZoneAccountsView):
 
 class AccountPasswordReset(ZoneAccountsView):
     @transaction.atomic
+    @sensitive_variables()
     def post(self, request, pk, kind=None, organization_pk=None):
         actor = locked_zone_actor(request.user)
         scope = organization_scope(actor, kind, organization_pk)
@@ -189,16 +216,25 @@ class AccountPasswordReset(ZoneAccountsView):
             raise ValidationError({"detail": "Use account settings to change your own password."})
         target = manageable_account(actor, pk)
         enforce_account_scope(target, {}, scope)
-        password = temporary_password(target)
+        supplied = TemporaryPasswordInput(data=request.data)
+        supplied.is_valid(raise_exception=True)
+        set_temporary_password(target, supplied.validated_data["temporary_password"])
         target.session_version += 1
         target.save(update_fields=("password", "must_change_password", "session_version"))
-        audit("account.password_reset", actor=actor, target=target, **account_context(target))
-        return Response({"temporary_password": password})
+        audit("account.password_reset", actor=actor, target=target, **account_context(target),
+              details={"reason": supplied.validated_data["reason"]})
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AccountOrganizations(ZoneAccountsView):
     def get(self, request):
-        return Response({
-            role: list(model.objects.order_by("name", "pk").values("id", "name", "code", "status"))
-            for role, model in ORGANIZATIONS.items()
-        })
+        kind = request.query_params.get("role")
+        if kind not in ORGANIZATIONS:
+            raise ValidationError({"role": "Choose a role."})
+        search = request.query_params.get("search", "").strip()[:150]
+        queryset = ORGANIZATIONS[kind].objects.all()
+        if search:
+            queryset = queryset.filter(Q(name__icontains=search) | Q(code__icontains=search))
+        queryset = queryset.order_by("name", "pk").values("id", "name", "code", "status")
+        paginator = AccountListPagination()
+        return paginator.get_paginated_response(list(paginator.paginate_queryset(queryset, request, view=self)))

@@ -335,3 +335,22 @@ tbody td .dropdown-panel { position: static; box-shadow: var(--shadow); }
 .analytics-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--text-xs); }
 .analytics-rank-name { display: flex; align-items: center; gap: var(--space-2); }
 .analytics-rank-name img { width: 2rem; height: 2rem; object-fit: contain; border-radius: 50%; }
+
+:root[data-session-restore="pending"] #root { visibility: hidden; }
+.portal-status, .portal-install { margin: var(--space-2) clamp(1rem, 3vw, 2.5rem) 0; }
+.portal-install { color: var(--muted); font-size: var(--text-sm); }
+.portal-install summary { cursor: pointer; width: fit-content; padding: .5rem 0; }
+.portal-status .alert { overflow-wrap: anywhere; }
+.portal-status svg { display: inline-block; vertical-align: text-bottom; width: 1rem; height: 1rem; }
+.main-content, .app-main, .form-field, .page-header > div, .section-header > div { min-width: 0; }
+.form-field input, .form-field textarea, .form-field select, .file-upload { max-width: 100%; }
+.table-wrap th, .table-wrap td { overflow-wrap: anywhere; }
+.temporary-password, .menu-item, .profile-summary { overflow-wrap: anywhere; }
+@media (max-width: 38rem) {
+  .topbar-inner { flex-wrap: wrap; }
+  .mobile-start strong { overflow-wrap: anywhere; }
+  .overlay-actions .button { min-height: 2.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

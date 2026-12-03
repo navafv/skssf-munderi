@@ -3,12 +3,18 @@ import { useEffect, useRef, useState } from 'react'
 import { FormError } from '../components/AuthForm'
 import { ConfirmDialog, RowActions } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, Loading, PageHeader, Pagination, SearchField, Select, Skeleton } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, Loading, PageHeader, Pagination, SearchField, Select, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
+import { useData } from '../lib/useData'
 import { useAuth } from '../lib/auth'
 import { roleNames } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
+
+function newTemporaryPassword() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
+}
 
 const filtersDefault = { search: '', role: '', active: '', page: 1 }
 const newAccount = {
@@ -28,14 +34,13 @@ function accountDraft({ organization, ...account }) {
     .map((key) => [key, account[key]])), organization_id: String(organization.id) }
 }
 
-function AccountForm({ account, draft, setDraft, organizations, busy, error, onSave, onCancel, onRetry, scope }) {
+function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, scope }) {
   const heading = useRef(null)
   useEffect(() => { heading.current?.focus() }, [account])
   function field(name, value) { setDraft((previous) => ({ ...previous, [name]: value })) }
   return <Card className="stack">
     <h2 ref={heading} tabIndex={-1}>{account.id ? 'Edit account' : 'Create account'}</h2>
     <FormError error={error} />
-    {!organizations && (error ? <Button tone="secondary" onClick={onRetry}>Reload organizations</Button> : <Loading label="Loading organizations…" />)}
     <form className="stack" onSubmit={onSave}>
       <div className="form-grid">
         {textFields.map(([name, label, type, maxLength]) => (
@@ -46,22 +51,42 @@ function AccountForm({ account, draft, setDraft, organizations, busy, error, onS
           const role = event.target.value
           setDraft((previous) => ({ ...previous, role, organization_id: '' }))
         }}>{roleOptions}</Select>}
-        {!scope && <Select label="Organization" name="organization_id" required value={draft.organization_id}
-          onChange={(event) => field('organization_id', event.target.value)}>
-          <option value="">Select an organization</option>
-          {(organizations?.[draft.role] ?? []).map((item) => (
-            <option key={item.id} value={item.id}>{item.name} ({item.code}){item.status === 'active' ? '' : ` · ${item.status}`}</option>
-          ))}
-        </Select>}
+        {!scope && <OrganizationPicker key={draft.role} role={draft.role} selected={draft.organization_id}
+          label={account.organization?.name} onSelect={(value) => field('organization_id', value)} />}
+
       </div>
       <Checkbox label="Active account" name="is_active" checked={draft.is_active}
         onChange={(event) => field('is_active', event.target.checked)} />
       <div className="actions">
-        <Button type="submit" busy={busy} disabled={!organizations}>{busy ? 'Saving…' : 'Save account'}</Button>
+        <Button type="submit" busy={busy}>{busy ? 'Saving…' : 'Save account'}</Button>
         <Button tone="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
     </form>
   </Card>
+}
+
+function OrganizationPicker({ role, selected, label, onSelect }) {
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [pickedName, setPickedName] = useState(label)
+  const options = useData('accounts/organizations/?' + new URLSearchParams({ role, search, page }), { delay: search ? 250 : 0 })
+  const rows = options.data?.results || []
+  return <div className="stack compact-stack">
+    <SearchField label="Find an organization" value={search} maxLength={150}
+      onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
+    <Select label="Organization" value={selected} required onChange={(event) => {
+      const item = rows.find((row) => String(row.id) === event.target.value)
+      if (item) setPickedName(item.name)
+      onSelect(event.target.value)
+    }}>
+      <option value="">Select an organization</option>
+      {selected && !rows.some((item) => String(item.id) === selected) && <option value={selected}>{pickedName || `Organization #${selected}`}</option>}
+      {rows.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code}){item.status === 'active' ? '' : ` · ${item.status}`}</option>)}
+    </Select>
+    {options.data?.count > 20 && <Pagination {...options.data} {...{ page }} onChange={setPage} />}
+    {!options.data && !options.error && <Loading label="Loading organizations…" />}
+    {options.error && <Button tone="secondary" onClick={options.reload}>Retry organization search</Button>}
+  </div>
 }
 
 export function AccountsPage({ scope }) {
@@ -72,15 +97,16 @@ export function AccountsPage({ scope }) {
   const [revision, setRevision] = useState(0)
   const [list, setList] = useState(null)
   const [listError, setListError] = useState(null)
-  const [organizations, setOrganizations] = useState(null)
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState(null)
   const [decision, setDecision] = useState(null)
+  const [reason, setReason] = useState('')
   const [actionError, setActionError] = useState(null)
   const [password, setPassword] = useState(null)
   const { busy, submit } = useSubmission()
   const dirty = Boolean(editing && JSON.stringify(editing.initial) !== JSON.stringify(draft))
   const { confirm, dialog } = useUnsaved(dirty)
+  const { confirm: discardReason } = useUnsaved(Boolean(decision && reason))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -95,12 +121,6 @@ export function AccountsPage({ scope }) {
     return () => controller.abort()
   }, [root, filters, revision])
 
-  async function loadOrganizations() {
-    setActionError(null)
-    try { setOrganizations(await apiRequest('accounts/organizations/')) }
-    catch (error) { setActionError(error) }
-  }
-
   function openForm(account) {
     confirm(() => {
       const initial = account ? accountDraft(account) : scope
@@ -109,7 +129,6 @@ export function AccountsPage({ scope }) {
       setDecision(null)
       setEditing({ ...account, initial })
       setDraft(initial)
-      if (!scope && !organizations) loadOrganizations()
     })
   }
 
@@ -117,7 +136,7 @@ export function AccountsPage({ scope }) {
     confirm(() => {
       setEditing(null)
       setActionError(null)
-      setDecision({ account, kind })
+      setReason(''); setDecision({ account, kind })
     })
   }
 
@@ -127,12 +146,13 @@ export function AccountsPage({ scope }) {
     submit(async () => {
       setActionError(null)
       try {
+        const temporary = account.id ? null : newTemporaryPassword()
         const response = await apiRequest(account.id ? `${root}${account.id}/` : root, {
           method: account.id ? 'PATCH' : 'POST',
-          body: fields,
+          body: temporary ? { ...fields, temporary_password: temporary } : fields,
         })
         const saved = response.account ?? response
-        if (response.temporary_password) setPassword({ username: saved.username, value: response.temporary_password })
+        if (temporary) setPassword({ username: saved.username, value: temporary })
         else toast({ message: statusOnly ? `${saved.username} ${saved.is_active ? 'activated' : 'suspended'}.` : `Saved account for ${saved.username}.` })
         setDecision(null)
         setEditing(null)
@@ -144,13 +164,14 @@ export function AccountsPage({ scope }) {
 
   function confirmAction() {
     const { account, kind } = decision
-    if (kind === 'save') { save(draft, account); return }
-    if (kind === 'status') { save({ is_active: !account.is_active }, account, true); return }
+    if (kind === 'save') { save({ ...draft, reason }, account); return }
+    if (kind === 'status') { save({ is_active: !account.is_active, ...(account.is_active ? { reason } : {}) }, account, true); return }
     submit(async () => {
       setActionError(null)
       try {
-        const response = await apiRequest(`${root}${account.id}/reset-password/`, { method: 'POST' })
-        setPassword({ username: account.username, value: response.temporary_password })
+        const temporary = newTemporaryPassword()
+        await apiRequest(`${root}${account.id}/reset-password/`, { method: 'POST', body: { temporary_password: temporary, reason } })
+        setPassword({ username: account.username, value: temporary })
         setDecision(null)
         refresh()
       } catch (error) { setActionError(error) }
@@ -162,7 +183,7 @@ export function AccountsPage({ scope }) {
     if (busy) return
     if (editing.id && editing.is_active && !draft.is_active) {
       setActionError(null)
-      setDecision({ account: editing, kind: 'save' })
+      setReason(''); setDecision({ account: editing, kind: 'save' })
     } else save(draft, editing)
   }
 
@@ -193,8 +214,8 @@ export function AccountsPage({ scope }) {
       <p>Share it privately. It is displayed here once.</p>
       <code className="temporary-password">{password.value}</code>
     </Alert>}
-    {editing && <AccountForm account={editing} {...{ draft, setDraft, scope, busy }} organizations={scope || organizations}
-      error={actionError} onSave={submitForm} onRetry={loadOrganizations} onCancel={() => confirm(() => setEditing(null))} />}
+    {editing && <AccountForm account={editing} {...{ draft, setDraft, scope, busy }}
+      error={actionError} onSave={submitForm} onCancel={() => confirm(() => setEditing(null))} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
@@ -215,8 +236,10 @@ export function AccountsPage({ scope }) {
     {decision && <ConfirmDialog title={`${verb} ${decision.account.username}?`}
       description={reset ? 'The existing password and sessions will be invalidated.' : activate ? 'This account can sign in again if its organization is active.' : 'This account will lose access and its sessions will be invalidated.'}
       confirmLabel={reset ? 'Reset password' : activate ? 'Activate account' : 'Suspend account'}
-      destructive={!activate} busy={busy} onConfirm={confirmAction}
-      onClose={() => { setDecision(null); setActionError(null) }}><FormError error={actionError} /></ConfirmDialog>}
+      destructive={!activate} busy={busy} disabled={!activate && !reason.trim()} onConfirm={confirmAction}
+      onClose={() => discardReason(() => { setDecision(null); setActionError(null); setReason('') })}><FormError error={actionError} />
+      {!activate && <Textarea label="Reason" value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />}
+    </ConfirmDialog>}
     {dialog}
   </section>
 }

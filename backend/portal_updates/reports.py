@@ -5,10 +5,11 @@ from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.exceptions import NotAuthenticated, NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.account_views import ACCOUNT_RELATIONS
 from accounts.models import User
 from accounts.permissions import PortalAccess
 from accounts.security import audit
@@ -365,8 +366,12 @@ class Report(APIView):
             raise ValidationError({"detail": f"This export exceeds {LIMIT} rows. Narrow the report filters and try again."})
         zone = Zone.objects.get(singleton=True)
         content = pdf(zone, metadata, columns, data) if export == "pdf" else workbook(zone, metadata, columns, data)
-        audit("report.export", actor=request.user, subject_type="report", subject_label=CATALOG[key],
-              details={"format": export, "rows": count, "filters": selected})
+        actor = User.objects.select_related(*ACCOUNT_RELATIONS).filter(pk=request.user.pk, is_active=True,
+            session_version=request.user.session_version, must_change_password=False).first()
+        if not actor or not actor.has_active_organization():
+            raise NotAuthenticated()
+        audit("report.export", actor=actor, subject_type="report", subject_label=CATALOG[key],
+              details={"format": export, "rows": count, "filters": {key: value for key, value in selected.items() if key != "search"}})
         response = HttpResponse(content, content_type="application/pdf" if export == "pdf" else
                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         response["Content-Disposition"] = f'attachment; filename="skssf-{key.replace("_", "-")}.{export}"'

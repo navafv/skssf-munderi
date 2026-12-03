@@ -1,3 +1,4 @@
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
@@ -15,9 +16,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .account_views import ACCOUNT_RELATIONS
 from .models import User
 from .permissions import ActiveSession
-from .security import WINDOW_SECONDS, allow_login, audit
+from .security import WINDOW_SECONDS, allow_login, audit, consume_attempt, throttle_window
 from .serializers import AccountOutput, LoginInput, PasswordChangeInput
 
 
@@ -29,11 +31,13 @@ def csrf(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@method_decorator(sensitive_post_parameters(), name="dispatch")
 @method_decorator(csrf_protect, name="dispatch")
 class LoginView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
+    @sensitive_variables()
     def post(self, request):
         supplied = LoginInput(data=request.data)
         supplied.is_valid(raise_exception=True)
@@ -47,7 +51,7 @@ class LoginView(APIView):
                 headers={"Retry-After": str(WINDOW_SECONDS)},
             )
         with transaction.atomic():
-            user = User.objects.select_for_update().filter(username=username).first()
+            user = User.objects.select_related(*ACCOUNT_RELATIONS).select_for_update(of=("self",)).filter(username=username).first()
             if user is None:
                 make_password(password)
             elif user.check_password(password) and user.is_active and user.has_active_organization():
@@ -75,23 +79,33 @@ def logout_view(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+@sensitive_post_parameters()
 @api_view(["POST"])
 @permission_classes([ActiveSession])
-@transaction.atomic
 def change_password(request):
     supplied = PasswordChangeInput(data=request.data)
     supplied.is_valid(raise_exception=True)
-    user = User.objects.select_for_update().get(pk=request.user.pk)
+    if not consume_attempt(f"password-change:{request.user.pk}", 10, throttle_window()):
+        return Response({"detail": "Too many password checks. Try again later."},
+                        status=429, headers={"Retry-After": str(WINDOW_SECONDS)})
+    return save_password(request, supplied.validated_data)
+
+
+@transaction.atomic
+@sensitive_variables()
+def save_password(request, values):
+    user = User.objects.select_related(*ACCOUNT_RELATIONS).select_for_update(of=("self",)).get(pk=request.user.pk)
     if (
         not user.is_active
         or not user.has_active_organization()
         or user.session_version != request.user.session_version
     ):
         raise NotAuthenticated()
-    current = supplied.validated_data["current_password"]
-    new = supplied.validated_data["new_password"]
+    current = values["current_password"]
+    new = values["new_password"]
     if not user.check_password(current):
-        raise ValidationError({"current_password": "The current password is incorrect."})
+        audit("password.check_failed", actor=user)
+        return Response({"current_password": ["The current password is incorrect."]}, status=status.HTTP_400_BAD_REQUEST)
     if current == new:
         raise ValidationError({"new_password": "Choose a different password."})
     try:
@@ -110,7 +124,7 @@ def change_password(request):
 @require_safe
 def admin_login(request):
     if request.user.is_authenticated:
-        if request.user.is_staff:
+        if request.user.is_staff and request.user.role == User.Role.ZONE:
             return redirect("/admin/")
         raise PermissionDenied
     return redirect("/login?admin=1")

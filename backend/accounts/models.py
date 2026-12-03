@@ -100,7 +100,10 @@ class AuditEvent(models.Model):
 
     class Meta:
         ordering = ("-created_at", "-pk")
-        indexes = [models.Index(fields=("subject_type", "subject_id", "-created_at"), name="audit_subject_created_idx")]
+        indexes = [
+            models.Index(fields=("subject_type", "subject_id", "-created_at"), name="audit_subject_created_idx"),
+            models.Index(fields=("event", "-created_at"), name="audit_event_time_idx"),
+        ]
 
 
 class LoginAttempt(models.Model):

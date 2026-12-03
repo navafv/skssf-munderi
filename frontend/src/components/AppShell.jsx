@@ -1,6 +1,6 @@
-import { NotificationBell } from "../pages/Notifications"
+import { PortalStatus } from "./PortalStatus"
 import { Building2, ChevronDown, ChevronRight, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -8,7 +8,11 @@ import { breadcrumbsFor, navigationFor, profileName, roleNames } from '../lib/na
 import { themes, useTheme } from '../lib/preferences'
 import { Drawer, Dropdown } from './overlays'
 import { useToast } from './Toast'
-import { Avatar, Badge, Button, IconButton, Radio } from './ui'
+import { NavigationGuard, useNavigationGuard } from '../lib/useUnsaved'
+import { useSubmission } from '../lib/useSubmission'
+import { Avatar, Badge, Button, IconButton, Radio, Skeleton } from './ui'
+
+const NotificationBell = lazy(() => import('../pages/Notifications').then((module) => ({ default: module.NotificationBell })))
 
 function Brand({ compact = false }) {
   const { name, logo_url } = useBranding()
@@ -21,7 +25,7 @@ function Brand({ compact = false }) {
 
 function Navigation({ items, compact, close }) {
   const { pathname } = useLocation()
-  const sections = ['/clusters', '/units', '/committees', '/activity-configuration', '/events', '/my-activities', '/activities', '/points']
+  const sections = ['/clusters', '/units', '/committees', '/activity-configuration', '/events', '/my-activities', '/activities', '/points', '/announcements', '/notifications']
   return <nav className="workspace-nav" aria-label="Workspace navigation">
     {items.map(({ path, label, icon: Icon }) => (
       <NavLink key={path} to={path} end={!sections.includes(path) && (path !== '/assigned-events' || pathname === '/assigned-events/calendar')} className="workspace-link" onClick={close}
@@ -41,22 +45,28 @@ function ThemeControl() {
 }
 
 export function AppShell() {
+  const { user } = useAuth()
+  const identity = user ? `${user.id}:${user.role}:${user.organization.id}` : 'guest'
+  return <NavigationGuard key={identity}><PortalShell /></NavigationGuard>
+}
+
+function PortalShell() {
   const { user, loading, signOut } = useAuth()
   const { portal_title } = useBranding()
   const location = useLocation()
   const toast = useToast()
   const [compact, setCompact] = useState(false)
   const [drawerAt, setDrawerAt] = useState(null)
-  const [busy, setBusy] = useState(false)
+  const { busy, submit } = useSubmission()
+  const guard = useNavigationGuard()
   const items = navigationFor(user)
   const workspace = user && location.pathname !== '/' && location.pathname !== '/login'
   const crumbs = workspace ? breadcrumbsFor(location.pathname, user.must_change_password, user.role) : []
 
-  async function logout() {
-    if (busy) return
-    setBusy(true)
-    try { await signOut() } catch (error) { toast({ tone: 'danger', message: error.message }) }
-    finally { setBusy(false) }
+  function logout() {
+    guard.confirm(() => submit(async () => {
+      try { await signOut() } catch (error) { toast({ tone: 'danger', message: error.message }) }
+    }))
   }
 
   const account = user && <Dropdown label="Account menu" trigger={<>
@@ -97,12 +107,15 @@ export function AppShell() {
             </> : <Brand />}
             <div className="topbar-actions">
               <ThemeControl />
-              {user && !user.must_change_password && <NotificationBell key={user.id} />}
+              {user && !user.must_change_password && <Suspense fallback={null}><NotificationBell key={user.id} /></Suspense>}
               {user ? account : !loading && location.pathname !== '/login' && <Button to="/login" tone="secondary">Sign in</Button>}
             </div>
           </div>
         </header>
-        <main id="main-content" className="main-content" tabIndex={-1}><Outlet /></main>
+        <PortalStatus />
+        <main id="main-content" className="main-content" tabIndex={-1}>
+          <Suspense fallback={<Skeleton label="Loading workspace…" />}><Outlet /></Suspense>
+        </main>
         {!workspace && <footer className="public-footer">{portal_title}</footer>}
       </div>
       {workspace && drawerAt === location.key && <Drawer title="Workspace navigation" description={user.organization.name} onClose={() => setDrawerAt(null)}>

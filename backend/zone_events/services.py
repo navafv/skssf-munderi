@@ -44,6 +44,7 @@ def visible_events(actor, *, detail=False, now=None):
         queryset = with_activity_progress(queryset, actor)
         assets = assets.filter(zone_only=False)
     if not detail:
+        queryset = queryset.defer("description", "instructions", "guidelines", "venue", "organizer", "contact", "references")
         assets = assets.filter(kind=AssetKind.COVER)
     return queryset.prefetch_related(Prefetch("assets", queryset=assets, to_attr="visible_assets"))
 
@@ -199,4 +200,7 @@ def editable_values(event):
 
 def audit_changes(event, before, fields):
     after = EventInput(event).data
-    return {key: {"from": before[key], "to": after[key]} for key in fields if before[key] != after[key]}
+    safe_values = {"title", "reference_code", "wing", "category", "term", "reporting_period", "featured",
+                   "start_at", "end_at", "submission_opens_at", "deadline_at", "scheduled_at", "target_type", "target_mode"}
+    return {key: {"from": before[key], "to": after[key]} if key in safe_values else {"redacted": True}
+            for key in fields if before[key] != after[key]}

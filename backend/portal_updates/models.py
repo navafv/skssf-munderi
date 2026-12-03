@@ -26,6 +26,8 @@ class Notification(models.Model):
         constraints = [models.UniqueConstraint(fields=("account", "scope", "key"), name="notification_unique_delivery")]
         indexes = [
             models.Index(fields=("account", "-created_at"), name="notification_account_recent"),
+            models.Index(fields=("account", "scope", "visible_at"), condition=models.Q(read_at__isnull=True),
+                         name="notice_unread_scope_idx"),
             models.Index(fields=("resource", "resource_id"), name="notification_resource_idx"),
         ]
 

@@ -41,7 +41,10 @@ export function NotificationBell() {
   useEffect(() => {
     let controller
     function load() {
-      if (document.hidden) return
+      if (document.hidden || !navigator.onLine) {
+        controller?.abort()
+        return
+      }
       controller?.abort()
       controller = new AbortController()
       apiRequest(root + 'badge/', { signal: controller.signal, notifySession: false }).then(setData).catch(() => {})
@@ -50,11 +53,15 @@ export function NotificationBell() {
     const poll = window.setInterval(load, 60000)
     document.addEventListener('visibilitychange', load)
     window.addEventListener(refresh, load)
+    window.addEventListener('online', load)
+    window.addEventListener('offline', load)
     return () => {
       controller?.abort()
       window.clearInterval(poll)
       document.removeEventListener('visibilitychange', load)
       window.removeEventListener(refresh, load)
+      window.removeEventListener('online', load)
+      window.removeEventListener('offline', load)
     }
   }, [])
   return <Dropdown label={`Notifications, ${data.unread} unread`}

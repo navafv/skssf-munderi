@@ -3,7 +3,7 @@ from django.urls import path
 from accounts.account_views import AccountDetail, AccountList, AccountPasswordReset
 
 from .views import (
-    ActivityLog, Branding, BrandingLogo, OrganizationDetail, OrganizationDirectory,
+    ActivityLog, ActivityLogDetail, Branding, BrandingLogo, OrganizationDetail, OrganizationDirectory,
     OrganizationLifecycle, OrganizationLogo, OwnOrganization, ZoneDashboard, ZoneProfile,
 )
 
@@ -14,6 +14,7 @@ urlpatterns = [
     path("zone/dashboard/", ZoneDashboard.as_view()),
     path("zone/profile/", ZoneProfile.as_view()),
     path("zone/activity/", ActivityLog.as_view()),
+    path("zone/activity/<int:pk>/", ActivityLogDetail.as_view()),
 ]
 
 for kind in ("cluster", "unit"):

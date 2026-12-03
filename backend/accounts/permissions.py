@@ -8,7 +8,8 @@ from .models import User
 class ActiveSession(BasePermission):
     def has_permission(self, request, view):
         user = request.user
-        return user.is_authenticated and user.is_active and user.has_active_organization()
+        return (user.is_authenticated and user.is_active and user.role in User.Role.values
+                and user.has_active_organization())
 
 
 class PortalAccess(ActiveSession):

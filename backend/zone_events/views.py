@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
@@ -21,6 +21,7 @@ from accounts.permissions import PortalAccess, ZoneAccess
 from activities.eligibility import pending_assignments
 from activity_config.models import EventCategory, ReportingPeriod
 from activity_config.services import ELIGIBILITY_TYPES, eligible_querysets
+from committees.storage import cleanup_private_files, private_file_response
 from committees.views import optional_id
 from organizations.models import CommitteeTerm, Wing
 from organizations.views import activity_row, paginate
@@ -355,7 +356,7 @@ def validate_asset_changes(event):
         raise ValidationError({"detail": "Media is read-only in this event state."})
 
 
-def store_asset(actor, event, values, asset=None):
+def store_asset(actor, event, values, written, asset=None):
     validate_asset_changes(event)
     kind = asset.kind if asset else values.pop("kind")
     if values.get("zone_only") and kind == AssetKind.COVER:
@@ -380,8 +381,10 @@ def store_asset(actor, event, values, asset=None):
             asset = EventAsset(event=event, kind=kind, **before)
         else:
             replaced = None
-        asset.file = content
-        asset.thumbnail = thumbnail
+        for field, upload in ((asset.file, content), (asset.thumbnail, thumbnail)):
+            if upload:
+                field.save(upload.name, upload, save=False)
+                written.append((field.storage, field.name))
     else:
         replaced = None
     for field, value in values.items():
@@ -393,27 +396,34 @@ def store_asset(actor, event, values, asset=None):
     return media_row(asset, zone=True)
 
 
+def mutate_asset(request, pk, asset_id=None):
+    written = []
+    try:
+        with transaction.atomic():
+            actor = locked_zone_actor(request.user)
+            event = zone_event(actor, pk)
+            if asset_id is None:
+                asset, supplied = None, AssetInput(data=request.data)
+            else:
+                asset = get_object_or_404(event.assets, pk=asset_id, removed_at__isnull=True)
+                supplied = AssetMetadata(data=request.data, partial=True)
+            supplied.is_valid(raise_exception=True)
+            if not supplied.validated_data:
+                raise ValidationError({"detail": "Provide at least one media change."})
+            return store_asset(actor, event, dict(supplied.validated_data), written, asset)
+    except Exception:
+        cleanup_private_files(written)
+        raise
+
+
 class AddAsset(ZoneEventView):
-    @transaction.atomic
     def post(self, request, pk):
-        actor = locked_zone_actor(request.user)
-        event = zone_event(actor, pk)
-        supplied = AssetInput(data=request.data)
-        supplied.is_valid(raise_exception=True)
-        return Response(store_asset(actor, event, dict(supplied.validated_data)), status=status.HTTP_201_CREATED)
+        return Response(mutate_asset(request, pk), status=status.HTTP_201_CREATED)
 
 
 class ManageAsset(ZoneEventView):
-    @transaction.atomic
     def patch(self, request, pk, asset_id):
-        actor = locked_zone_actor(request.user)
-        event = zone_event(actor, pk)
-        asset = get_object_or_404(event.assets, pk=asset_id, removed_at__isnull=True)
-        supplied = AssetMetadata(data=request.data, partial=True)
-        supplied.is_valid(raise_exception=True)
-        if not supplied.validated_data:
-            raise ValidationError({"detail": "Provide at least one media change."})
-        return Response(store_asset(actor, event, dict(supplied.validated_data), asset))
+        return Response(mutate_asset(request, pk, asset_id))
 
     @transaction.atomic
     def delete(self, request, pk, asset_id):
@@ -430,24 +440,18 @@ class ManageAsset(ZoneEventView):
 
 class AssetDownload(EventReader):
     def get(self, request, pk, asset_id):
-        event = zone_event(request.user, pk)
-        asset = next((item for item in event.visible_assets if item.pk == asset_id), None)
-        if asset is None:
-            raise Http404
+        scoped = visible_events(request.user).filter(pk=pk).order_by().values("pk")
+        assets = EventAsset.objects.filter(event_id__in=scoped, removed_at__isnull=True)
+        if request.user.role != User.Role.ZONE:
+            assets = assets.filter(zone_only=False)
+        asset = get_object_or_404(assets, pk=asset_id)
         size = request.query_params.get("size", "")
         if size not in {"", "thumbnail"} or size == "thumbnail" and not asset.thumbnail:
             raise Http404
         field = asset.thumbnail if size == "thumbnail" else asset.file
-        try:
-            source = field.open("rb")
-        except OSError as error:
-            raise Http404 from error
-        is_pdf = asset.kind == AssetKind.DOCUMENT
-        response = FileResponse(source, content_type="application/pdf" if is_pdf else "image/png",
-                                as_attachment=is_pdf, filename=f"event-reference-{asset.pk}.{'pdf' if is_pdf else 'png'}")
-        response["X-Content-Type-Options"] = "nosniff"
-        response["Cache-Control"] = "private, no-store"
-        return response
+        pdf = asset.kind == AssetKind.DOCUMENT
+        return private_file_response(field, mime="application/pdf" if pdf else "image/png", attachment=pdf,
+                                     filename=f"event-reference-{asset.pk}.{'pdf' if pdf else 'png'}")
 
 
 class EventHistory(ZoneEventView):

@@ -140,22 +140,26 @@ function Lifecycle({ path, record, kind, action, onClose, onSaved }) {
   const { busy, submit } = useSubmission()
   const verb = actionLabels[action]
   const title = `${verb} ${record.name}?`
+  const [reason, setReason] = useState('')
+  const [saved, setSaved] = useState(false)
+  const { confirm: discard } = useUnsaved(!saved && Boolean(reason))
   function confirm() {
     submit(async () => {
       setFailure(null)
-      try { await apiRequest(url, { method: 'POST', body: { token: data.token } }); onSaved() }
+      try { await apiRequest(url, { method: 'POST', body: { token: data.token, reason } }); setSaved(true); onSaved() }
       catch (exception) {
         setFailure(exception)
         if (exception.status === 409) reload()
       }
     })
   }
-  return <ConfirmDialog {...{ title, busy, onClose }} onConfirm={confirm}
+  return <ConfirmDialog {...{ title, busy }} onClose={() => discard(onClose)} onConfirm={confirm}
     description={action === 'restore' ? 'Restoration changes the record to suspended. Activate it separately to restore access.' :
       kind === 'cluster' ? 'Units keep their recorded statuses. Their access also depends on this Cluster being active.' :
         'Suspending or archiving this Unit revokes its active sessions.'}
-    confirmLabel={verb} disabled={!data} destructive={action === 'archive' || action === 'suspend'}>
+    confirmLabel={verb} disabled={!data || !reason.trim()} destructive={action === 'archive' || action === 'suspend'}>
     <FormError error={failure || error} />
+    <Textarea label="Reason" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
     {!data && !error && <Loading label="Checking affected organizations…" />}
     {data && <>
       <p className="muted">New status: {data.target_status}. Review all {data.affected.length} affected organizations.</p>

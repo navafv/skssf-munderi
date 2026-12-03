@@ -20,14 +20,14 @@ Use a single Ubuntu VPS. Set `DJANGO_ENV=production`, a fresh random `DJANGO_SEC
 
 - From `backend/`, apply migrations, run `python manage.py collectstatic --noinput`, and run Gunicorn with `gunicorn --bind 127.0.0.1:8000 config.wsgi:application`.
 - Build the frontend with `npm run build`. Serve `frontend/dist/` from Nginx, using `try_files $uri $uri/ /index.html;` for frontend routes.
-- Proxy `/api/` to Gunicorn with `proxy_pass http://127.0.0.1:8000;` so the path stays intact. Set `proxy_set_header Host $host;`, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Real-IP $remote_addr;`. Keep Gunicorn reachable only locally. The API uses the overwritten client IP for sign-in rate limiting. Same-origin deployment needs no additional CSRF trusted origin.
+- Proxy `/api/` to Gunicorn with `proxy_pass http://127.0.0.1:8000;` so the path stays intact. Set `proxy_set_header Host $host;`, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Real-IP $remote_addr;`. Keep Gunicorn reachable only locally. Enable `DJANGO_TRUST_LOOPBACK_PROXY=true` to use the overwritten client IP for sign-in rate limiting and HTTPS detection. Same-origin deployment needs no additional CSRF trusted origin.
 - For Django admin access, proxy `/admin/` with the same Gunicorn target and headers.
-- Serve `/static/` from `backend/staticfiles/`. Keep `backend/media/` writable by Django and outside the public web root until access rules are defined.
+- Serve `/static/` from `backend/staticfiles/`. Keep `backend/media/` writable by Django and outside the public web root. Serve logos through their API routes.
 - Set a request body limit of 3 MB for logo uploads, for example `client_max_body_size 3m;` in the Nginx API location. Logo responses use the API, so the media directory can remain outside the public web root.
 - Keep `backend/private-media/` writable by Django and outside public static or media routes. Committee photos, activity evidence and restricted event media are served through authenticated APIs. Event reference PDFs download as attachments.
 - Phase 11 upgrades existing submitted reports to immutable revision 1 and keeps their private evidence. Back up PostgreSQL and private media before applying the forward-only revision migration.
 - Correction deadlines are separate from event deadlines. A closed event can accept a requested correction while the original assignment remains active. Approval reversal reopens review and posts a compensating award entry.
-- Activity drafts retain their private uploads until deleted. Use `python manage.py prune_activity_uploads` to inspect unreferenced files after interrupted writes, and add `--apply` to remove the reported files.
+- Use `python manage.py prune_activity_uploads` to inspect private orphan files older than 24 hours. For authorized maintenance, add `--apply` after reviewing the dry run. The command preserves referenced files, including historical evidence.
 
 ## Project layout
 
@@ -50,3 +50,12 @@ The command uses the configured Zone timezone and the reminder rules in Notifica
 Reports and My Reports use ReportLab 4.5.1 with HarfBuzz through `uharfbuzz`. The exporter embeds both licensed Noto Sans Malayalam faces from [the report font directory](backend/portal_updates/fonts/README.md). Keep those files with the backend deployment. No operating-system fonts, desktop rendering stack or external rendering service are required.
 
 Python 3.12 on Ubuntu x86-64/ARM64 and Windows x86-64 can use the published wheels in the existing requirements workflow. The standard Ubuntu wheel installation needs no additional PDF-specific system package. See the [manual fixture and verification steps](docs/malayalam-pdf-verification.md) for visual, wrapping and text extraction checks. Poppler is optional and only used for manual extraction verification.
+
+
+### Phase 14 deployment notes
+
+- Use HTTPS and put Gunicorn behind Nginx on loopback. Set `DJANGO_TRUST_LOOPBACK_PROXY=true` only when the proxy overwrites `X-Forwarded-Proto` and `X-Real-IP`. Keep both Django media directories outside web-server aliases. Keep request body and credential fields out of proxy and application logging.
+- Deploy Vite’s generated `sw.js` at the frontend origin root. Serve it as JavaScript with revalidation and without SPA fallback. Serve the manifest as `application/manifest+json`, and the offline HTML, CSS, theme script, and icons with their matching types. The worker refuses private, redirected, or wrong-type assets. Serve the frontend with a `frame-ancestors 'none'` response policy or an equivalent frame-denial header.
+- Keep authenticated URLs out of reverse-proxy caches. The worker accepts only the public build allowlist and stores no authenticated data. Private records already open in the browser exist only in the current tab’s memory. Save or discard edits before reloading to apply a portal update.
+- The portal’s account provisioning form generates temporary passwords locally for one-time display. Direct management API clients must now supply a write-only 43-character base64url temporary password from 32 cryptographically random bytes. Password reset and account suspension require a reason. Organization lifecycle confirmations require a reason and their existing preview token.
+- Review the [Phase 14 manual checklist](docs/phase-14-verification.md) before rollout.

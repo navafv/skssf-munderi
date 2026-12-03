@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 from accounts.account_views import AccountListPagination, locked_zone_actor
 from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess, ZoneAccess
-from accounts.security import audit
+from accounts.security import audit, audit_details
 
 from .logos import logo_response
 from .models import Cluster, OrganizationStatus as Status, Unit, Zone, ZoneSettings
@@ -32,6 +32,7 @@ ADMIN_ACTIVITY = (
     | Q(event__startswith="committee.") | Q(event__startswith="activity_config.") | Q(event__startswith="event.") | Q(event__startswith="activity.")
     | Q(event__startswith="review.") | Q(event__startswith="points.")
     | Q(event__startswith="announcement.") | Q(event__startswith="report.")
+    | Q(event__startswith="login.") | Q(event__startswith="password.") | Q(event="logout")
 )
 
 
@@ -164,24 +165,32 @@ class OrganizationLifecycle(ZoneView):
         token = request.data.get("token") if isinstance(request.data, Mapping) else None
         if not isinstance(token, str) or not constant_time_compare(token, impact["token"]):
             raise Conflict()
+        reason = request.data.get("reason", "")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
+            raise ValidationError({"reason": "Give a reason of up to 500 characters."})
         previous = record.status
         record.status = impact["target_status"]
         record.save(update_fields=("status", "updated_at"))
         if record.status != Status.ACTIVE:
             revoke_organization_sessions(record)
-        audit_organization(actor, record, TRANSITIONS[action][2], from_status=previous, to_status=record.status,
+        audit_organization(actor, record, TRANSITIONS[action][2], from_status=previous, to_status=record.status, reason=reason.strip(),
                            affected_unit_ids=[row["id"] for row in impact["affected"] if row["kind"] == "unit" and kind == "cluster"])
         return Response(ORGANIZATIONS[kind][1](record).data)
 
 
 def activity_row(entry):
+    details = audit_details(entry.details)
+    if "changes" in details:
+        for field in ("summary", "description", "instructions", "guidelines", "references", "venue"):
+            if field in details["changes"]:
+                details["changes"][field] = {"redacted": True}
     return {
         "id": entry.pk, "event": entry.event, "created_at": entry.created_at,
         "actor": entry.actor.username if entry.actor else None,
         "account": entry.target.username if entry.target else None,
         "subject_type": entry.subject_type,
         "subject": entry.subject_label or (entry.target.username if entry.target else ""),
-        "details": entry.details,
+        "details": details,
     }
 
 
@@ -201,9 +210,12 @@ class ActivityLog(ZoneView):
             prefixes = {"organization": "organization.", "zone": "zone.", "account": "account.",
                         "committee": "committee.", "activity_config": "activity_config.", "event": "event.", "submission": "activity.",
                         "review": "review.", "points": "points.", "announcement": "announcement.", "report": "report."}
-            if category not in prefixes:
+            if category == "security":
+                queryset = queryset.filter(Q(event__startswith="login.") | Q(event__startswith="password.") | Q(event="logout"))
+            elif category not in prefixes:
                 raise ValidationError({"category": "Select a valid event category."})
-            queryset = queryset.filter(event__startswith=prefixes[category])
+            else:
+                queryset = queryset.filter(event__startswith=prefixes[category])
         event = request.query_params.get("event", "").strip()[:32]
         if event:
             queryset = queryset.filter(event=event)
@@ -211,6 +223,11 @@ class ActivityLog(ZoneView):
             queryset = queryset.filter(Q(event__icontains=search) | Q(subject_label__icontains=search) |
                                        Q(actor__username__icontains=search) | Q(target__username__icontains=search) | Q(details__member_name__icontains=search))
         return paginate(self, request, queryset, lambda page: [activity_row(entry) for entry in page])
+
+
+class ActivityLogDetail(ZoneView):
+    def get(self, request, pk):
+        return Response(activity_row(get_object_or_404(activity_queryset(), pk=pk)))
 
 
 def status_counts(queryset):

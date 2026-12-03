@@ -80,13 +80,15 @@ def rank_rows(kind, query, *, search="", sort="rank", offset=0, limit=20, identi
     predicate = "WHERE (name ILIKE %s OR code ILIKE %s)" if search else ""
     conditions = (pattern, pattern) if search else ()
     with connection.cursor() as cursor:
-        cursor.execute(f"{cte} SELECT {selected}, COUNT(*) OVER () FROM ranked {predicate} "
-                       f"ORDER BY {ORDERS[sort]} LIMIT %s OFFSET %s", (*query_params, *conditions, limit, offset))
-        raw = cursor.fetchall()
-        total = raw[0][-1] if raw else 0
-        if not raw and offset:
-            cursor.execute(f"{cte} SELECT COUNT(*) FROM ranked {predicate}", (*query_params, *conditions))
-            total = cursor.fetchone()[0]
+        raw, total = [], 0
+        if limit:
+            cursor.execute(f"{cte} SELECT {selected}, COUNT(*) OVER () FROM ranked {predicate} "
+                           f"ORDER BY {ORDERS[sort]} LIMIT %s OFFSET %s", (*query_params, *conditions, limit, offset))
+            raw = cursor.fetchall()
+            total = raw[0][-1] if raw else 0
+            if not raw and offset:
+                cursor.execute(f"{cte} SELECT COUNT(*) FROM ranked {predicate}", (*query_params, *conditions))
+                total = cursor.fetchone()[0]
         pinned = []
         if identities:
             cursor.execute(f"{cte} SELECT {selected} FROM ranked WHERE id = ANY(%s) ORDER BY {ORDERS['rank']}",

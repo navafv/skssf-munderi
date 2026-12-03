@@ -80,9 +80,10 @@ export function ReferenceCards({ references }) {
     let url
     try {
       url = new URL(item.url)
-      if (url.protocol !== 'https:') return null
+      if (url.protocol !== 'https:' || url.username || url.password) return null
     } catch { return null }
     const instagram = item.platform === 'instagram'
+    if (instagram && !['instagram.com', 'www.instagram.com', 'm.instagram.com'].includes(url.hostname)) return null
     const marker = instagram
       ? /^\/reels?\//u.test(url.pathname) ? 'Instagram Reel'
         : url.pathname.startsWith('/p/') ? 'Instagram post' : 'Instagram reference'
@@ -91,7 +92,7 @@ export function ReferenceCards({ references }) {
       <SectionHeader title={item.title || (instagram ? marker : url.hostname)} actions={<Badge>{marker}</Badge>} />
       <p className="muted">{url.hostname}</p>
       {item.description && <p>{item.description}</p>}
-      <div><Button href={item.url} icon={instagram ? Instagram : ExternalLink}
+      <div><Button href={url.href} icon={instagram ? Instagram : ExternalLink}
         target="_blank" rel="noopener noreferrer" tone="secondary">Open reference</Button></div>
     </Card>
   })}</div>
@@ -145,7 +146,7 @@ export function OrganizationPicker({ type, selection, onChange, disabled = false
   const kind = type === 'both' ? preferred : type
   const key = kind + '_ids'
   const picked = selection[key]
-  const parentData = useData(kind === 'unit' ? `events/eligible-organizations/?${new URLSearchParams({ kind: 'cluster', search: parentSearch })}` : null)
+  const parentData = useData(kind === 'unit' ? `events/eligible-organizations/?${new URLSearchParams({ kind: 'cluster', search: parentSearch })}` : null, { delay: parentSearch ? 250 : 0 })
   const query = new URLSearchParams({ kind, search, page, ...(kind === 'unit' && parent ? { cluster: parent } : {}) })
   const records = useData(`events/eligible-organizations/?${query}`)
   const matches = records.data?.results ?? []

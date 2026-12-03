@@ -3,7 +3,6 @@ from collections.abc import Mapping
 
 from django.db import transaction
 from django.db.models import F, OuterRef, Prefetch, Q, Subquery
-from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
@@ -17,6 +16,7 @@ from accounts.security import audit
 from organizations.models import CommitteeTerm, CommitteeTermStatus as TermStatus, Wing
 from organizations.views import paginate
 
+from .storage import private_file_response
 from .models import Appointment, CommitteeMember, Designation, MemberStatus
 from .serializers import (
     DesignationSerializer, MemberInput, MemberOutput, PositionInput, ScopeInput, TermSerializer, TransitionInput,
@@ -324,16 +324,7 @@ class MemberLifecycle(CommitteeView):
 class MemberPhoto(CommitteeView):
     def get(self, request, pk):
         member = get_object_or_404(members_for(request.user), pk=pk)
-        if not member.photo:
-            raise Http404
-        try:
-            source = member.photo.open("rb")
-        except OSError as error:
-            raise Http404 from error
-        response = FileResponse(source, content_type="image/png")
-        response["X-Content-Type-Options"] = "nosniff"
-        response["Cache-Control"] = "private, no-store"
-        return response
+        return private_file_response(member.photo, mime="image/png", filename=f"committee-photo-{member.pk}.png")
 
 
 class TransitionConflict(APIException):

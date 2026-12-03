@@ -6,16 +6,16 @@ from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
-from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject
+from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject, StreamObject
 
-from organizations.logos import MAX_UPLOAD_BYTES, clean_logo
+from organizations.logos import MAX_UPLOAD_BYTES, clean_image_variants
 
 from .models import AssetKind
 
 ACTIVE_PDF = {
     "/AA", "/OpenAction", "/JavaScript", "/JS", "/Launch", "/EmbeddedFile", "/EmbeddedFiles",
     "/RichMedia", "/XFA", "/AcroForm", "/GoToR", "/GoToE", "/SubmitForm", "/ImportData",
-    "/Rendition", "/Movie", "/Sound", "/3D", "/Filespec",
+    "/Rendition", "/Movie", "/Sound", "/3D", "/Filespec", "/RichMediaContent", "/Collection", "/FFilter", "/FDecodeParms",
 }
 
 
@@ -52,6 +52,7 @@ def validate_page_tree(root):
 
 
 def clean_pdf(source):
+    source.seek(0)
     data = source.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise ValidationError("Reference PDFs must be 2 MB or smaller.")
@@ -83,13 +84,15 @@ def clean_pdf(source):
                 seen.add(key)
                 pending.append(item.get_object())
             elif isinstance(item, DictionaryObject):
-                if ACTIVE_PDF.intersection(item.keys()):
+                if ACTIVE_PDF.intersection(item.keys()) or (isinstance(item, StreamObject) and "/F" in item):
                     raise ValidationError("Use a static PDF without scripts, forms or embedded files.")
                 pending.extend(item.values())
             elif isinstance(item, ArrayObject):
                 pending.extend(item)
             elif isinstance(item, NameObject) and item in ACTIVE_PDF:
                 raise ValidationError("Use a static PDF without scripts, forms or embedded files.")
+            if len(pending) > 30000:
+                raise ValidationError("This PDF is too complex for an event reference.")
         if pending:
             raise ValidationError("This PDF is too complex for an event reference.")
     except (PdfReadError, OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError) as error:
@@ -100,4 +103,4 @@ def clean_pdf(source):
 def prepare_attachment(kind, source):
     if kind == AssetKind.DOCUMENT:
         return clean_pdf(source), ""
-    return clean_logo(source, max_side=1280), clean_logo(source)
+    return clean_image_variants(source, (1280, 384))

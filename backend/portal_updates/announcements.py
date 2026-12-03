@@ -15,6 +15,7 @@ from accounts.security import audit
 from activities.media import private_download
 from activity_config.services import eligible_querysets, resolve_eligibility
 from committees.serializers import StrictInput
+from committees.storage import cleanup_private_files
 from committees.views import optional_id
 from organizations.views import paginate
 from reviews.services import confirmed_payload, signed_preview
@@ -276,9 +277,7 @@ class AddAsset(APIView):
                 row.save(update_fields=("version", "updated_at"))
                 admin_audit(actor, row, "asset_added", asset=item.pk)
         except Exception:
-            for storage, name in written:
-                if not AnnouncementAsset.objects.filter(Q(file=name) | Q(thumbnail=name)).exists():
-                    storage.delete(name)
+            cleanup_private_files(written)
             raise
         return Response(asset_row(item), status=status.HTTP_201_CREATED)
 
@@ -304,6 +303,6 @@ class AnnouncementFile(APIView):
         item.delete()
         row.version += 1
         row.save(update_fields=("version", "updated_at"))
-        transaction.on_commit(lambda: [storage.delete(name) for storage, name in paths], robust=True)
+        transaction.on_commit(lambda: cleanup_private_files(paths), robust=True)
         admin_audit(actor, row, "asset_removed", asset=asset_id)
         return Response(status=status.HTTP_204_NO_CONTENT)

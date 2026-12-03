@@ -12,6 +12,7 @@ import { apiRequest } from '../lib/api'
 import { formatActivityTime } from '../lib/branding'
 import { eventLink, eventPath, eventRoot, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
+import { useUnsaved } from '../lib/useUnsaved'
 import { useSubmission } from '../lib/useSubmission'
 import { ActivityTable } from './ActivityPage'
 import { EventMedia, EventMediaGallery } from './EventMedia'
@@ -210,6 +211,8 @@ function EventAction({ event, action, onClose, onSaved }) {
   const [label, description] = duplicate ? ['Duplicate event', 'Copies the event information and current media into a new draft. Review dates and recipients before publishing.']
     : extend ? ['Extend deadline', `Current deadline: ${formatActivityTime(event.deadline_at, event.timezone)} (${event.timezone}).`]
     : lifecycle[action]
+  const [saved, setSaved] = useState(false)
+  const { confirm: discard } = useUnsaved(!saved && Boolean(reason || deadline || code || title !== `Copy of ${event.title}`.slice(0, 150)))
   const disabled = duplicate ? !title.trim() || !/^[A-Za-z0-9_-]{1,40}$/u.test(code) : !reason.trim() || extend && !deadline
 
   function confirm() {
@@ -220,14 +223,15 @@ function EventAction({ event, action, onClose, onSaved }) {
       try {
         const updated = await apiRequest(eventPath(event.id, suffix), { method: 'POST', body })
         toast({ message: duplicate ? 'Event duplicated as a draft.' : extend ? 'Deadline extended.' : 'Event lifecycle updated.' })
+        setSaved(true)
         onSaved()
-        if (duplicate) navigate(eventLink(updated.id))
+        if (duplicate) requestAnimationFrame(() => navigate(eventLink(updated.id)))
       } catch (exception) { setFailure(exception) }
     })
   }
 
   return <ConfirmDialog title={label} description={description} confirmLabel={label} destructive={['close', 'cancel', 'archive'].includes(action)}
-    onConfirm={confirm} {...{ onClose, busy, disabled }}>
+    onConfirm={confirm} onClose={() => discard(onClose)} {...{ busy, disabled }}>
     <div className="stack">
       <FormError error={failure} />
       {duplicate ? <>

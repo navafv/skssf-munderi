@@ -1,19 +1,30 @@
-import { useEffect, useState } from 'react'
-import { apiRequest } from './api'
+import { useCallback, useEffect, useState } from 'react'
+import { subscribeRead } from './api'
 
-export function useData(path) {
+export function useData(path, { delay = 0 } = {}) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState({ path: null })
+  const reload = useCallback(() => setRevision((value) => value + 1), [])
   useEffect(() => {
     if (!path) return
-    const controller = new AbortController()
-    apiRequest(path, { signal: controller.signal }).then((data) => {
-      if (!controller.signal.aborted) setResult({ path, revision, data })
-    }).catch((error) => {
-      if (!controller.signal.aborted) setResult({ path, revision, error })
-    })
-    return () => controller.abort()
-  }, [path, revision])
+    let active = true
+    let request
+    function load() {
+      request = subscribeRead(path)
+      request.promise.then((data) => {
+        if (active) setResult({ path, revision, data })
+      }).catch((error) => {
+        if (active && error.name !== 'AbortError') setResult({ path, revision, error })
+      })
+    }
+    const timer = delay ? window.setTimeout(load, delay) : null
+    if (!delay) load()
+    return () => {
+      active = false
+      if (timer !== null) window.clearTimeout(timer)
+      request?.release()
+    }
+  }, [path, revision, delay])
   const current = result.path === path && result.revision === revision ? result : {}
-  return { ...current, reload: () => setRevision((value) => value + 1) }
+  return { ...current, reload }
 }

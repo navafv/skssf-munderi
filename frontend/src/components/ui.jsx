@@ -69,7 +69,7 @@ export function FilterBar({ children, ...props }) {
 export function Pagination({ page, count, previous, next, onChange }) {
   return (
     <nav className="pagination" aria-label="Pagination">
-      <span className="muted">Page {page} · {count} {count === 1 ? 'result' : 'results'}</span>
+      <span className="muted" role="status">Page {page} · {count} {count === 1 ? 'result' : 'results'}</span>
       <div className="actions">
         <Button tone="secondary" icon={ChevronLeft} disabled={!previous} onClick={() => onChange(page - 1)}>Previous</Button>
         <Button tone="secondary" icon={ChevronRight} disabled={!next} onClick={() => onChange(page + 1)}>Next</Button>
@@ -137,14 +137,14 @@ export function AccessDenied({ description = 'This workspace is available to Zon
 export function Avatar({ name, src }) {
   const [failedSrc, setFailedSrc] = useState(null)
   const initials = name?.trim().split(/\s+/u).slice(0, 2).map((part) => Array.from(part)[0]).join('').toLocaleUpperCase()
-  return <span className="avatar" aria-hidden="true">{src && src !== failedSrc ? <img src={src} alt="" onError={() => setFailedSrc(src)} /> : initials || '?'}</span>
+  return <span className="avatar" aria-hidden="true">{src && src !== failedSrc ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} /> : initials || '?'}</span>
 }
 
 export function ImagePreview({ src, alt }) {
   const [failedSrc, setFailedSrc] = useState(null)
   return (
     <div className="image-preview">
-      {src && src !== failedSrc ? <img src={src} alt={alt} loading="lazy" onError={() => setFailedSrc(src)} />
+      {src && src !== failedSrc ? <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFailedSrc(src)} />
         : <><Image aria-hidden="true" /><span>{alt || 'Image unavailable'}</span></>}
     </div>
   )

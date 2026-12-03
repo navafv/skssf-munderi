@@ -12,7 +12,36 @@ from .logos import clean_logo
 from .services import audit_organization, revoke_organization_sessions
 
 
+class CurrentLogo:
+    def __init__(self, url):
+        self.url = url
+
+    def __str__(self):
+        return "Current logo"
+
+
+class PortalLogoInput(forms.ClearableFileInput):
+    current_url = None
+
+    def get_context(self, name, value, attrs):
+        visible = CurrentLogo(self.current_url) if self.current_url else None
+        return super().get_context(name, visible, attrs)
+
+
 class OrganizationForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "logo" in self.fields:
+            widget = self.fields["logo"].widget = PortalLogoInput()
+            if self.instance.pk and self.instance.logo:
+                kind = self.instance._meta.model_name
+                if kind == "zone":
+                    widget.current_url = "/api/branding/logo/"
+                elif kind == "wing":
+                    widget.current_url = f"/api/activity-config/wing-logos/{self.instance.pk}/"
+                else:
+                    widget.current_url = f"/api/organizations/{kind}s/{self.instance.pk}/logo/"
+
     def clean_logo(self):
         logo = self.cleaned_data.get("logo")
         return clean_logo(logo) if "logo" in self.changed_data and logo else logo
@@ -44,12 +73,12 @@ class OrganizationAdmin(ZoneLockedAdmin):
 
     def get_readonly_fields(self, request, obj=None):
         if self.model is Zone:
-            return self.readonly_fields
+            return (*self.readonly_fields, "status") if obj else self.readonly_fields
         parent = ("cluster",) if self.model is Unit and obj else ()
         return (*self.readonly_fields, "status", *parent)
 
     def has_delete_permission(self, request, obj=None):
-        return self.model is Zone and super().has_delete_permission(request, obj)
+        return False
 
     def save_model(self, request, obj, form, change):
         previous = None

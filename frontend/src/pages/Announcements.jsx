@@ -137,7 +137,7 @@ export function AnnouncementFormPage() {
 function Targets({ kind, selected, setSelected }) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const result = useData(path + 'targets/?' + new URLSearchParams({ kind, search, page }))
+  const result = useData(path + 'targets/?' + new URLSearchParams({ kind, search, page }), { delay: search ? 250 : 0 })
   return <Card className="stack">
     <SectionHeader title={kind === 'cluster' ? 'Select Clusters' : 'Select Units'} description={`${selected.length} selected`} />
     <SearchField label={`Search ${kind}s`} maxLength={150} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} />

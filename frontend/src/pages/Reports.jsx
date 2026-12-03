@@ -4,6 +4,7 @@ import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { activityStates, activityTypes } from '../components/ActivityParts'
 import { Alert, Button, Card, DataTable, DateInput, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, Select, Skeleton, StatCard } from '../components/ui'
+import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
@@ -54,12 +55,8 @@ function Report({ report, zone }) {
     submit(async () => {
       setError(null)
       try {
-        const response = await fetch(`/api/${endpoint}${report}/${format}/?${applied}`, { credentials: 'same-origin', cache: 'no-store' })
-        if (!response.ok) {
-          const details = await response.json().catch(() => ({}))
-          throw Object.assign(new Error(details.detail || `Export failed (${response.status}).`), { details })
-        }
-        const url = URL.createObjectURL(await response.blob())
+        const blob = await apiRequest(`${endpoint}${report}/${format}/?${applied}`, { responseType: 'blob' })
+        const url = URL.createObjectURL(blob)
         const anchor = document.createElement('a')
         anchor.href = url
         anchor.download = `skssf-${report.replaceAll('_', '-')}.${format}`

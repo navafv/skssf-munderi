@@ -2,9 +2,11 @@ import { ArrowRight, Building2, MapPinOff, Settings } from 'lucide-react'
 import { Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
-import { ZoneDashboard } from './ZoneDashboard'
-import { OrganizationDashboard } from "./OrganizationDashboard"
+import { lazy } from 'react'
 import { profileName } from '../lib/navigation'
+
+const ZoneDashboard = lazy(() => import('./ZoneDashboard').then((module) => ({ default: module.ZoneDashboard })))
+const OrganizationDashboard = lazy(() => import('./OrganizationDashboard').then((module) => ({ default: module.OrganizationDashboard })))
 
 export function HomePage() {
   const { user } = useAuth()

@@ -29,6 +29,11 @@ class AccountOutput(serializers.ModelSerializer):
         return {"id": organization.pk, "name": organization.name, "code": organization.code}
 
 
+class TemporaryPasswordInput(serializers.Serializer):
+    temporary_password = serializers.RegexField(r"\A[A-Za-z0-9_-]{43}\Z", write_only=True, trim_whitespace=False)
+    reason = serializers.CharField(max_length=500, write_only=True)
+
+
 class AccountInput(serializers.Serializer):
     username = serializers.CharField(max_length=150, validators=[UnicodeUsernameValidator()])
     email = serializers.EmailField(max_length=254, required=False, allow_blank=True)
@@ -37,6 +42,9 @@ class AccountInput(serializers.Serializer):
     role = serializers.ChoiceField(choices=User.Role.choices)
     organization_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     is_active = serializers.BooleanField(required=False)
+    temporary_password = serializers.RegexField(r"\A[A-Za-z0-9_-]{43}\Z", write_only=True,
+                                                trim_whitespace=False, required=False)
+    reason = serializers.CharField(max_length=500, write_only=True, required=False)
 
     def to_internal_value(self, data):
         if isinstance(data, dict) and data.keys() - self.fields.keys():

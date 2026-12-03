@@ -1,20 +1,20 @@
 from datetime import timedelta
+from itertools import islice
 from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from activities.media import cleanup_after_commit, file_is_referenced
-from committees.storage import member_photo_storage
+from committees.storage import PRIVATE_REFERENCES, cleanup_private_files, member_photo_storage, referenced_paths
 from organizations.models import Zone
 
 
 class Command(BaseCommand):
-    help = "Find private activity files left without a database reference after an interrupted write."
+    help = "Inspect private uploads older than 24 hours. Only --apply removes unreferenced files."
 
     def add_arguments(self, parser):
-        parser.add_argument("--apply", action="store_true", help="Remove the reported unreferenced files.")
+        parser.add_argument("--apply", action="store_true")
 
     @transaction.atomic
     def handle(self, *args, **options):
@@ -22,25 +22,27 @@ class Command(BaseCommand):
         storage = member_photo_storage()
         cutoff = timezone.now() - timedelta(hours=24)
         count = 0
-        for kind in ("files", "thumbnails"):
-            directory = f"activities/{kind}"
+        for directory in PRIVATE_REFERENCES:
             try:
-                _, files = storage.listdir(directory)
+                _, filenames = storage.listdir(directory)
             except FileNotFoundError:
                 continue
-            for filename in files:
-                if Path(filename).name != filename:
-                    continue
-                name = f"{directory}/{filename}"
-                try:
-                    if storage.get_modified_time(name) >= cutoff:
+            files = iter(filenames)
+            while batch := list(islice(files, 250)):
+                names = []
+                for filename in batch:
+                    if Path(filename).name != filename or "\\" in filename:
                         continue
-                except FileNotFoundError:
-                    continue
-                if file_is_referenced(name):
-                    continue
-                count += 1
-                self.stdout.write(name)
+                    name = f"{directory}/{filename}"
+                    try:
+                        if not Path(storage.path(name)).is_symlink() and storage.get_modified_time(name) < cutoff:
+                            names.append(name)
+                    except FileNotFoundError:
+                        continue
+                orphaned = set(names) - referenced_paths(directory, names)
+                count += len(orphaned)
+                for name in sorted(orphaned):
+                    self.stdout.write(name)
                 if options["apply"]:
-                    cleanup_after_commit([(storage, name)])
-        self.stdout.write(f"Unreferenced files older than 24 hours: {count}")
+                    cleanup_private_files((storage, name) for name in orphaned)
+        self.stdout.write(f"Unreferenced private files older than 24 hours: {count}")

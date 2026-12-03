@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
-from secrets import token_urlsafe
+from secrets import randbelow, token_urlsafe
 
 from django.conf import settings
 from django.contrib.auth import SESSION_KEY, logout
@@ -9,9 +9,11 @@ from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
+from django.utils.cache import patch_vary_headers
 from django.utils.deprecation import MiddlewareMixin
 from django.views.csrf import csrf_failure as django_csrf_failure
 from rest_framework.authentication import SessionAuthentication
+from rest_framework.exceptions import PermissionDenied
 
 from .models import AuditEvent, LoginAttempt, User
 
@@ -21,6 +23,12 @@ WINDOW_SECONDS = 900
 class PortalSessionAuthentication(SessionAuthentication):
     def authenticate_header(self, request):
         return "Session"
+
+    def enforce_csrf(self, request):
+        try:
+            super().enforce_csrf(request)
+        except PermissionDenied:
+            raise PermissionDenied({"detail": "Security token expired. Please try again.", "code": "csrf_failed"}) from None
 
 
 class PortalSecurityMiddleware(MiddlewareMixin):
@@ -33,23 +41,44 @@ class PortalSecurityMiddleware(MiddlewareMixin):
             request.path.startswith("/admin/")
             and request.path != "/admin/logout/"
             and request.user.is_authenticated
-            and request.user.must_change_password
+            and (request.user.must_change_password or request.user.role != User.Role.ZONE)
         ):
-            return redirect("/account/password/")
+            return redirect("/account/password/" if request.user.must_change_password else "/dashboard")
 
     def process_response(self, request, response):
-        if request.path.startswith(("/api/auth/", "/api/accounts/", "/api/organizations/", "/api/zone/", "/api/committees/", "/api/activity-config/", "/api/events/", "/api/activities/")):
-            response["Cache-Control"] = "no-store"
+        if request.path.startswith(("/api/", "/admin/")):
+            public = request.path == "/api/branding/logo/" and response.status_code == 200 and "public" in response.get("Cache-Control", "")
+            if not public:
+                response["Cache-Control"] = "private, no-store"
+                patch_vary_headers(response, ("Cookie",))
+                response["Cross-Origin-Resource-Policy"] = "same-origin"
         return response
 
 
 def csrf_failure(request, reason=""):
     if request.path.startswith("/api/"):
-        return JsonResponse({"detail": "Security token invalid. Reload the page and try again."}, status=403)
+        return JsonResponse({"detail": "Security token expired. Please try again.", "code": "csrf_failed"}, status=403)
     return django_csrf_failure(request, reason=reason)
 
 
+REDACTED_AUDIT_KEYS = {
+    "password", "temporary_password", "new_password", "current_password", "token", "csrf_token",
+    "session", "sessionid", "session_key", "secret", "internal_notes", "email", "phone", "contact",
+    "organizer", "mobile", "whatsapp", "address", "caption",
+}
+
+
+def audit_details(value):
+    if isinstance(value, dict):
+        return {key: audit_details(item) for key, item in value.items() if key.casefold() not in REDACTED_AUDIT_KEYS}
+    if isinstance(value, list):
+        return [audit_details(item) for item in value]
+    return value
+
+
 def audit(event, *, actor=None, target=None, **context):
+    if "details" in context:
+        context["details"] = audit_details(context["details"])
     entry = AuditEvent.objects.create(event=event, actor=actor, target=target, **context)
     if event.startswith(("event.", "activity.", "review.", "points.", "committee.term_")):
         from portal_updates.delivery import deliver_audit
@@ -65,10 +94,11 @@ def temporary_password(user):
 
 def client_address(request):
     address = request.META.get("REMOTE_ADDR", "")
-    if not settings.DEBUG and address in {"127.0.0.1", "::1"}:
+    if settings.TRUST_LOOPBACK_PROXY and address in {"127.0.0.1", "::1"}:
         address = request.META.get("HTTP_X_REAL_IP", address)
     try:
-        return ip_address(address).compressed
+        parsed = ip_address(address)
+        return (getattr(parsed, "ipv4_mapped", None) or parsed).compressed
     except ValueError:
         return "unknown"
 
@@ -89,10 +119,16 @@ def consume_attempt(subject, limit, window):
     return True
 
 
-def allow_login(request, username):
+def throttle_window():
     start = int(timezone.now().timestamp()) // WINDOW_SECONDS * WINDOW_SECONDS
-    window = datetime.fromtimestamp(start, UTC)
+    return datetime.fromtimestamp(start, UTC)
+
+
+def allow_login(request, username):
+    window = throttle_window()
     if not consume_attempt(f"network:{client_address(request)}", 50, window):
         return False
-    LoginAttempt.objects.filter(window__lt=window - timedelta(days=1)).delete()
+    if randbelow(50) == 0:
+        stale = LoginAttempt.objects.filter(window__lt=window - timedelta(days=1)).order_by("window").values("pk")[:250]
+        LoginAttempt.objects.filter(pk__in=stale, window__lt=window - timedelta(days=1)).delete()
     return consume_attempt(f"account:{User.normalize_username(username).casefold()}", 8, window)

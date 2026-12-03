@@ -1,7 +1,6 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ActivityChoice } from '../components/ActivityChoice'
-import { AnalyticsChart } from '../components/AnalyticsChart'
 import { activityLink, activityStates } from '../components/ActivityParts'
 import { EventError } from '../components/EventParts'
 import { Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, Input, PageHeader,
@@ -9,6 +8,12 @@ import { Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, Input
 import { useAuth } from '../lib/auth'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
+
+const Chart = lazy(() => import('../components/AnalyticsChart').then((module) => ({ default: module.AnalyticsChart })))
+
+function AnalyticsChart(props) {
+  return <Suspense fallback={<Skeleton label="Loading chart…" />}><Chart {...props} /></Suspense>
+}
 
 const endpoint = 'analytics/options/'
 const roles = { cluster: 'Clusters', unit: 'Units' }

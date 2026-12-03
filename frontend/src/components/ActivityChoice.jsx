@@ -8,7 +8,7 @@ export function ActivityChoice({ lookup, name, label, options, editor = false, v
   const canSearch = Boolean(options?.more?.[lookup])
   const query = canSearch && search.trim()
     ? endpoint + '?' + new URLSearchParams({ ...queryParams, filter: lookup, search, ...(editor ? { editor: '1' } : {}) }) : null
-  const result = useData(query)
+  const result = useData(query, { delay: 250 })
   const visible = ((query ? result.data?.[lookup] : options?.[lookup]) ?? []).filter((item) => !include || include(item))
   const selected = String(value ?? picked?.id ?? '')
   return <div className="stack compact-stack">

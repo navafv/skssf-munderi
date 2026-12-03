@@ -3,12 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script>
-      try {
-        const theme = localStorage.getItem("skssf-theme")
-        if (["light", "dark", "system"].includes(theme)) document.documentElement.dataset.theme = theme
-      } catch {}
-    </script>
+    <meta name="theme-color" content="#146447" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/portal.svg" />
+    <link rel="apple-touch-icon" href="/icons/portal-apple.png" />
+    <script src="/theme.js"></script>
     <title>SKSSF Munderi Zone Portal</title>
   </head>
   <body>

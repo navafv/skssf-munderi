@@ -106,6 +106,8 @@ class Performance(APIView):
             raise ValidationError({"interval": "Select monthly or annual trends."})
         rows, points, assignments = datasets(actor, values, limits, scope)
         summary = submission_stats(rows)
+        dashboard = params.get("dashboard") == "1"
+        zone = actor.role == User.Role.ZONE
         rankings = {}
         for kind in ORGS:
             if scope[0] == "parent" or scope[0] and scope[0] != kind:
@@ -113,17 +115,19 @@ class Performance(APIView):
             base = ranking_query(kind, values, {}, tz)
             if scope[1]:
                 _, _, own = rank_rows(kind, base, limit=0, identities=(scope[1],))
-                past = ranking_query(kind, values, {"population": "historical"}, tz)
-                _, _, history = rank_rows(kind, past, limit=0, identities=(scope[1],))
-                rankings[kind] = {"own": own[0] if own else None, "historical": history[0] if history else None}
-            elif params.get("dashboard") == "1":
+                rankings[kind] = {"own": own[0] if own else None}
+                if zone and not dashboard:
+                    past = ranking_query(kind, values, {"population": "historical"}, tz)
+                    _, _, history = rank_rows(kind, past, limit=0, identities=(scope[1],))
+                    rankings[kind]["historical"] = history[0] if history else None
+            elif dashboard:
                 _, top, _ = rank_rows(kind, base, limit=5)
                 rankings[kind] = {"top": top}
         kinds = [scope[0]] if scope[0] in ORGS else ["unit"] if scope[0] == "parent" else ORGS
         result = {
             "organization": name, "summary": summary, "points": totals(points), "rankings": rankings,
             "participation": {kind: participation(assignments, rows, kind, now) for kind in kinds},
-            "wings": breakdown(rows, points, "wing"),
+            "wings": [] if dashboard and zone else breakdown(rows, points, "wing"),
         }
         if scope[0] == "parent":
             unit_rows = points.order_by().values("unit_id", "unit__name").annotate(**total_expressions()).order_by("-net", "unit_id")[:12]
@@ -131,10 +135,12 @@ class Performance(APIView):
         if scope[0] == "parent" and scope[2] == "historical":
             _, _, unscoped = datasets(actor, values, limits, ("unit", None, None))
             result["unattributed_assignments"] = unscoped.filter(parent_cluster__isnull=True).count()
-        if params.get("dashboard") != "1" or actor.role != User.Role.ZONE:
-            result.update(categories=breakdown(rows, points, "category"), trend=trend(rows, points, tz, granularity, limits, now),
+        if not dashboard or not zone:
+            result["trend"] = trend(rows, points, tz, granularity, limits, now)
+        if not dashboard:
+            result.update(categories=breakdown(rows, points, "category"),
                           recent=recent_approvals(rows) if scope[1] and scope[0] != "parent" else [])
-        if params.get("dashboard") == "1" and actor.role == User.Role.ZONE:
+        if dashboard and zone:
             events = Event.objects.filter(status=EventStatus.PUBLISHED, visible_at__lte=now)
             result["events"] = events.aggregate(published=Count("pk"),
                 ongoing=Count("pk", filter=Q(start_at__lte=now, end_at__gte=now)))

@@ -1,37 +1,17 @@
-import logging
-
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Q
-from django.http import FileResponse, Http404
+from django.http import Http404
 from rest_framework.exceptions import ValidationError
 
-from reviews.models import RevisionAsset
+from committees.storage import cleanup_private_files as cleanup_files, private_file_response
 from zone_events.media import prepare_attachment
 
-from .models import ActivityMedia, MediaKind
+from .models import MediaKind
 from .output import media_data
 from .services import draft_audit, media_limits, policies_for
 
-logger = logging.getLogger(__name__)
-
-
 def stored_files(asset):
     return [(field.storage, field.name) for field in (asset.file, asset.thumbnail) if field]
-
-
-def file_is_referenced(name):
-    paths = Q(file=name) | Q(thumbnail=name)
-    return ActivityMedia.objects.filter(paths).exists() or RevisionAsset.objects.filter(paths).exists()
-
-
-def cleanup_files(files):
-    for storage, name in files:
-        try:
-            if name and not file_is_referenced(name):
-                storage.delete(name)
-        except Exception:
-            logger.exception("Could not clean up a private activity upload.")
 
 
 def cleanup_after_commit(files):
@@ -84,13 +64,6 @@ def private_download(item, size, *, activity_id=None):
     if size not in {"", "thumbnail"} or size == "thumbnail" and not item.thumbnail:
         raise Http404
     file = item.thumbnail if size == "thumbnail" else item.file
-    try:
-        handle = file.open("rb")
-    except OSError as error:
-        raise Http404 from error
     pdf = item.kind == MediaKind.DOCUMENT
-    response = FileResponse(handle, content_type="application/pdf" if pdf else "image/png", as_attachment=pdf,
-                            filename=f"activity-{activity_id or item.activity_id}-{item.pk}.{'pdf' if pdf else 'png'}")
-    response["X-Content-Type-Options"] = "nosniff"
-    response["Cache-Control"] = "private, no-store"
-    return response
+    return private_file_response(file, mime="application/pdf" if pdf else "image/png", attachment=pdf,
+                                 filename=f"activity-{activity_id or item.activity_id}-{item.pk}.{'pdf' if pdf else 'png'}")

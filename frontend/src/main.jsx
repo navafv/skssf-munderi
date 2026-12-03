@@ -1,8 +1,5 @@
-import { AnnouncementDetailPage, AnnouncementFormPage, AnnouncementPage } from "./pages/Announcements"
-import { NotificationsPage, RemindersPage } from "./pages/Notifications"
-import { ReportsPage } from "./pages/Reports"
-import { AnalyticsPage, RankingsPage } from "./pages/Analytics"
-import { StrictMode } from 'react'
+import { lazy, StrictMode } from 'react'
+import { RouteError } from './components/RouteError'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { AppShell } from './components/AppShell'
@@ -10,28 +7,48 @@ import { ToastProvider } from './components/Toast'
 import { AuthProvider } from './lib/auth'
 import { BrandingProvider } from "./lib/branding"
 import { ThemeProvider } from './lib/preferences'
-import { AccountsPage } from './pages/AccountsPage'
-import { ActivityPage } from "./pages/ActivityPage"
-import { ActivityDirectoryPage } from "./pages/ActivityDirectory"
-import { ActivityDetailPage } from "./pages/ActivityDetail"
-import { PointsAdjustmentPage, PointsPage } from "./pages/Points"
-import { ActivityFormPage } from "./pages/ActivityForm"
-import { EventCalendarPage, EventDirectoryPage } from "./pages/EventDirectory"
-import { EventDetailPage } from "./pages/EventDetail"
-import { EventFormPage } from "./pages/EventForm"
-import { ActivityConfigurationLayout, ActivityConfigDetailPage, ActivityConfigListPage } from "./pages/ActivityConfigPage"
-import { ActivityConfigFormPage } from "./pages/ActivityConfigForm"
-import { CommitteeConfigPage } from "./pages/CommitteeConfigPage"
-import { CommitteeDirectory } from "./pages/CommitteeDirectory"
-import { CommitteeMemberDetailPage, CommitteeMemberFormPage } from "./pages/CommitteeMemberPage"
-import { CommitteeTransitionPage } from "./pages/CommitteeTransitionPage"
-import { OrganizationDetailPage, OrganizationFormPage, OrganizationListPage, OwnOrganizationPage, ZoneSettingsPage } from "./pages/OrganizationsPage"
 import { AccountSettingsPage, LoginPage, PasswordPage, ProtectedRoute } from './pages/AuthPages'
 import { DashboardPage, HomePage, NotFoundPage } from './pages/PortalPages'
 import './styles.css'
 
+const page = (load, name) => lazy(async () => ({ default: (await load())[name] }))
+const AnnouncementDetailPage = page(() => import('./pages/Announcements'), 'AnnouncementDetailPage')
+const AnnouncementFormPage = page(() => import('./pages/Announcements'), 'AnnouncementFormPage')
+const AnnouncementPage = page(() => import('./pages/Announcements'), 'AnnouncementPage')
+const NotificationsPage = page(() => import('./pages/Notifications'), 'NotificationsPage')
+const RemindersPage = page(() => import('./pages/Notifications'), 'RemindersPage')
+const ReportsPage = page(() => import('./pages/Reports'), 'ReportsPage')
+const AnalyticsPage = page(() => import('./pages/Analytics'), 'AnalyticsPage')
+const RankingsPage = page(() => import('./pages/Analytics'), 'RankingsPage')
+const AccountsPage = page(() => import('./pages/AccountsPage'), 'AccountsPage')
+const ActivityPage = page(() => import('./pages/ActivityPage'), 'ActivityPage')
+const ActivityDirectoryPage = page(() => import('./pages/ActivityDirectory'), 'ActivityDirectoryPage')
+const ActivityDetailPage = page(() => import('./pages/ActivityDetail'), 'ActivityDetailPage')
+const PointsAdjustmentPage = page(() => import('./pages/Points'), 'PointsAdjustmentPage')
+const PointsPage = page(() => import('./pages/Points'), 'PointsPage')
+const ActivityFormPage = page(() => import('./pages/ActivityForm'), 'ActivityFormPage')
+const EventCalendarPage = page(() => import('./pages/EventDirectory'), 'EventCalendarPage')
+const EventDirectoryPage = page(() => import('./pages/EventDirectory'), 'EventDirectoryPage')
+const EventDetailPage = page(() => import('./pages/EventDetail'), 'EventDetailPage')
+const EventFormPage = page(() => import('./pages/EventForm'), 'EventFormPage')
+const ActivityConfigurationLayout = page(() => import('./pages/ActivityConfigPage'), 'ActivityConfigurationLayout')
+const ActivityConfigDetailPage = page(() => import('./pages/ActivityConfigPage'), 'ActivityConfigDetailPage')
+const ActivityConfigListPage = page(() => import('./pages/ActivityConfigPage'), 'ActivityConfigListPage')
+const ActivityConfigFormPage = page(() => import('./pages/ActivityConfigForm'), 'ActivityConfigFormPage')
+const CommitteeConfigPage = page(() => import('./pages/CommitteeConfigPage'), 'CommitteeConfigPage')
+const CommitteeDirectory = page(() => import('./pages/CommitteeDirectory'), 'CommitteeDirectory')
+const CommitteeMemberDetailPage = page(() => import('./pages/CommitteeMemberPage'), 'CommitteeMemberDetailPage')
+const CommitteeMemberFormPage = page(() => import('./pages/CommitteeMemberPage'), 'CommitteeMemberFormPage')
+const CommitteeTransitionPage = page(() => import('./pages/CommitteeTransitionPage'), 'CommitteeTransitionPage')
+const OrganizationDetailPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationDetailPage')
+const OrganizationFormPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationFormPage')
+const OrganizationListPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationListPage')
+const OwnOrganizationPage = page(() => import('./pages/OrganizationsPage'), 'OwnOrganizationPage')
+const ZoneSettingsPage = page(() => import('./pages/OrganizationsPage'), 'ZoneSettingsPage')
+
 const router = createBrowserRouter([{
   element: <AppShell />,
+  errorElement: <RouteError />,
   children: [
     { index: true, element: <HomePage /> },
     { path: 'login', element: <LoginPage /> },
