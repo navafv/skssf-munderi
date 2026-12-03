@@ -9,7 +9,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 
 
-def clean_logo(source):
+def clean_logo(source, *, max_side=384):
     try:
         source.seek(0)
         data = source.read(MAX_UPLOAD_BYTES + 1)
@@ -19,7 +19,7 @@ def clean_logo(source):
             if image.width > 2048 or image.height > 2048 or getattr(image, "is_animated", False):
                 raise ValidationError("Use a static image up to 2048 × 2048 pixels.")
             corrected = ImageOps.exif_transpose(image)
-            corrected.thumbnail((384, 384))
+            corrected.thumbnail((max_side, max_side))
             # Copy pixels into a fresh image to strip metadata and trailing data.
             pixels = corrected.convert("RGBA")
             clean = Image.new("RGBA", pixels.size)

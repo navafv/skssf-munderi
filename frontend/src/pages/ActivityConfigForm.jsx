@@ -193,13 +193,14 @@ function ConfigForm({ section, record, options }) {
   </section>
 }
 
-function ScoringFields({ draft, setting }) {
+export function ScoringFields({ draft, setting, allowNonScoring = false }) {
   const settings = draft.settings
-  const eligible = draft.activity_type === 'assigned' || settings.eligible
+  const canChoose = allowNonScoring || draft.activity_type === 'independent'
+  const eligible = !canChoose || settings.eligible
   const amount = settings.mode === 'reviewer' ? 'max_points' : 'fixed_points'
   return <section className="stack">
     <SectionHeader title="Points configuration" />
-    {draft.activity_type === 'independent' && <Checkbox label="Eligible for points" checked={settings.eligible}
+    {canChoose && <Checkbox label="Eligible for points" checked={settings.eligible}
       onChange={(event) => setting('eligible', event.target.checked)} />}
     {eligible && <div className="form-grid">
       <Select label="Scoring mode" required value={settings.mode || ''} onChange={(event) => setting('mode', event.target.value)}>
@@ -213,7 +214,7 @@ function ScoringFields({ draft, setting }) {
   </section>
 }
 
-function SubmissionFields({ settings, setting }) {
+export function SubmissionFields({ settings, setting }) {
   const limits = [
     ...(settings.require_photos ? [['min_photos', 1, 20]] : []), ['max_photos', 0, 20],
     ['max_attachments', settings.require_documents ? 1 : 0, 10], ['max_photo_mb', 1, 2], ['max_attachment_mb', 1, 2],

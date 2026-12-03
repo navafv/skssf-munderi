@@ -119,7 +119,7 @@ function ConfigList({ section }) {
   </section>
 }
 
-function SettingsDetails({ settings }) {
+export function SettingsDetails({ settings }) {
   return <dl className="detail-grid">
     {Object.entries(settingLabels).filter(([key]) => settings[key] !== undefined).map(([key, label]) => {
       const value = settings[key]

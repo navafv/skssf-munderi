@@ -45,3 +45,19 @@ export const statusTone = { active: 'success', inactive: 'warning', archived: 'n
 
 export function isPolicy(section) { return section === 'scoring' || section === 'submissions' }
 export function stateOf(record, policy) { return policy ? (record.is_active ? 'active' : 'inactive') : record.status }
+
+export function scoringValues(settings, eligible = settings.eligible) {
+  return {
+    eligible, mode: eligible ? settings.mode : null,
+    fixed_points: eligible && settings.mode === 'fixed' ? settings.fixed_points : null,
+    max_points: eligible && settings.mode === 'reviewer' ? settings.max_points : null,
+    late_deduction: eligible && settings.late_deduction !== '' ? settings.late_deduction : null,
+  }
+}
+
+export function submissionValues(settings) {
+  const values = { ...settings }
+  if (values.late_policy !== 'grace') values.grace_days = null
+  if (!values.require_photos) values.min_photos = 0
+  return values
+}

@@ -21,7 +21,7 @@ function Brand({ compact = false }) {
 function Navigation({ items, compact, close }) {
   return <nav className="workspace-nav" aria-label="Workspace navigation">
     {items.map(({ path, label, icon: Icon }) => (
-      <NavLink key={path} to={path} end={path !== "/clusters" && path !== "/units" && path !== "/committees" && path !== "/activity-configuration"} className="workspace-link" onClick={close}
+      <NavLink key={path} to={path} end={path !== "/clusters" && path !== "/units" && path !== "/committees" && path !== "/activity-configuration" && path !== "/events"} className="workspace-link" onClick={close}
         aria-label={compact ? label : undefined} title={compact ? label : undefined}>
         <Icon aria-hidden="true" />{!compact && <span>{label}</span>}
       </NavLink>

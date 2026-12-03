@@ -8,6 +8,9 @@ import { BrandingProvider } from "./lib/branding"
 import { ThemeProvider } from './lib/preferences'
 import { AccountsPage } from './pages/AccountsPage'
 import { ActivityPage } from "./pages/ActivityPage"
+import { EventCalendarPage, EventDirectoryPage } from "./pages/EventDirectory"
+import { EventDetailPage } from "./pages/EventDetail"
+import { EventFormPage } from "./pages/EventForm"
 import { ActivityConfigurationLayout, ActivityConfigDetailPage, ActivityConfigListPage } from "./pages/ActivityConfigPage"
 import { ActivityConfigFormPage } from "./pages/ActivityConfigForm"
 import { CommitteeConfigPage } from "./pages/CommitteeConfigPage"
@@ -40,6 +43,11 @@ const router = createBrowserRouter([{
     { element: <ProtectedRoute zoneOnly />, children: [
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'activity', element: <ActivityPage /> },
+      { path: 'events', element: <EventDirectoryPage /> },
+      { path: 'events/new', element: <EventFormPage /> },
+      { path: 'events/calendar', element: <EventCalendarPage /> },
+      { path: 'events/:id', element: <EventDetailPage /> },
+      { path: 'events/:id/edit', element: <EventFormPage /> },
       { path: 'activity-configuration', element: <Navigate to="/activity-configuration/wings" replace /> },
       { path: 'activity-configuration/:section', element: <ActivityConfigurationLayout />, children: [
         { index: true, element: <ActivityConfigListPage /> },

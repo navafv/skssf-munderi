@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "organizations.apps.OrganizationsConfig",
     "committees.apps.CommitteesConfig",
     "activity_config.apps.ActivityConfigApp",
+    "zone_events.apps.ZoneEventsConfig",
 ]
 
 MIDDLEWARE = [

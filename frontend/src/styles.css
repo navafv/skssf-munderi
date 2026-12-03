@@ -278,3 +278,30 @@ tbody td .dropdown-panel { position: static; box-shadow: var(--shadow); }
 .config-revision { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); }
 .config-revision summary { cursor: pointer; font-weight: 650; }
 .config-revision .detail-grid { margin-top: var(--space-3); }
+
+.event-cards, .event-metrics { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.event-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.event-cards > .card { align-content: start; overflow-wrap: anywhere; }
+.event-deadline-list { display: grid; gap: var(--space-2); }
+.event-deadline-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.event-text { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.event-text ul { list-style: disc; padding-left: var(--space-5); }
+.event-picker-results { display: grid; gap: var(--space-1); }
+.event-selected { margin-top: var(--space-2); max-height: 12rem; overflow: auto; }
+.event-calendar { display: grid; gap: var(--space-1); }
+.event-calendar-blank, .event-calendar-empty, .event-weekday { display: none; }
+.event-calendar-day { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-2); display: grid; align-content: start; gap: var(--space-1); }
+.event-calendar-day > time { font-weight: 700; }
+.event-calendar-day .button { display: block; min-height: auto; overflow-wrap: anywhere; text-align: start; padding: var(--space-1); font-size: var(--text-xs); }
+@media (min-width: 55rem) {
+  .event-calendar { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .event-calendar-blank, .event-weekday { display: block; }
+  .event-calendar-day { min-height: 5.5rem; }
+}
+@media (max-width: 54.99rem) { .event-calendar-day.event-calendar-empty { display: none; } }
+.event-cover { width: min(100%, 55rem); }
+.event-cover .image-preview { aspect-ratio: 16 / 9; }
+.event-cover img { object-fit: contain; }
+.event-audit { width: min(28rem, 65vw); overflow-wrap: anywhere; }
+.event-audit dt { font-weight: 650; margin-top: var(--space-1); }
+.event-audit summary { cursor: pointer; }

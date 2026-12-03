@@ -3,13 +3,37 @@ import { Badge, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, Page
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
 
+function EventAuditDetails({ details, timezone }) {
+  function display(value) {
+    if (value === null || value === '') return '—'
+    return typeof value === 'object' ? JSON.stringify(value) : String(value)
+  }
+  return <>
+    {details.from_status && <p>{details.from_status} → {details.to_status}</p>}
+    {details.reason && <p>{details.reason}</p>}
+    {details.recipients && <p>{details.recipients.cluster} Clusters · {details.recipients.unit} Units</p>}
+    {details.previous_deadline && <p>{formatActivityTime(details.previous_deadline, timezone)} → {formatActivityTime(details.deadline, timezone)}</p>}
+    {details.organization && <p>{details.organization} ({details.code})</p>}
+    {details.visible_at && <p>Visible from {formatActivityTime(details.visible_at, timezone)}</p>}
+    {details.reference_code && <p>Reference {details.reference_code}</p>}
+    {details.source_code && <p>Copied from {details.source_code}</p>}
+    {details.asset_id && <p>{details.title || details.kind} · File #{details.asset_id}{details.replaced_id ? ` replaces #${details.replaced_id}` : ''}</p>}
+    {details.changes && <details className="event-audit"><summary>Review {Object.keys(details.changes).length} changed fields</summary>
+      <dl>{Object.entries(details.changes).map(([field, change]) => <div key={field}>
+        <dt>{field.replaceAll('_', ' ')}</dt><dd>Previous: {display(change.from)}</dd><dd>Updated: {display(change.to)}</dd>
+      </div>)}</dl>
+    </details>}
+  </>
+}
+
 export function ActivityTable({ rows }) {
   const { timezone } = useBranding()
   const columns = [
     { key: 'event', label: 'Event', rowHeader: true, render: (item) => <Badge>{item.event.replace(/[._]/g, ' ')}</Badge> },
-    { key: 'subject', label: 'Organization / Account', render: (item) => <>{item.subject || '—'}{item.account && item.account !== item.subject && <small>{item.account}</small>}</> },
+    { key: 'subject', label: 'Record', render: (item) => <>{item.subject || '—'}{item.account && item.account !== item.subject && <small>{item.account}</small>}</> },
     { key: 'actor', label: 'By', render: (item) => item.actor || 'System' },
-    { key: 'details', label: 'Details', render: ({ details }) => {
+    { key: 'details', label: 'Details', render: ({ details, event }) => {
+      if (event.startsWith('event.')) return <EventAuditDetails {...{ details, timezone }} />
       if (details.member_name) return [details.member_name, details.designation, details.term, details.source_term ? "Copied from " + details.source_term : ""].filter(Boolean).join(" · ")
       if (details.from_term) return `${details.from_term} → ${details.to_term} · ${details.member_count} members`
       if (details.version) return `Revision ${details.version}${details.to_status ? " · " + details.to_status : ""}`
@@ -34,7 +58,7 @@ export function ActivityPage({ scope }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
-      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <option value="activity_config">Activity configuration</option>}{!scope && <option value="zone">Zone settings</option>}</Select>
+      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
       <Button tone="secondary" type="submit">Apply filters</Button>
     </FilterBar>
     {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}
