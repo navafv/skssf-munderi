@@ -274,3 +274,7 @@ tbody td .dropdown-panel { position: static; box-shadow: var(--shadow); }
   .committee-position { grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto; }
   .committee-position .choice { align-self: end; min-height: var(--control); }
 }
+
+.config-revision { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); }
+.config-revision summary { cursor: pointer; font-weight: 650; }
+.config-revision .detail-grid { margin-top: var(--space-3); }

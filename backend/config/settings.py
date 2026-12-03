@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "organizations.apps.OrganizationsConfig",
     "committees.apps.CommitteesConfig",
+    "activity_config.apps.ActivityConfigApp",
 ]
 
 MIDDLEWARE = [

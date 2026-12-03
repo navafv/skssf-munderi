@@ -44,12 +44,15 @@ def config_audit(actor, event, record, **details):
 class Options(CommitteeView):
     def get(self, request):
         current = active_term()
+        wings = Wing.objects.all()
+        if request.user.role != "zone":
+            wings = wings.filter(is_active=True)
         return Response({
             "active_term": current.pk if current else None,
             "today": timezone.localdate(),
             "terms": TermSerializer(CommitteeTerm.objects.all(), many=True).data,
             "designations": DesignationSerializer(Designation.objects.all(), many=True).data,
-            "wings": list(Wing.objects.values("id", "name", "is_active")),
+            "wings": list(wings.values("id", "name", "is_active")),
         })
 
 

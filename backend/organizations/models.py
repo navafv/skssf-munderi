@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
 
@@ -80,9 +81,20 @@ class Wing(TimestampedRecord):
     description = models.TextField(blank=True)
     display_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    is_archived = models.BooleanField(default=False)
+    logo = models.FileField(upload_to="organizations/wings/", blank=True)
+    color = models.CharField(max_length=7, blank=True, validators=[validate_brand_color])
 
     class Meta:
         ordering = ("display_order", "name", "pk")
+        constraints = [models.CheckConstraint(
+            condition=models.Q(is_archived=False) | models.Q(is_active=False),
+            name="wing_archived_not_active",
+        )]
+
+    @property
+    def status(self):
+        return "archived" if self.is_archived else "active" if self.is_active else "inactive"
 
     def __str__(self):
         return self.name
@@ -126,6 +138,13 @@ class CommitteeTerm(TimestampedRecord):
 
     def __str__(self):
         return self.name
+
+    def clean(self):
+        super().clean()
+        if self.pk and self.start_date and self.end_date and self.reporting_periods.filter(
+            models.Q(start_date__lt=self.start_date) | models.Q(end_date__gt=self.end_date)
+        ).exists():
+            raise ValidationError({"start_date": "The term must still contain every referenced reporting period."})
 
 
 class ZoneSettings(TimestampedRecord):

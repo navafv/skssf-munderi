@@ -47,7 +47,8 @@ export function CommitteeSummary({ summary, scope }) {
 
 export function appointmentDraft(positions) {
   return positions.filter((item) => !item.ended_at).sort((a, b) => Number(b.is_primary) - Number(a.is_primary))
-    .map((item) => ({ designation: String(item.designation), wing: String(item.wing ?? ''), is_primary: item.is_primary }))
+    .map((item) => ({ designation: String(item.designation), wing: String(item.wing ?? ''),
+      wing_label: item.wing_label, is_primary: item.is_primary }))
 }
 
 export function positionPayload(positions) {
@@ -72,6 +73,8 @@ export function PositionFields({ positions, onChange, options, kind, disabled = 
         </Select>
         <Select label="Wing (optional)" value={position.wing} onChange={(event) => update(index, { wing: event.target.value })}>
           <option value="">No wing</option>
+          {position.wing && !options.wings.some((item) => String(item.id) === position.wing) &&
+            <option value={position.wing}>{position.wing_label || 'Previous wing'} · Inactive</option>}
           {options.wings.filter((item) => item.is_active || String(item.id) === position.wing).map((item) =>
             <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' · Inactive'}</option>)}
         </Select>

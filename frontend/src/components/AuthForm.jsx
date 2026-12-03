@@ -1,18 +1,21 @@
-import { Alert } from "./ui"
+import { Alert } from './ui'
+
+function validationMessages(value, field = '') {
+  if (Array.isArray(value)) return value.flatMap((item) => validationMessages(item, field))
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) => {
+      if (key === 'code' || key === 'detail') return []
+      const name = ['non_field_errors', '__all__'].includes(key) ? field : key.replaceAll('_', ' ')
+      return validationMessages(item, name)
+    })
+  }
+  if (typeof value !== 'string') return []
+  return [field ? `${field}: ${value}` : value]
+}
 
 export function FormError({ error }) {
   if (!error) return null
-  const details = error.details
-  const messages = Array.isArray(details)
-    ? details
-    : Object.entries(details ?? {}).flatMap(([field, value]) => {
-      if (field === 'detail' || field === 'code') return []
-      return (Array.isArray(value) ? value : [value]).map((item) => {
-        if (typeof item !== 'string') return null
-        return field === 'non_field_errors' || field === '__all__'
-          ? item : `${field.replaceAll('_', ' ')}: ${item}`
-      }).filter(Boolean)
-    })
+  const messages = validationMessages(error.details)
   return (
     <Alert tone="danger">
       {messages.length ? <ul className="list-disc pl-5">{messages.map((message, i) => (
@@ -21,4 +24,3 @@ export function FormError({ error }) {
     </Alert>
   )
 }
-

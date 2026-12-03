@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { AppShell } from './components/AppShell'
 import { ToastProvider } from './components/Toast'
 import { AuthProvider } from './lib/auth'
@@ -8,6 +8,8 @@ import { BrandingProvider } from "./lib/branding"
 import { ThemeProvider } from './lib/preferences'
 import { AccountsPage } from './pages/AccountsPage'
 import { ActivityPage } from "./pages/ActivityPage"
+import { ActivityConfigurationLayout, ActivityConfigDetailPage, ActivityConfigListPage } from "./pages/ActivityConfigPage"
+import { ActivityConfigFormPage } from "./pages/ActivityConfigForm"
 import { CommitteeConfigPage } from "./pages/CommitteeConfigPage"
 import { CommitteeDirectory } from "./pages/CommitteeDirectory"
 import { CommitteeMemberDetailPage, CommitteeMemberFormPage } from "./pages/CommitteeMemberPage"
@@ -38,6 +40,13 @@ const router = createBrowserRouter([{
     { element: <ProtectedRoute zoneOnly />, children: [
       { path: 'accounts', element: <AccountsPage /> },
       { path: 'activity', element: <ActivityPage /> },
+      { path: 'activity-configuration', element: <Navigate to="/activity-configuration/wings" replace /> },
+      { path: 'activity-configuration/:section', element: <ActivityConfigurationLayout />, children: [
+        { index: true, element: <ActivityConfigListPage /> },
+        { path: 'new', element: <ActivityConfigFormPage /> },
+        { path: ':id', element: <ActivityConfigDetailPage /> },
+        { path: ':id/edit', element: <ActivityConfigFormPage /> },
+      ] },
       { path: 'committees/terms', element: <CommitteeConfigPage mode="terms" /> },
       { path: 'committees/designations', element: <CommitteeConfigPage mode="designations" /> },
       { path: 'settings', element: <ZoneSettingsPage /> },

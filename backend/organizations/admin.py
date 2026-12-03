@@ -88,12 +88,40 @@ class UnitAdmin(OrganizationAdmin):
     autocomplete_fields = ("cluster",)
 
 
+class WingAdminForm(OrganizationForm):
+    def clean_code(self):
+        code = self.cleaned_data["code"]
+        if (not self.instance.pk or self.instance.code != code) and Wing.objects.filter(
+            code__iexact=code
+        ).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("This code is already in use.")
+        return code
+
+
 @admin.register(Wing)
-class WingAdmin(admin.ModelAdmin):
+class WingAdmin(ZoneLockedAdmin):
+    form = WingAdminForm
     list_display = ("name", "code", "display_order", "is_active")
-    list_filter = ("is_active",)
+    list_filter = ("is_active", "is_archived")
     search_fields = ("name", "code")
-    readonly_fields = ("created_at", "updated_at")
+    readonly_fields = ("created_at", "updated_at", "is_archived")
+
+    def has_change_permission(self, request, obj=None):
+        return (obj is None or not obj.is_archived) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        previous = Wing.objects.get(pk=obj.pk).status if change and "is_active" in form.changed_data else None
+        super().save_model(request, obj, form, change)
+        audit("activity_config.updated" if change else "activity_config.created", actor=request.user,
+              subject_type="wing", subject_id=obj.pk, subject_label=obj.name,
+              details={"fields": list(form.changed_data)})
+        if previous and previous != obj.status:
+            audit("activity_config.status_changed", actor=request.user, subject_type="wing",
+                  subject_id=obj.pk, subject_label=obj.name,
+                  details={"from_status": previous, "to_status": obj.status})
 
 
 @admin.register(CommitteeTerm)

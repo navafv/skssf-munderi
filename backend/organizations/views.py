@@ -27,7 +27,10 @@ TRANSITIONS = {
     "archive": ({Status.ACTIVE, Status.SUSPENDED}, Status.ARCHIVED, "archived"),
     "restore": ({Status.ARCHIVED}, Status.SUSPENDED, "restored"),
 }
-ADMIN_ACTIVITY = Q(event__startswith="organization.") | Q(event__startswith="zone.") | Q(event__startswith="account.") | Q(event__startswith="committee.")
+ADMIN_ACTIVITY = (
+    Q(event__startswith="organization.") | Q(event__startswith="zone.") | Q(event__startswith="account.")
+    | Q(event__startswith="committee.") | Q(event__startswith="activity_config.")
+)
 
 
 class Conflict(APIException):
@@ -193,7 +196,8 @@ class ActivityLog(ZoneView):
         search = request.query_params.get("search", "").strip()[:150]
         category = request.query_params.get("category", "")
         if category:
-            prefixes = {"organization": "organization.", "zone": "zone.", "account": "account.", "committee": "committee."}
+            prefixes = {"organization": "organization.", "zone": "zone.", "account": "account.",
+                        "committee": "committee.", "activity_config": "activity_config."}
             if category not in prefixes:
                 raise ValidationError({"category": "Select a valid event category."})
             queryset = queryset.filter(event__startswith=prefixes[category])

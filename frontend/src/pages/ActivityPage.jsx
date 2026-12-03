@@ -12,6 +12,7 @@ export function ActivityTable({ rows }) {
     { key: 'details', label: 'Details', render: ({ details }) => {
       if (details.member_name) return [details.member_name, details.designation, details.term, details.source_term ? "Copied from " + details.source_term : ""].filter(Boolean).join(" · ")
       if (details.from_term) return `${details.from_term} → ${details.to_term} · ${details.member_count} members`
+      if (details.version) return `Revision ${details.version}${details.to_status ? " · " + details.to_status : ""}`
       if (details.from_cluster) return `${details.from_cluster.name} → ${details.to_cluster.name}`
       if (details.from_status) return <>{details.from_status} → {details.to_status}{details.affected_unit_ids?.length > 0 && <small>{details.affected_unit_ids.length} affected Units</small>}</>
       if (details.to_organization) return details.to_organization
@@ -33,7 +34,7 @@ export function ActivityPage({ scope }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
-      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <option value="zone">Zone settings</option>}</Select>
+      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <option value="activity_config">Activity configuration</option>}{!scope && <option value="zone">Zone settings</option>}</Select>
       <Button tone="secondary" type="submit">Apply filters</Button>
     </FilterBar>
     {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}

@@ -1,4 +1,5 @@
-import { Building2, ClipboardList, House, LayoutDashboard, LockKeyhole, Network, Settings, UsersRound } from 'lucide-react'
+import { Building2, ClipboardList, House, LayoutDashboard, LockKeyhole, Network, Settings, SlidersHorizontal, UsersRound } from 'lucide-react'
+import { configLink, sections } from './activityConfiguration'
 
 const home = { path: '/', label: 'Home', icon: House }
 const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }
@@ -7,6 +8,7 @@ const units = { path: '/units', label: 'Units', icon: Building2 }
 const committees = { path: "/committees", label: "Committees", icon: UsersRound }
 const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
 const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
+const configuration = { path: "/activity-configuration", label: "Activity configuration", icon: SlidersHorizontal }
 const zoneSettings = { path: '/settings', label: 'Settings', icon: Settings }
 const profile = { path: '/organization', label: 'Organization profile', icon: Building2 }
 const accountSettings = { path: '/account', label: 'Account settings', icon: Settings }
@@ -17,14 +19,21 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 export function navigationFor(user) {
   if (!user) return [home]
   if (user.must_change_password) return [password]
-  if (user.role === 'zone') return [dashboard, clusters, units, committees, accounts, activity, zoneSettings]
+  if (user.role === 'zone') return [dashboard, clusters, units, committees, accounts, configuration, activity, zoneSettings]
   return [dashboard, profile, committees, accountSettings]
 }
 
 export function breadcrumbsFor(path, temporary) {
-  const item = [dashboard, clusters, units, committees, accounts, activity, zoneSettings, profile, accountSettings, password]
+  const item = [dashboard, clusters, units, committees, accounts, configuration, activity, zoneSettings, profile, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
+    if (path.startsWith(configuration.path + '/')) {
+      const section = path.split('/')[2]
+      if (!Object.hasOwn(sections, section)) return [dashboard, configuration]
+      const entry = { path: configLink(section), label: sections[section].title }
+      if (path === entry.path) return [dashboard, configuration, entry]
+      return [dashboard, configuration, entry, { path, label: path.endsWith('/edit') ? 'Edit' : path.endsWith('/new') ? 'Create' : 'Details' }]
+    }
     const root = [clusters, units, committees].find((entry) => path.startsWith(entry.path + '/'))
     if (!root) return []
     const label = { "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members" }[path]
