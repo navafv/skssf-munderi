@@ -20,7 +20,9 @@ function ZoneStats() {
   const { data, error, reload } = useData('activities/zone/statistics/')
   if (error) return <EventError error={error} retry={reload} />
   if (!data) return <Skeleton label="Loading submission statistics…" />
-  const labels = { submitted: 'Submitted', assigned: 'Assigned event reports', independent: 'Independent reports', late: 'Late submissions' }
+  const labels = { total: 'Finalized submissions', pending: 'Pending review', under_review: 'Under review',
+    correction_requested: 'Corrections requested', resubmitted: 'Resubmitted', approved: 'Approved',
+    rejected: 'Rejected', late: 'Late submissions' }
   return <div className="event-metrics">{Object.entries(labels).map(([key, title]) =>
     <StatCard key={key} {...{ title }} value={data[key]} />)}</div>
 }
@@ -28,7 +30,7 @@ function ZoneStats() {
 export function ActivityDirectoryPage({ zone = false }) {
   const [params] = useSearchParams()
   const rawStatus = params.get('status')
-  const state = !zone && Object.hasOwn(activityStates, rawStatus) ? rawStatus : ''
+  const state = (rawStatus === 'pending' || Object.hasOwn(activityStates, rawStatus)) ? rawStatus : zone ? 'pending' : ''
   const options = useData('activities/options/')
   return <ActivityDirectory key={`${zone}-${state}`} {...{ zone, state, options }} />
 }
@@ -53,8 +55,8 @@ function ActivityDirectory({ zone, state, options }) {
     { key: 'status', label: 'Status', render: (row) => <ActivityBadges activity={row} /> },
   ]
   return <section className="stack">
-    <PageHeader title={zone ? 'Submitted Activities' : 'My Activities'}
-      description={zone ? 'Final reports from Cluster and Unit organizations.' : 'Event reports and independent activities for your organization.'}
+    <PageHeader title={zone ? 'Activity Review' : 'My Activities'}
+      description={zone ? 'Review finalized reports and evidence from Cluster and Unit organizations.' : 'Event reports and independent activities for your organization.'}
       actions={!zone && <Button to="/my-activities/new" icon={Plus}>Report an independent activity</Button>} />
     {zone && <ZoneStats />}
     {options.error && <EventError error={options.error} retry={options.reload} />}
@@ -64,10 +66,16 @@ function ActivityDirectory({ zone, state, options }) {
     }}>
       <SearchField name="search" label="Search activities" placeholder="Title, event or reference code" maxLength={150} />
       <Select name="activity_type" label="Activity type"><option value="">All types</option><OptionList entries={activityTypes} /></Select>
-      {!zone && <Select name="status" label="Status" defaultValue={state}><option value="">All statuses</option><OptionList entries={activityStates} /></Select>}
+      <Select name="status" label="Status" defaultValue={state}><option value="">All statuses</option>
+        <option value="pending">Pending review queue</option>
+        <OptionList entries={zone ? Object.fromEntries(Object.entries(activityStates).filter(([key]) => key !== 'draft')) : activityStates} />
+      </Select>
       {[...references, ...(zone ? zoneReferences : [])].map(([name, label, lookup]) => <ActivityChoice key={name}
         {...{ name, label, lookup }} options={options.data} extra={name === 'wing' ? <option value="general">General activity</option> : null} />)}
-      {zone && <><DateInput label="Submitted from" name="submitted_from" /><DateInput label="Submitted through" name="submitted_to" /></>}
+      {zone && <>
+        <Select name="organization_type" label="Organization type"><option value="">Both types</option><option value="cluster">Cluster</option><option value="unit">Unit</option></Select>
+        <Select name="late" label="Timeliness"><option value="">All submissions</option><option value="yes">Late</option><option value="no">On time</option></Select>
+        <DateInput label="Submitted from" name="submitted_from" /><DateInput label="Submitted through" name="submitted_to" /></>}
       <Select name="sort" label="Sort by"><OptionList entries={{ '-updated_at': 'Recently updated', '-submitted_at': 'Latest submitted',
         submitted_at: 'Earliest submitted', '-start_date': 'Latest activity date', title: 'Title A–Z', '-title': 'Title Z–A' }} /></Select>
       <Button type="submit" tone="secondary">Apply filters</Button>

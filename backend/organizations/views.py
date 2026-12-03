@@ -30,6 +30,7 @@ TRANSITIONS = {
 ADMIN_ACTIVITY = (
     Q(event__startswith="organization.") | Q(event__startswith="zone.") | Q(event__startswith="account.")
     | Q(event__startswith="committee.") | Q(event__startswith="activity_config.") | Q(event__startswith="event.") | Q(event__startswith="activity.")
+    | Q(event__startswith="review.") | Q(event__startswith="points.")
 )
 
 
@@ -197,7 +198,8 @@ class ActivityLog(ZoneView):
         category = request.query_params.get("category", "")
         if category:
             prefixes = {"organization": "organization.", "zone": "zone.", "account": "account.",
-                        "committee": "committee.", "activity_config": "activity_config.", "event": "event.", "submission": "activity."}
+                        "committee": "committee.", "activity_config": "activity_config.", "event": "event.", "submission": "activity.",
+                        "review": "review.", "points": "points."}
             if category not in prefixes:
                 raise ValidationError({"category": "Select a valid event category."})
             queryset = queryset.filter(event__startswith=prefixes[category])

@@ -8,12 +8,22 @@ from organizations.models import TimestampedRecord
 class SubmissionStatus(models.TextChoices):
     DRAFT = "draft", "Draft"
     SUBMITTED = "submitted", "Submitted"
+    UNDER_REVIEW = "under_review", "Under Review"
+    CORRECTION_REQUESTED = "correction_requested", "Correction Requested"
+    RESUBMITTED = "resubmitted", "Resubmitted"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"
+
+
+FINAL_STATUSES = tuple(value for value in SubmissionStatus.values if value != SubmissionStatus.DRAFT)
+PENDING_REVIEW = (SubmissionStatus.SUBMITTED, SubmissionStatus.UNDER_REVIEW, SubmissionStatus.RESUBMITTED)
 
 
 class Activity(TimestampedRecord):
     reference_code = models.CharField(max_length=40, unique=True, editable=False)
     activity_type = models.CharField(max_length=11, choices=ActivityType.choices)
-    status = models.CharField(max_length=9, choices=SubmissionStatus.choices, default=SubmissionStatus.DRAFT)
+    status = models.CharField(max_length=20, choices=SubmissionStatus.choices, default=SubmissionStatus.DRAFT)
+    current_revision = models.OneToOneField("reviews.SubmissionRevision", on_delete=models.PROTECT, null=True, related_name="+")
     version = models.PositiveIntegerField(default=1)
     cluster = models.ForeignKey("organizations.Cluster", on_delete=models.PROTECT, null=True, blank=True, related_name="activities")
     unit = models.ForeignKey("organizations.Unit", on_delete=models.PROTECT, null=True, blank=True, related_name="activities")
@@ -50,6 +60,10 @@ class Activity(TimestampedRecord):
         ]
         constraints = [
             models.CheckConstraint(
+                condition=models.Q(status="draft", current_revision__isnull=True) |
+                (~models.Q(status="draft") & models.Q(current_revision__isnull=False)), name="activity_current_revision",
+            ),
+            models.CheckConstraint(
                 condition=models.Q(cluster__isnull=False, unit__isnull=True) | models.Q(cluster__isnull=True, unit__isnull=False),
                 name="activity_one_owner",
             ),
@@ -72,14 +86,14 @@ class Activity(TimestampedRecord):
             ),
             models.CheckConstraint(
                 condition=models.Q(status="draft", submitted_at__isnull=True, is_late=False) |
-                models.Q(status="submitted", submitted_at__isnull=False, scoring_snapshot__isnull=False,
+                models.Q(status__in=FINAL_STATUSES, submitted_at__isnull=False, scoring_snapshot__isnull=False,
                          submission_snapshot__isnull=False, classification_snapshot__isnull=False, category__isnull=False, term__isnull=False),
                 name="activity_final_snapshots",
             ),
             models.CheckConstraint(
                 condition=models.Q(status="draft", submitted_deadline_at__isnull=True) |
-                models.Q(status="submitted", activity_type="independent", submitted_deadline_at__isnull=True, is_late=False) |
-                models.Q(status="submitted", activity_type="assigned", submitted_deadline_at__isnull=False),
+                models.Q(status__in=FINAL_STATUSES, activity_type="independent", submitted_deadline_at__isnull=True, is_late=False) |
+                models.Q(status__in=FINAL_STATUSES, activity_type="assigned", submitted_deadline_at__isnull=False),
                 name="activity_final_deadline",
             ),
         ]

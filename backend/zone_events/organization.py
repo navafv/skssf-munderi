@@ -8,11 +8,12 @@ from rest_framework.views import APIView
 from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess
 from activities.eligibility import pending_assignments
-from activities.models import Activity, SubmissionStatus
+from activities.models import Activity, PENDING_REVIEW, SubmissionStatus
 from activity_config.models import EventCategory, ReportingPeriod
 from committees.services import committee_summary
 from organizations.models import CommitteeTerm, Wing
 from organizations.views import own_organization_identity, paginate
+from reviews.points import ledger_for, totals
 
 from .output import event_row
 from .services import visible_events, zone_timezone
@@ -98,7 +99,11 @@ class OrganizationDashboard(OrganizationEventView):
         deadlines = queryset.filter(views["approaching"]).order_by("deadline_at", "pk")[:6]
         activity_counts = Activity.objects.filter(**{f"{actor.role}_id": getattr(actor, f"{actor.role}_id")}).aggregate(
             total=Count("pk"), draft=Count("pk", filter=Q(status=SubmissionStatus.DRAFT)),
-            submitted=Count("pk", filter=Q(status=SubmissionStatus.SUBMITTED)),
+            submitted=Count("pk", filter=~Q(status=SubmissionStatus.DRAFT)),
+            pending=Count("pk", filter=Q(status__in=PENDING_REVIEW)),
+            correction_requested=Count("pk", filter=Q(status=SubmissionStatus.CORRECTION_REQUESTED)),
+            approved=Count("pk", filter=Q(status=SubmissionStatus.APPROVED)),
+            rejected=Count("pk", filter=Q(status=SubmissionStatus.REJECTED)),
         )
         activity_counts["pending_assigned"] = pending_assignments(queryset, now).count()
         return Response({
@@ -110,6 +115,7 @@ class OrganizationDashboard(OrganizationEventView):
             "next_deadlines": [event_row(event, tz=zone_key, now=now) for event in deadlines],
             "updates": [update_row(entry) for entry in public_updates(queryset)[:8]],
             "activities": activity_counts,
+            "points": totals(ledger_for(actor)),
         })
 
 

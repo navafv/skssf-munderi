@@ -20,7 +20,7 @@ function QueuedPhoto({ file }) {
   return <ImagePreview src={url} alt={file.name} />
 }
 
-export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disabled }) {
+export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disabled, correction = false }) {
   const toast = useToast()
   const { busy, submit } = useSubmission()
   const [queue, setQueue] = useState([])
@@ -29,7 +29,7 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
   const [failure, setFailure] = useState(null)
   const [progress, setProgress] = useState(null)
   const [fileKey, setFileKey] = useState(0)
-  const path = activityPath(activity.id, 'media/')
+  const path = activityPath(activity.id, correction ? 'correction/media/' : 'media/')
 
   useEffect(() => { onBusy(busy); return () => onBusy(false) }, [busy, onBusy])
   useEffect(() => {

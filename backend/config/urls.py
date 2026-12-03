@@ -15,6 +15,8 @@ urlpatterns = [
     path("api/committees/", include("committees.urls")),
     path("api/activity-config/", include("activity_config.urls")),
     path("api/events/", include("zone_events.urls")),
+    path("api/points/", include("reviews.points_urls")),
+    path("api/activities/", include("reviews.urls")),
     path("api/activities/", include("activities.urls")),
     path("admin/login/", admin_login),
     path("admin/logout/", admin_logout),

@@ -13,6 +13,7 @@ from activity_config.models import ActivityType, CategoryStatus, PeriodStatus, P
 from activity_config.serializers import MAX_ATTACHMENTS, MAX_FILE_MB, MAX_PHOTOS
 from activity_config.services import policy_snapshot, resolve_scoring, resolve_submission, validated_settings
 from organizations.models import CommitteeTermStatus
+from reviews.models import RevisionAsset
 from zone_events.models import EventAssignment
 from zone_events.services import classification_snapshot, event_zone, visible_events
 
@@ -29,17 +30,22 @@ class DraftConflict(APIException):
 
 
 def activity_queryset(user, *, detail=False):
-    queryset = Activity.objects.select_related("cluster", "unit", "parent_cluster", "event", "wing", "category", "term", "reporting_period")
+    queryset = Activity.objects.select_related("cluster", "unit", "parent_cluster", "event", "wing", "category", "term", "reporting_period", "current_revision")
     media = ActivityMedia.objects.all()
+    revisions = RevisionAsset.objects.all()
     if not detail:
         media = media.filter(is_cover=True)
+        revisions = revisions.filter(is_cover=True)
     if user.role == User.Role.ZONE:
-        queryset = queryset.filter(status=SubmissionStatus.SUBMITTED)
+        queryset = queryset.exclude(status=SubmissionStatus.DRAFT)
     else:
         scope = {f"{user.role}_id": getattr(user, f"{user.role}_id")}
         rows = EventAssignment.objects.filter(event_id=OuterRef("event_id"), withdrawn_at__isnull=True, **scope)
         queryset = queryset.filter(**scope).annotate(current_assignment_id=Subquery(rows.order_by().values("pk")[:1]))
-    return queryset.prefetch_related(Prefetch("media", queryset=media, to_attr="shown_media"))
+    return queryset.prefetch_related(
+        Prefetch("media", queryset=media, to_attr="shown_media"),
+        Prefetch("current_revision__assets", queryset=revisions, to_attr="shown_assets"),
+    )
 
 
 def draft_record(actor, pk, version):
@@ -152,7 +158,7 @@ def validate_draft_fields(record, values):
 
 
 def policies_for(record):
-    if record.event_id or record.status == SubmissionStatus.SUBMITTED:
+    if record.event_id or record.status != SubmissionStatus.DRAFT:
         return {"scoring": record.scoring_snapshot, "submission": record.submission_snapshot}
     scoring = policy_snapshot(resolve_scoring(ActivityType.INDEPENDENT, wing_id=record.wing_id, category_id=record.category_id))
     submission = policy_snapshot(resolve_submission(ActivityType.INDEPENDENT))
@@ -174,7 +180,7 @@ def media_limits(settings):
     }
 
 
-def submission_checks(record, policy, window):
+def submission_checks(record, policy, window, *, frozen=False):
     settings = policy["settings"]
     checks = []
 
@@ -183,8 +189,13 @@ def submission_checks(record, policy, window):
 
     check("Submission window", window["can_submit"], window["reason"])
     if not record.event_id:
-        errors = classification_issues(record, require_selection=True)
+        errors = classification_issues(record, require_selection=True) if not frozen else {}
         check("Activity classification and dates", not errors, " ".join(dict.fromkeys(errors.values())))
+    if frozen and not record.event_id:
+        dates = [value.isoformat() for value in (record.start_date, record.end_date) if value]
+        ranges = record.classification_snapshot["date_ranges"]
+        check("Activity date range", all(start <= value <= end for start, end in ranges for value in dates),
+              "Activity dates must fall within the original committee term and reporting period.")
     check("Activity dates", (bool(record.start_date) == bool(record.end_date)) and
           (not settings.get("require_activity_date") or bool(record.start_date and record.end_date)),
           "Provide both activity dates.")

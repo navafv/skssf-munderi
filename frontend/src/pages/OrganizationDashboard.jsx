@@ -47,7 +47,11 @@ export function OrganizationDashboard({ user }) {
     <div className="event-metrics">
       <Link to="/my-activities" className="event-metric-link"><StatCard title="Total activities" value={data.activities.total} /></Link>
       <Link to="/my-activities?status=draft" className="event-metric-link"><StatCard title="Draft activities" value={data.activities.draft} /></Link>
-      <Link to="/my-activities?status=submitted" className="event-metric-link"><StatCard title="Submitted activities" value={data.activities.submitted} /></Link>
+      <Link to="/my-activities?status=pending" className="event-metric-link"><StatCard title="Pending review" value={data.activities.pending} /></Link>
+      <Link to="/my-activities?status=correction_requested" className="event-metric-link"><StatCard title="Corrections requested" value={data.activities.correction_requested} /></Link>
+      <Link to="/my-activities?status=approved" className="event-metric-link"><StatCard title="Approved activities" value={data.activities.approved} /></Link>
+      <Link to="/my-activities?status=rejected" className="event-metric-link"><StatCard title="Rejected activities" value={data.activities.rejected} /></Link>
+      <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.points.net} /></Link>
       <Link to={root + "?view=pending_submission"} className="event-metric-link"><StatCard title="Pending event reports" value={data.activities.pending_assigned} /></Link>
     </div>
     <div className="dashboard-grid">

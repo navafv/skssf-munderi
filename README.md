@@ -25,6 +25,8 @@ Use a single Ubuntu VPS. Set `DJANGO_ENV=production`, a fresh random `DJANGO_SEC
 - Serve `/static/` from `backend/staticfiles/`. Keep `backend/media/` writable by Django and outside the public web root until access rules are defined.
 - Set a request body limit of 3 MB for logo uploads, for example `client_max_body_size 3m;` in the Nginx API location. Logo responses use the API, so the media directory can remain outside the public web root.
 - Keep `backend/private-media/` writable by Django and outside public static or media routes. Committee photos, activity evidence and restricted event media are served through authenticated APIs. Event reference PDFs download as attachments.
+- Phase 11 upgrades existing submitted reports to immutable revision 1 and keeps their private evidence. Back up PostgreSQL and private media before applying the forward-only revision migration.
+- Correction deadlines are separate from event deadlines. A closed event can accept a requested correction while the original assignment remains active. Approval reversal reopens review and posts a compensating award entry.
 - Activity drafts retain their private uploads until deleted. Use `python manage.py prune_activity_uploads` to inspect unreferenced files after interrupted writes, and add `--apply` to remove the reported files.
 
 ## Project layout

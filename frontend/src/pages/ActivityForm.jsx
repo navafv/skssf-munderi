@@ -5,6 +5,7 @@ import { FormError } from '../components/AuthForm'
 import { ActivityChoice } from '../components/ActivityChoice'
 import { activityLink, activityPath, SubmissionChecklist } from '../components/ActivityParts'
 import { EventError, EventText } from '../components/EventParts'
+import { formatActivityTime, useBranding } from '../lib/branding'
 import { useToast } from '../components/Toast'
 import { Alert, Button, Card, DateInput, Input, PageHeader, SectionHeader, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
@@ -37,13 +38,13 @@ function fieldsFor(record, event, options) {
   }
 }
 
-export function ActivityFormPage() {
+export function ActivityFormPage({ correction = false }) {
   const { id } = useParams()
   const [params] = useSearchParams()
   const eventId = id ? null : params.get('event')
   const sourceEvent = useData(eventId ? eventPath(eventId) : null)
-  const record = useData(id ? activityPath(id) : null)
-  const needsOptions = !eventId && (!id || record.data?.activity_type === 'independent')
+  const record = useData(id ? activityPath(id, correction ? 'correction/' : '') : null)
+  const needsOptions = !correction && !eventId && (!id || record.data?.activity_type === 'independent')
   const options = useData(needsOptions ? 'activities/options/?editor=1' : null)
   for (const result of [sourceEvent, record, options]) {
     if (result.error) return <EventError error={result.error} retry={result.reload} />
@@ -58,10 +59,11 @@ export function ActivityFormPage() {
   if (record.data && (record.data.status !== 'draft' || !record.data.window?.can_prepare))
     return <Alert tone="warning">{record.data.window?.reason || 'This report is read-only.'}
       <Button tone="quiet" to={activityLink(id)}>View activity</Button></Alert>
-  return <ActivityForm key={id || eventId || 'independent'} initialRecord={record.data} {...{ event }} options={options.data} />
+  return <ActivityForm key={correction ? `correction-${id}` : id || eventId || 'independent'} initialRecord={record.data} {...{ event, correction }} options={options.data} />
 }
 
-function ActivityForm({ initialRecord, event, options }) {
+function ActivityForm({ initialRecord, event, options, correction }) {
+  const { timezone } = useBranding()
   const navigate = useNavigate()
   const toast = useToast()
   const { busy, submit } = useSubmission()
@@ -76,7 +78,9 @@ function ActivityForm({ initialRecord, event, options }) {
   const dirty = !destination && JSON.stringify(fields) !== JSON.stringify(baseline)
   const { dialog } = useUnsaved(Boolean(dirty || mediaDirty))
   const assigned = Boolean(event || record?.activity_type === 'assigned')
-  const preview = useData(record ? activityPath(record.id, `submit/?version=${record.version}`) : null)
+  const inherited = assigned || correction
+  const draftPath = correction ? 'correction/' : 'draft/'
+  const preview = useData(record ? activityPath(record.id, `${correction ? "correction/" : ""}submit/?version=${record.version}`) : null)
   const update = (key, value) => setFields((current) => ({ ...current, [key]: value }))
   useEffect(() => { if (destination) navigate(destination, { replace: true }) }, [destination, navigate])
 
@@ -88,13 +92,13 @@ function ActivityForm({ initialRecord, event, options }) {
       const body = { ...fields, participant_count: fields.participant_count === '' ? null : fields.participant_count,
         start_date: fields.start_date || null, end_date: fields.end_date || null }
       for (const [key] of classification) {
-        if (assigned || record && fields[key] === baseline[key]) delete body[key]
+        if (inherited || record && fields[key] === baseline[key]) delete body[key]
         else body[key] = fields[key] || null
       }
       if (record) body.version = record.version
       else if (event) body.event_id = event.id
       try {
-        const saved = await apiRequest(record ? activityPath(record.id, 'draft/') : 'activities/start/', {
+        const saved = await apiRequest(record ? activityPath(record.id, draftPath) : 'activities/start/', {
           method: record ? 'PATCH' : 'POST', body,
         })
         setRecord(saved)
@@ -112,11 +116,15 @@ function ActivityForm({ initialRecord, event, options }) {
 
   const locked = busy || mediaBusy || Boolean(destination)
   return <section className="stack">
-    <PageHeader title={record ? 'Edit activity draft' : assigned ? 'Draft an event report' : 'Report an independent activity'}
+    <PageHeader title={correction ? 'Edit correction draft' : record ? 'Edit activity draft' : assigned ? 'Draft an event report' : 'Report an independent activity'}
       description={record?.reference_code || event?.title} actions={
         <Button to={record ? activityLink(record.id) : event ? eventLink(event.id, '', true) : '/my-activities'}
           tone="secondary" icon={ArrowLeft}>Back</Button>
       } />
+    {correction && <Alert tone="warning">
+      <p className="preserve-lines">{record.correction_remarks}</p>
+      {record.correction_deadline && <p>Due {formatActivityTime(record.correction_deadline, record.timezone || timezone)}</p>}
+    </Alert>}
     <form className="stack" onSubmit={save}>
       <FormError error={error} />
       <fieldset className="stack" disabled={locked}>
@@ -137,7 +145,7 @@ function ActivityForm({ initialRecord, event, options }) {
             hint="Use # Heading, - list item, or **bold**." onChange={(event) => update('report', event.target.value)} />
           {fields.report && <details className="config-revision"><summary>Report formatting preview</summary><EventText value={fields.report} /></details>}
         </Card>
-        {!assigned && <Card className="stack">
+        {!inherited && <Card className="stack">
           <SectionHeader title="Activity classification" />
           <div className="form-grid">{classification.map(([key, label, lookup]) => <ActivityChoice key={key}
             {...{ label, lookup, options }} editor value={fields[key]} fallbackLabel={choices[key]?.name || record?.[`${key}_name`]}
@@ -152,15 +160,15 @@ function ActivityForm({ initialRecord, event, options }) {
       </fieldset>
       <div className="actions">
         <Button type="submit" busy={busy} disabled={locked || Boolean(record && !dirty)}>Save Draft</Button>
-        {record && !dirty && !mediaBusy && !mediaDirty && <Button to={activityLink(record.id) + '?preview=1'} icon={Eye} tone="secondary">Preview final submission</Button>}
+        {record && !dirty && !mediaBusy && !mediaDirty && <Button to={activityLink(record.id) + (correction ? '?preview=correction' : '?preview=1')} icon={Eye} tone="secondary">{correction ? "Preview correction" : "Preview final submission"}</Button>}
       </div>
     </form>
     {record ? <>
-      <ActivityMediaEditor activity={record} onChange={changeMedia} onBusy={setMediaBusy} onDirty={setMediaDirty} disabled={busy} />
+      <ActivityMediaEditor activity={record} {...{ correction }} onChange={changeMedia} onBusy={setMediaBusy} onDirty={setMediaDirty} disabled={busy} />
       <SectionHeader title="Requirements and points" description={dirty ? 'Save changes to refresh the checklist and resolved rules.' : undefined} />
       {preview.error && <EventError error={preview.error} retry={preview.reload} />}
       {!preview.data && !preview.error && <Skeleton label="Loading submission requirements…" />}
-      {preview.data && <SubmissionChecklist preview={preview.data} />}
+      {preview.data && <SubmissionChecklist preview={preview.data} {...{ correction }} />}
     </> : <Alert>Save the draft to attach evidence and preview the applicable requirements.</Alert>}
     {dialog}
   </section>

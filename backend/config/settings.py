@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     "activity_config.apps.ActivityConfigApp",
     "zone_events.apps.ZoneEventsConfig",
     "activities.apps.ActivitiesConfig",
+    "reviews",
 ]
 
 MIDDLEWARE = [

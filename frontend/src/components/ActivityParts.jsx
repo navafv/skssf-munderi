@@ -5,14 +5,18 @@ import { Alert, Badge, Button, Card, SectionHeader } from './ui'
 import { eventLink } from '../lib/events'
 
 export const activityTypes = { assigned: 'Assigned event', independent: 'Independent activity' }
-export const activityStates = { draft: 'Draft', submitted: 'Submitted' }
+export const activityStates = {
+  draft: 'Draft', submitted: 'Submitted', under_review: 'Under Review', correction_requested: 'Correction Requested',
+  resubmitted: 'Resubmitted', approved: 'Approved', rejected: 'Rejected',
+}
+const stateTone = { approved: 'success', rejected: 'danger', correction_requested: 'warning', under_review: 'info' }
 export const activityPath = (id, suffix = '') => `activities/${id}/${suffix}`
 export const activityRoot = (zone = false) => zone ? '/activities' : '/my-activities'
 export const activityLink = (id, zone = false, suffix = '') => `${activityRoot(zone)}/${id}${suffix}`
 
 export function ActivityBadges({ activity }) {
   return <div className="actions">
-    <Badge tone={activity.status === 'submitted' ? 'success' : 'neutral'}>{activityStates[activity.status]}</Badge>
+    <Badge tone={stateTone[activity.status] || 'neutral'}>{activityStates[activity.status]}</Badge>
     <Badge>{activityTypes[activity.activity_type]}</Badge>
     {activity.is_late && <Badge tone="warning">Submitted late</Badge>}
   </div>
@@ -21,9 +25,9 @@ export function ActivityBadges({ activity }) {
 export function EventSubmissionAction({ event, compact = false }) {
   const state = event.activity_submission
   if (!state) return null
-  const label = { pending: 'Report pending', draft: 'Report draft', submitted: 'Report submitted' }[state.status]
+  const label = { pending: 'Report pending', draft: 'Report draft', submitted: 'Report submitted' }[state.status] || activityStates[state.status]
   return <div className="actions">
-    <Badge tone={state.status === 'submitted' ? 'success' : 'neutral'}>{label}</Badge>
+    <Badge tone={stateTone[state.status] || 'neutral'}>{label}</Badge>
     {!compact && (state.id ? <Button to={activityLink(state.id, false, state.status === 'draft' && state.can_prepare ? '/edit' : '')}
       tone="secondary" icon={FileText}>{state.status === 'draft' && state.can_prepare ? 'Continue draft' : 'View report'}</Button>
       : state.can_prepare && <Button to={`/my-activities/new?event=${event.id}`} tone="secondary" icon={FileText}>Start report</Button>)}
@@ -87,17 +91,24 @@ export function ActivityContent({ activity, showEventLink = false, zone = false 
   </section>
 }
 
-export function SubmissionChecklist({ preview }) {
+export function SubmissionChecklist({ preview, correction = false }) {
   return <div className="stack">
-    <Card className="stack">
-      <SectionHeader title="Submission checklist" />
+    <div className="stack">
       {!preview.window.can_submit && <Alert tone="warning">{preview.window.reason}</Alert>}
-      {preview.window.can_submit && preview.window.late && <Alert tone="warning">This report will be recorded as late.</Alert>}
-      <ul className="activity-checks">{preview.checks.map((check) => <li key={check.label}>
+      {preview.window.can_submit && preview.window.late && <Alert tone="warning">
+        {correction ? 'The original submission was late. That classification is retained.' : 'This report will be recorded as late.'}</Alert>}
+      <RequirementChecks checks={preview.checks} />
+    </div>
+    <EventPolicies scoring={preview.policies.scoring} submission={preview.policies.submission} />
+  </div>
+}
+
+export function RequirementChecks({ checks, title = 'Submission checklist' }) {
+  return <Card className="stack">
+      <SectionHeader {...{ title }} />
+      <ul className="activity-checks">{checks.map((check) => <li key={check.label}>
         <div className="actions"><strong>{check.label}</strong><Badge tone={check.ready ? 'success' : 'warning'}>{check.ready ? 'Ready' : 'Needs attention'}</Badge></div>
         {!check.ready && <p className="muted">{check.message}</p>}
       </li>)}</ul>
     </Card>
-    <EventPolicies scoring={preview.policies.scoring} submission={preview.policies.submission} />
-  </div>
 }

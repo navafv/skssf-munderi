@@ -1,7 +1,9 @@
 from collections.abc import Mapping
 
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Q, TextField
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
@@ -19,12 +21,13 @@ from committees.services import lock_actor
 from committees.views import optional_id
 from organizations.models import Cluster, CommitteeTerm, CommitteeTermStatus, Unit, Wing
 from organizations.views import paginate
+from reviews.revisions import initial_revision
 from zone_events.models import Event
 from zone_events.organization import OrganizationEventAccess
 from zone_events.services import event_zone, zone_timezone
 
 from .media import cleanup_after_commit, cleanup_files, private_download, stored_files, update_media
-from .models import ActivityMedia, SubmissionStatus
+from .models import ActivityMedia, PENDING_REVIEW, SubmissionStatus
 from .output import activity_data
 from .serializers import AddMediaInput, CreateDraftInput, EditDraftInput, EditMediaInput, SubmitInput, VersionInput
 from .services import (
@@ -55,12 +58,16 @@ class Directory(ActivityRead):
     def get(self, request):
         user = request.user
         now = timezone.now()
-        queryset = activity_queryset(user)
+        queryset = activity_queryset(user).annotate(
+            latest_title=Coalesce(KeyTextTransform("title", "current_revision__content"), "title", output_field=TextField()),
+        )
         params = request.query_params
         search = params.get("search", "").strip()[:150]
         if search:
-            queryset = queryset.filter(Q(title__icontains=search) | Q(reference_code__icontains=search)
-                                       | Q(event__title__icontains=search))
+            queryset = queryset.filter(Q(latest_title__icontains=search) | Q(reference_code__icontains=search)
+                                       | Q(event__title__icontains=search)
+                                       | (Q(classification_snapshot__organization_name__icontains=search)
+                                          if user.role == User.Role.ZONE else Q()))
         for field in ("wing", "category", "term", "reporting_period", "event"):
             value = params.get(field, "")
             if field == "wing" and value == "general":
@@ -73,14 +80,25 @@ class Directory(ActivityRead):
             if kind not in ActivityType.values:
                 raise ValidationError({"activity_type": "Select a valid activity type."})
             queryset = queryset.filter(activity_type=kind)
-        if state:
+        if state == "pending":
+            queryset = queryset.filter(status__in=PENDING_REVIEW)
+        elif state:
             if state not in SubmissionStatus.values:
                 raise ValidationError({"status": "Select a valid status."})
             queryset = queryset.filter(status=state)
-        admin_filters = {field: params.get(field, "") for field in ("cluster", "unit", "submitted_from", "submitted_to")}
+        admin_filters = {field: params.get(field, "") for field in ("cluster", "unit", "submitted_from", "submitted_to", "organization_type", "late")}
         if any(admin_filters.values()):
             if user.role != User.Role.ZONE:
                 raise NotFound()
+            org_type = admin_filters["organization_type"]
+            if org_type:
+                if org_type not in {"cluster", "unit"}:
+                    raise ValidationError({"organization_type": "Select Cluster or Unit."})
+                queryset = queryset.filter(**{f"{org_type}__isnull": False})
+            if admin_filters["late"]:
+                if admin_filters["late"] not in {"yes", "no"}:
+                    raise ValidationError({"late": "Select a valid timeliness filter."})
+                queryset = queryset.filter(is_late=admin_filters["late"] == "yes")
             cluster_id = optional_id(admin_filters["cluster"], "cluster")
             unit_id = optional_id(admin_filters["unit"], "unit")
             if cluster_id:
@@ -104,6 +122,7 @@ class Directory(ActivityRead):
         sort = request.query_params.get("sort", "-updated_at")
         if sort not in {"title", "-title", "-updated_at", "-submitted_at", "submitted_at", "-start_date"}:
             raise ValidationError({"sort": "Select a valid sort order."})
+        sort = {"title": "latest_title", "-title": "-latest_title"}.get(sort, sort)
         return paginate(self, request, queryset.order_by(sort, "-pk"),
                         lambda page: [activity_data(row, request.user, now=now) for row in page])
 
@@ -158,7 +177,10 @@ class ZoneSubmissionStats(APIView):
 
     def get(self, request):
         return Response(activity_queryset(request.user).aggregate(
-            submitted=Count("pk"), assigned=Count("pk", filter=Q(activity_type=ActivityType.ASSIGNED)),
+            total=Count("pk"), submitted=Count("pk"), pending=Count("pk", filter=Q(status__in=PENDING_REVIEW)),
+            **{state: Count("pk", filter=Q(status=state)) for state in SubmissionStatus.values
+               if state not in {SubmissionStatus.DRAFT, SubmissionStatus.SUBMITTED}},
+            assigned=Count("pk", filter=Q(activity_type=ActivityType.ASSIGNED)),
             independent=Count("pk", filter=Q(activity_type=ActivityType.INDEPENDENT)),
             late=Count("pk", filter=Q(is_late=True)),
         ))
@@ -235,8 +257,9 @@ class Submission(OrganizationWrite):
         organization = actor.organization
         parent = organization.cluster if actor.role == User.Role.UNIT else None
         record.parent_cluster = parent
+        ranges = [related for related in (record.term, record.reporting_period) if related is not None]
         record.classification_snapshot = {
-            **labels, "organization_name": organization.name, "organization_code": organization.code,
+            **labels, "date_ranges": [[item.start_date.isoformat(), item.end_date.isoformat()] for item in ranges], "organization_name": organization.name, "organization_code": organization.code,
             "parent_cluster_name": parent.name if parent else None,
             "event_title": record.event.title if record.event_id else None,
             "timezone": (event_zone(record.event) if record.event_id else zone_timezone()).key,
@@ -252,6 +275,7 @@ class Submission(OrganizationWrite):
         record.submitted_at = now
         record.is_late = preview["window"]["late"]
         record.status = SubmissionStatus.SUBMITTED
+        record.current_revision = initial_revision(record, actor)
         record.version += 1
         record.save()
         audit("activity.submitted", actor=actor, subject_type="activity", subject_id=record.pk,

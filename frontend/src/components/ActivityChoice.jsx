@@ -2,18 +2,18 @@ import { useState } from 'react'
 import { Button, SearchField, Select } from './ui'
 import { useData } from '../lib/useData'
 
-export function ActivityChoice({ lookup, name, label, options, editor = false, value, onChange, fallbackLabel, include, extra }) {
+export function ActivityChoice({ lookup, name, label, options, editor = false, value, onChange, fallbackLabel, include, extra, required, endpoint = "activities/options/", queryParams }) {
   const [search, setSearch] = useState('')
   const [picked, setPicked] = useState(null)
   const canSearch = Boolean(options?.more?.[lookup])
   const query = canSearch && search.trim()
-    ? 'activities/options/?' + new URLSearchParams({ filter: lookup, search, ...(editor ? { editor: '1' } : {}) }) : null
+    ? endpoint + '?' + new URLSearchParams({ ...queryParams, filter: lookup, search, ...(editor ? { editor: '1' } : {}) }) : null
   const result = useData(query)
   const visible = ((query ? result.data?.[lookup] : options?.[lookup]) ?? []).filter((item) => !include || include(item))
   const selected = String(value ?? picked?.id ?? '')
   return <div className="stack compact-stack">
     {canSearch && <SearchField label={`Find ${label.toLowerCase()}`} value={search} maxLength={150} onChange={(event) => setSearch(event.target.value)} />}
-    <Select {...{ name, label }} value={selected} onChange={(event) => {
+    <Select {...{ name, label, required }} value={selected} onChange={(event) => {
       const id = event.target.value
       const item = visible.find((row) => String(row.id) === id)
       setPicked(id ? { id, name: event.target.selectedOptions[0].textContent } : null)

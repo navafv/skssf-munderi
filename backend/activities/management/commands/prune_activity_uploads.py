@@ -3,11 +3,9 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
-from activities.media import cleanup_after_commit
-from activities.models import ActivityMedia
+from activities.media import cleanup_after_commit, file_is_referenced
 from committees.storage import member_photo_storage
 from organizations.models import Zone
 
@@ -39,7 +37,7 @@ class Command(BaseCommand):
                         continue
                 except FileNotFoundError:
                     continue
-                if ActivityMedia.objects.filter(Q(file=name) | Q(thumbnail=name)).exists():
+                if file_is_referenced(name):
                     continue
                 count += 1
                 self.stdout.write(name)

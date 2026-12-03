@@ -33,6 +33,10 @@ export function ActivityTable({ rows }) {
     { key: 'subject', label: 'Record', render: (item) => <>{item.subject || '—'}{item.account && item.account !== item.subject && <small>{item.account}</small>}</> },
     { key: 'actor', label: 'By', render: (item) => item.actor || 'System' },
     { key: 'details', label: 'Details', render: ({ details, event }) => {
+      if (event.startsWith('review.')) return <>Revision {details.revision}
+        {details.remarks && <small className="preserve-lines">{details.remarks}</small>}</>
+      if (event.startsWith('points.')) return <>{details.organization} · {details.amount} points
+        <small className="preserve-lines">{details.reason}</small></>
       if (event.startsWith('event.')) return <EventAuditDetails {...{ details, timezone }} />
       if (event === 'activity.submitted') return <>{details.organization}
         <small>{details.activity_type === 'assigned' ? 'Assigned event report' : 'Independent activity'}{details.is_late ? ' · Late' : ''}</small>
@@ -61,7 +65,7 @@ export function ActivityPage({ scope }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
-      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option><option value="submission">Activity submissions</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
+      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option><option value="submission">Activity submissions</option><option value="review">Activity reviews</option><option value="points">Points ledger</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
       <Button tone="secondary" type="submit">Apply filters</Button>
     </FilterBar>
     {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}

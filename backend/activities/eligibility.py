@@ -51,7 +51,7 @@ def pending_assignments(events, now):
 
 
 def event_activity_progress(event, now):
-    if event.activity_status == SubmissionStatus.SUBMITTED:
+    if event.activity_status and event.activity_status != SubmissionStatus.DRAFT:
         window = {"can_prepare": False, "can_submit": False, "late": False, "reason": ""}
     else:
         window = submission_window(event, now)

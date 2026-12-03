@@ -6,6 +6,7 @@ from django.db.models import Q
 from django.http import FileResponse, Http404
 from rest_framework.exceptions import ValidationError
 
+from reviews.models import RevisionAsset
 from zone_events.media import prepare_attachment
 
 from .models import ActivityMedia, MediaKind
@@ -19,10 +20,15 @@ def stored_files(asset):
     return [(field.storage, field.name) for field in (asset.file, asset.thumbnail) if field]
 
 
+def file_is_referenced(name):
+    paths = Q(file=name) | Q(thumbnail=name)
+    return ActivityMedia.objects.filter(paths).exists() or RevisionAsset.objects.filter(paths).exists()
+
+
 def cleanup_files(files):
     for storage, name in files:
         try:
-            if name and not ActivityMedia.objects.filter(Q(file=name) | Q(thumbnail=name)).exists():
+            if name and not file_is_referenced(name):
                 storage.delete(name)
         except Exception:
             logger.exception("Could not clean up a private activity upload.")
@@ -32,18 +38,18 @@ def cleanup_after_commit(files):
     transaction.on_commit(lambda: cleanup_files(files), robust=True)
 
 
-def update_media(actor, record, values, written, item=None):
+def update_media(actor, record, values, written, item=None, *, settings=None, serialize=None):
     source = values.pop("file", None)
     kind = item.kind if item else values.pop("kind")
     old_paths = stored_files(item) if item and source is not None else []
     new_record = item is None
     if item is None:
-        item = ActivityMedia(activity=record, kind=kind)
+        item = record.media.model(kind=kind, **{record.media.field.name: record})
     if values.get("is_cover") and kind != MediaKind.PHOTO:
         raise ValidationError({"is_cover": "Choose a photo for the cover."})
     if source is not None:
-        settings = policies_for(record)["submission"]["settings"]
-        maximum, byte_limit = media_limits(settings)[kind]
+        policy_settings = settings if settings is not None else policies_for(record)["submission"]["settings"]
+        maximum, byte_limit = media_limits(policy_settings)[kind]
         siblings = record.media.filter(kind=kind).exclude(pk=item.pk)
         if siblings.count() >= maximum:
             raise ValidationError({"file": "The draft has reached the allowed number of files of this type."})
@@ -69,11 +75,12 @@ def update_media(actor, record, values, written, item=None):
         cleanup_after_commit(old_paths)
     record.version += 1
     record.save(update_fields=("version", "updated_at"))
-    draft_audit(actor, "media_added" if new_record else "media_updated", record, media_id=item.pk)
-    return {"asset": media_data(item), "version": record.version}
+    if serialize is None:
+        draft_audit(actor, "media_added" if new_record else "media_updated", record, media_id=item.pk)
+    return {"asset": (serialize or media_data)(item), "version": record.version}
 
 
-def private_download(item, size):
+def private_download(item, size, *, activity_id=None):
     if size not in {"", "thumbnail"} or size == "thumbnail" and not item.thumbnail:
         raise Http404
     file = item.thumbnail if size == "thumbnail" else item.file
@@ -83,7 +90,7 @@ def private_download(item, size):
         raise Http404 from error
     pdf = item.kind == MediaKind.DOCUMENT
     response = FileResponse(handle, content_type="application/pdf" if pdf else "image/png", as_attachment=pdf,
-                            filename=f"activity-{item.activity_id}-{item.pk}.{'pdf' if pdf else 'png'}")
+                            filename=f"activity-{activity_id or item.activity_id}-{item.pk}.{'pdf' if pdf else 'png'}")
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     return response

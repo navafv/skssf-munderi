@@ -1,9 +1,10 @@
 from django.utils import timezone
 
 from accounts.models import User
+from reviews.revisions import asset_data, evidence_record
 
 from .models import SubmissionStatus
-from .services import classified_as, draft_window
+from .services import classified_as, draft_window, submission_checks
 
 
 def media_data(item):
@@ -15,8 +16,11 @@ def media_data(item):
     }
 
 
-def activity_data(record, user, *, detail=False, now=None):
-    frozen = record.status == SubmissionStatus.SUBMITTED
+def activity_data(record, user, *, detail=False, now=None, current=True):
+    frozen = record.status != SubmissionStatus.DRAFT
+    revision = record.current_revision if frozen and current else None
+    media = ([asset_data(item, record.pk) for item in revision.shown_assets] if revision else
+             [media_data(item) for item in record.shown_media])
     labels = record.classification_snapshot or classified_as(record)
     owner = record.cluster or record.unit
     result = {
@@ -29,7 +33,7 @@ def activity_data(record, user, *, detail=False, now=None):
         "term_name": labels.get("term_name"), "reporting_period_name": labels.get("reporting_period_name"),
         "start_date": record.start_date, "end_date": record.end_date,
         "submitted_at": record.submitted_at, "updated_at": record.updated_at, "is_late": record.is_late,
-        "cover": next((media_data(item) for item in record.shown_media if item.is_cover), None),
+        "cover": next((item for item in media if item["is_cover"]), None),
     }
     if user.role == User.Role.ZONE:
         result["organization"] = {
@@ -44,10 +48,18 @@ def activity_data(record, user, *, detail=False, now=None):
         result.update(
             report=record.report, venue=record.venue, participant_count=record.participant_count,
             organizer=record.organizer, contact=record.contact, references=record.references,
-            media=[media_data(item) for item in record.shown_media],
+            media=media,
             scoring_policy=record.scoring_snapshot if frozen else None,
             submission_policy=record.submission_snapshot if frozen else None,
             submitted_deadline_at=record.submitted_deadline_at,
             timezone=labels.get("timezone"),
         )
+    if revision:
+        result.update({key: value for key, value in revision.content.items() if key in result})
+        result["revision"] = revision.number
+        result["revision_submitted_at"] = revision.submitted_at
+        if detail:
+            evidence = evidence_record(record, revision.content, revision.shown_assets)
+            window = {"can_submit": True, "reason": ""}
+            result["checks"] = submission_checks(evidence, record.submission_snapshot, window, frozen=True)[1:]
     return result

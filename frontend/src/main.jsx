@@ -10,6 +10,7 @@ import { AccountsPage } from './pages/AccountsPage'
 import { ActivityPage } from "./pages/ActivityPage"
 import { ActivityDirectoryPage } from "./pages/ActivityDirectory"
 import { ActivityDetailPage } from "./pages/ActivityDetail"
+import { PointsAdjustmentPage, PointsPage } from "./pages/Points"
 import { ActivityFormPage } from "./pages/ActivityForm"
 import { EventCalendarPage, EventDirectoryPage } from "./pages/EventDirectory"
 import { EventDetailPage } from "./pages/EventDetail"
@@ -46,6 +47,8 @@ const router = createBrowserRouter([{
     { element: <ProtectedRoute organizationOnly />, children: [
       { path: "my-activities", element: <ActivityDirectoryPage /> },
       { path: "my-activities/new", element: <ActivityFormPage /> },
+      { path: "my-activities/:id/correction", element: <ActivityFormPage correction /> },
+      { path: "my-points", element: <PointsPage /> },
       { path: "my-activities/:id/edit", element: <ActivityFormPage /> },
       { path: "my-activities/:id", element: <ActivityDetailPage /> },
       { path: 'assigned-events', element: <EventDirectoryPage assigned /> },
@@ -53,6 +56,9 @@ const router = createBrowserRouter([{
       { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
     ] },
     { element: <ProtectedRoute zoneOnly />, children: [
+      { path: "points", element: <PointsPage zone /> },
+      { path: "points/adjust", element: <PointsAdjustmentPage /> },
+      { path: "points/:id/reverse", element: <PointsAdjustmentPage /> },
       { path: "activities", element: <ActivityDirectoryPage zone /> },
       { path: "activities/:id", element: <ActivityDetailPage zone /> },
       { path: 'accounts', element: <AccountsPage /> },
