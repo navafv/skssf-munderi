@@ -1,60 +1,105 @@
-import { Network } from 'lucide-react'
+import { Building2, ChevronDown, ChevronRight, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
 import { useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../lib/auth'
+import { breadcrumbsFor, navigationFor, profileName, roleNames } from '../lib/navigation'
+import { themes, useTheme } from '../lib/preferences'
+import { Drawer, Dropdown } from './overlays'
+import { useToast } from './Toast'
+import { Avatar, Badge, Button, IconButton, Radio } from './ui'
+
+function Brand({ compact = false }) {
+  return <Link className="brand" to="/" aria-label="SKSSF Munderi Zone home">
+    <span className="brand-mark"><Building2 aria-hidden="true" /></span>
+    {!compact && <span><strong>SKSSF</strong><small>Munderi Zone</small></span>}
+  </Link>
+}
+
+function Navigation({ items, compact, close }) {
+  return <nav className="workspace-nav" aria-label="Workspace navigation">
+    {items.map(({ path, label, icon: Icon }) => (
+      <NavLink key={path} to={path} end className="workspace-link" onClick={close}
+        aria-label={compact ? label : undefined} title={compact ? label : undefined}>
+        <Icon aria-hidden="true" />{!compact && <span>{label}</span>}
+      </NavLink>
+    ))}
+  </nav>
+}
+
+function ThemeControl() {
+  const { theme, setTheme } = useTheme()
+  return <Dropdown label="Appearance" trigger={<><Sun className="theme-sun" aria-hidden="true" /><Moon className="theme-moon" aria-hidden="true" /></>}>
+    <fieldset className="menu-options"><legend>Appearance</legend>{themes.map((value) =>
+      <Radio key={value} label={value[0].toUpperCase() + value.slice(1)} name="appearance" checked={theme === value} onChange={() => setTheme(value)} />)}</fieldset>
+  </Dropdown>
+}
 
 export function AppShell() {
   const { user, loading, signOut } = useAuth()
-  const navigate = useNavigate()
-  const [error, setError] = useState('')
+  const location = useLocation()
+  const toast = useToast()
+  const [compact, setCompact] = useState(false)
+  const [drawerAt, setDrawerAt] = useState(null)
   const [busy, setBusy] = useState(false)
+  const items = navigationFor(user)
+  const workspace = user && location.pathname !== '/' && location.pathname !== '/login'
+  const crumbs = workspace ? breadcrumbsFor(location.pathname, user.must_change_password) : []
 
   async function logout() {
+    if (busy) return
     setBusy(true)
-    setError('')
-    try {
-      await signOut()
-      navigate('/login', { replace: true })
-    } catch (failure) {
-      setError(failure.message)
-    } finally {
-      setBusy(false)
-    }
+    try { await signOut() } catch (error) { toast({ tone: 'danger', message: error.message }) }
+    finally { setBusy(false) }
   }
 
+  const account = user && <Dropdown label="Account menu" trigger={<>
+    <Avatar name={profileName(user)} /><span className="profile-summary"><strong>{profileName(user)}</strong><small>{roleNames[user.role]} account</small></span>
+    <ChevronDown className="profile-chevron" aria-hidden="true" />
+  </>}>{(close) => <>
+    <div className="menu-profile"><strong>{profileName(user)}</strong><small>{user.organization.name}</small></div>
+    <Link to={user.must_change_password ? '/account/password' : '/account'} className="menu-item" onClick={close}>
+      {user.must_change_password ? 'Change password' : 'Account settings'}
+    </Link>
+    <button className="menu-item" type="button" onClick={() => { close(); logout() }} disabled={busy}><LogOut aria-hidden="true" />Sign out</button>
+  </>}</Dropdown>
+
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className={`app-shell ${workspace ? 'app-shell--workspace' : ''} ${compact ? 'app-shell--compact' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <header className="border-b border-line bg-surface">
-        <div className="shell flex flex-wrap items-center justify-between gap-x-8 gap-y-3 py-4">
-          <Link className="brand inline-flex items-center gap-3" to="/">
-            <span className="brand-mark"><Network size={20} aria-hidden="true" /></span>
-            <span className="font-semibold">SKSSF Munderi Zone</span>
-          </Link>
-          <nav aria-label="Main navigation" className="flex flex-wrap gap-1">
-            <NavLink className="nav-link" to="/" end>Home</NavLink>
-            {!loading && !user && <NavLink className="nav-link" to="/login">Sign in</NavLink>}
-            {user?.must_change_password && (
-              <NavLink className="nav-link" to="/account/password">Change password</NavLink>
-            )}
-            {user && !user.must_change_password && (
-              <>
-                <NavLink className="nav-link" to="/dashboard">Dashboard</NavLink>
-                {user.role === 'zone' && <NavLink className="nav-link" to="/accounts">Accounts</NavLink>}
-                <NavLink className="nav-link" to="/account">Settings</NavLink>
-              </>
-            )}
-            {user && <button className="nav-link" onClick={logout} disabled={busy}>Sign out</button>}
-          </nav>
-          {error && <p className="form-alert w-full" role="alert">{error}</p>}
-        </div>
-      </header>
-      <main id="main-content" tabIndex={-1} className="shell flex-1 py-10 sm:py-16">
-        <Outlet />
-      </main>
-      <footer className="border-t border-line">
-        <div className="shell py-5 text-sm text-muted">SKSSF Munderi Zone Management Portal</div>
-      </footer>
+      {workspace && <aside className="sidebar">
+        <div className="sidebar-brand"><Brand compact={compact} /></div>
+        {!compact && <div className="sidebar-org"><span>{user.organization.name}</span><Badge>{roleNames[user.role]}</Badge></div>}
+        <Navigation items={items} compact={compact} />
+        <div className="sidebar-footer"><Button tone="quiet" icon={compact ? PanelLeftOpen : PanelLeftClose}
+          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => setCompact(!compact)}>
+          {!compact && 'Collapse sidebar'}
+        </Button></div>
+      </aside>}
+      <div className="app-main">
+        <header className="topbar">
+          <div className="topbar-inner">
+            {workspace ? <>
+              <div className="mobile-start"><IconButton label="Open navigation" icon={Menu}
+                onClick={() => setDrawerAt(location.key)} /><strong>{user.organization.name}</strong></div>
+              {crumbs.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumb">
+                {crumbs.map((crumb, index) => <span key={crumb.path}>
+                  {index > 0 && <ChevronRight aria-hidden="true" />}
+                  {index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span> : <Link to={crumb.path}>{crumb.label}</Link>}
+                </span>)}
+              </nav>}
+            </> : <Brand />}
+            <div className="topbar-actions">
+              <ThemeControl />
+              {user ? account : !loading && location.pathname !== '/login' && <Button to="/login" tone="secondary">Sign in</Button>}
+            </div>
+          </div>
+        </header>
+        <main id="main-content" className="main-content" tabIndex={-1}><Outlet /></main>
+        {!workspace && <footer className="public-footer">SKSSF Munderi Zone Management Portal</footer>}
+      </div>
+      {workspace && drawerAt === location.key && <Drawer title="Workspace navigation" description={user.organization.name} onClose={() => setDrawerAt(null)}>
+        <Navigation items={items} close={() => setDrawerAt(null)} />
+      </Drawer>}
     </div>
   )
 }

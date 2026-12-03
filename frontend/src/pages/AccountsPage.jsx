@@ -1,74 +1,84 @@
-import { useEffect, useState } from 'react'
-import { Field, FormError } from '../components/AuthForm'
+import { KeyRound, Pencil, Plus, Search, ShieldCheck, ShieldOff } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FormError } from '../components/AuthForm'
+import { ConfirmDialog, RowActions } from '../components/overlays'
+import { useToast } from '../components/Toast'
+import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, Loading, PageHeader, Pagination, SearchField, Select, Skeleton } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { roleNames } from '../lib/navigation'
+import { useSubmission } from '../lib/useSubmission'
+import { useUnsaved } from '../lib/useUnsaved'
 
-const roles = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 const filtersDefault = { search: '', role: '', active: '', page: 1 }
 const newAccount = {
   username: '', email: '', first_name: '', last_name: '',
   role: 'unit', organization_id: '', is_active: true,
 }
+const roleOptions = Object.entries(roleNames).map(([role, label]) => <option key={role} value={role}>{label}</option>)
+const textFields = [
+  ['username', 'Username', 'text', 150],
+  ['email', 'Email', 'email', 254],
+  ['first_name', 'First name', 'text', 150],
+  ['last_name', 'Last name', 'text', 150],
+]
 
-function AccountForm({ account, organizations, busy, error, onSave, onCancel }) {
-  const [role, setRole] = useState(account.role)
-  const [organizationId, setOrganizationId] = useState(String(account.organization_id))
-  const choices = organizations?.[role] ?? []
-  return (
-    <form className="message-panel max-w-none grid gap-4" onSubmit={onSave}>
-      <h2 className="text-xl font-semibold">{account.id ? 'Edit account' : 'Create account'}</h2>
-      <FormError error={error} />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Username" name="username" defaultValue={account.username} maxLength={150} required />
-        <Field label="Email" name="email" type="email" defaultValue={account.email} maxLength={254} />
-        <Field label="First name" name="first_name" defaultValue={account.first_name} maxLength={150} />
-        <Field label="Last name" name="last_name" defaultValue={account.last_name} maxLength={150} />
-        <Field label="Role">
-          <select className="field" name="role" value={role} onChange={(event) => {
-            setRole(event.target.value)
-            setOrganizationId('')
-          }}>
-            {Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </Field>
-        <Field label="Organization">
-          <select className="field" name="organization_id" required value={organizationId}
-            onChange={(event) => setOrganizationId(event.target.value)}>
-            <option value="">Select an organization</option>
-            {choices.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.name} ({choice.code}){choice.status === 'active' ? '' : ` · ${choice.status}`}
-              </option>
-            ))}
-          </select>
-        </Field>
+function accountDraft({ organization, ...account }) {
+  return { ...newAccount, ...Object.fromEntries(Object.keys(newAccount).filter((key) => key in account)
+    .map((key) => [key, account[key]])), organization_id: String(organization.id) }
+}
+
+function AccountForm({ account, draft, setDraft, organizations, busy, error, onSave, onCancel, onRetry }) {
+  const heading = useRef(null)
+  useEffect(() => { heading.current?.focus() }, [account])
+  function field(name, value) { setDraft((previous) => ({ ...previous, [name]: value })) }
+  return <Card className="stack">
+    <h2 ref={heading} tabIndex={-1}>{account.id ? 'Edit account' : 'Create account'}</h2>
+    <FormError error={error} />
+    {!organizations && (error ? <Button tone="secondary" onClick={onRetry}>Reload organizations</Button> : <Loading label="Loading organizations…" />)}
+    <form className="stack" onSubmit={onSave}>
+      <div className="form-grid">
+        {textFields.map(([name, label, type, maxLength]) => (
+          <Input key={name} {...{ name, label, type, maxLength }} autoComplete="off" value={draft[name]}
+            onChange={(event) => field(name, event.target.value)} required={name === 'username'} />
+        ))}
+        <Select label="Role" name="role" value={draft.role} onChange={(event) => {
+          const role = event.target.value
+          setDraft((previous) => ({ ...previous, role, organization_id: '' }))
+        }}>{roleOptions}</Select>
+        <Select label="Organization" name="organization_id" required value={draft.organization_id}
+          onChange={(event) => field('organization_id', event.target.value)}>
+          <option value="">Select an organization</option>
+          {(organizations?.[draft.role] ?? []).map((item) => (
+            <option key={item.id} value={item.id}>{item.name} ({item.code}){item.status === 'active' ? '' : ` · ${item.status}`}</option>
+          ))}
+        </Select>
       </div>
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input name="is_active" type="checkbox" defaultChecked={account.is_active} />
-        Active account
-      </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <button className="button mt-0" disabled={busy || !organizations}>
-          {busy ? 'Saving…' : 'Save account'}
-        </button>
-        <button type="button" className="nav-link" onClick={onCancel} disabled={busy}>Cancel</button>
+      <Checkbox label="Active account" name="is_active" checked={draft.is_active}
+        onChange={(event) => field('is_active', event.target.checked)} />
+      <div className="actions">
+        <Button type="submit" busy={busy} disabled={!organizations}>{busy ? 'Saving…' : 'Save account'}</Button>
+        <Button tone="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
     </form>
-  )
+  </Card>
 }
 
 export function AccountsPage() {
   const { user, restore } = useAuth()
+  const toast = useToast()
   const [filters, setFilters] = useState(filtersDefault)
   const [revision, setRevision] = useState(0)
   const [list, setList] = useState(null)
   const [listError, setListError] = useState(null)
   const [organizations, setOrganizations] = useState(null)
   const [editing, setEditing] = useState(null)
-  const [resetting, setResetting] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const [decision, setDecision] = useState(null)
   const [actionError, setActionError] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState(null)
+  const [password, setPassword] = useState(null)
+  const { busy, submit } = useSubmission()
+  const { confirm, dialog } = useUnsaved(Boolean(editing && JSON.stringify(editing.initial) !== JSON.stringify(draft)))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -83,159 +93,126 @@ export function AccountsPage() {
     return () => controller.abort()
   }, [filters, revision])
 
-  async function openForm(account) {
-    setResetting(null)
-    setNotice(null)
+  async function loadOrganizations() {
     setActionError(null)
-    setEditing(account ? { ...account, organization_id: account.organization.id } : newAccount)
-    try {
-      setOrganizations(await apiRequest('accounts/organizations/'))
-    } catch (error) {
-      setActionError(error)
-    }
+    try { setOrganizations(await apiRequest('accounts/organizations/')) }
+    catch (error) { setActionError(error) }
   }
 
-  async function save(event) {
-    event.preventDefault()
-    const fields = Object.fromEntries(new FormData(event.currentTarget))
-    fields.is_active = fields.is_active === 'on'
-    setBusy(true)
-    setActionError(null)
-    try {
-      const response = await apiRequest(editing.id ? `accounts/${editing.id}/` : 'accounts/', {
-        method: editing.id ? 'PATCH' : 'POST',
-        body: fields,
-      })
-      const saved = response.account ?? response
-      setNotice({ message: `Saved account for ${saved.username}.`, password: response.temporary_password })
+  function openForm(account) {
+    confirm(() => {
+      const initial = account ? accountDraft(account) : newAccount
+      setActionError(null)
+      setDecision(null)
+      setEditing({ ...account, initial })
+      setDraft(initial)
+      if (!organizations) loadOrganizations()
+    })
+  }
+
+  function ask(account, kind) {
+    confirm(() => {
       setEditing(null)
-      setRevision((value) => value + 1)
-      if (saved.id === user.id) await restore(undefined, true)
-    } catch (error) {
-      setActionError(error)
-    } finally {
-      setBusy(false)
-    }
+      setActionError(null)
+      setDecision({ account, kind })
+    })
   }
 
-  async function resetPassword() {
-    setBusy(true)
-    setActionError(null)
-    try {
-      const response = await apiRequest(`accounts/${resetting.id}/reset-password/`, { method: 'POST' })
-      setNotice({ message: `Password reset for ${resetting.username}.`, password: response.temporary_password })
-      setResetting(null)
-      setRevision((value) => value + 1)
-    } catch (error) {
-      setActionError(error)
-    } finally {
-      setBusy(false)
-    }
+  function refresh() { setRevision((value) => value + 1) }
+
+  function save(fields, account, statusOnly = false) {
+    submit(async () => {
+      setActionError(null)
+      try {
+        const response = await apiRequest(account.id ? `accounts/${account.id}/` : 'accounts/', {
+          method: account.id ? 'PATCH' : 'POST',
+          body: fields,
+        })
+        const saved = response.account ?? response
+        if (response.temporary_password) setPassword({ username: saved.username, value: response.temporary_password })
+        else toast({ message: statusOnly ? `${saved.username} ${saved.is_active ? 'activated' : 'suspended'}.` : `Saved account for ${saved.username}.` })
+        setDecision(null)
+        setEditing(null)
+        refresh()
+        if (saved.id === user.id) await restore(undefined, true)
+      } catch (error) { setActionError(error) }
+    })
   }
 
-  return (
-    <section className="grid gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1>Accounts</h1>
-        <button className="button mt-0" disabled={busy} onClick={() => openForm(null)}>Create account</button>
-      </div>
-      {notice && (
-        <div className="rounded-xl border border-line bg-tint p-4">
-          <p role="status">{notice.message}</p>
-          {notice.password && (
-            <>
-              <p className="mt-2 text-sm">Share this temporary password privately. It is displayed here once.</p>
-              <code className="mt-1 block select-all break-all font-semibold">{notice.password}</code>
-            </>
-          )}
-          <button className="nav-link mt-2" onClick={() => setNotice(null)}>Dismiss</button>
-        </div>
-      )}
-      {editing && (
-        <AccountForm key={editing.id ?? 'new'} account={editing} organizations={organizations}
-          busy={busy} error={actionError} onSave={save} onCancel={() => setEditing(null)} />
-      )}
-      {resetting && (
-        <div className="message-panel grid gap-3">
-          <h2 className="text-lg font-semibold">Reset password for {resetting.username}?</h2>
-          <p>The existing password and sessions will be invalidated.</p>
-          <FormError error={actionError} />
-          <div className="flex flex-wrap gap-2">
-            <button className="button mt-0" onClick={resetPassword} disabled={busy}>Reset password</button>
-            <button className="nav-link" onClick={() => setResetting(null)} disabled={busy}>Cancel</button>
-          </div>
-        </div>
-      )}
-      <form className="grid items-end gap-3 rounded-panel border border-line bg-surface p-4 sm:grid-cols-4"
-        onSubmit={(event) => {
-          event.preventDefault()
-          setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
-        }}>
-        <Field label="Search" name="search" type="search" maxLength={150} />
-        <Field label="Role">
-          <select className="field" name="role">
-            <option value="">All roles</option>
-            {Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </Field>
-        <Field label="Status">
-          <select className="field" name="active">
-            <option value="">All statuses</option>
-            <option value="true">Active</option>
-            <option value="false">Suspended</option>
-          </select>
-        </Field>
-        <button className="button mt-0 justify-center">Apply filters</button>
-      </form>
-      {listError && (
-        <div>
-          <FormError error={listError} />
-          <button className="nav-link mt-2" onClick={() => setFilters((value) => ({ ...value, page: 1 }))}>Reload accounts</button>
-        </div>
-      )}
-      {!list && !listError && <p role="status">Loading accounts…</p>}
-      {list?.results.length === 0 && <p>No accounts match these filters.</p>}
-      {list?.results.length > 0 && (
-        <>
-          <div className="overflow-x-auto rounded-panel border border-line bg-surface">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-line bg-tint">
-                <tr>{['Account', 'Role', 'Organization', 'Status', 'Actions'].map((label) => (
-                  <th key={label} className="px-4 py-3" scope="col">{label}</th>
-                ))}</tr>
-              </thead>
-              <tbody>
-                {list.results.map((account) => (
-                  <tr key={account.id} className="border-b border-line last:border-0">
-                    <th className="px-4 py-3" scope="row">{account.username}</th>
-                    <td className="px-4 py-3">{roles[account.role]}</td>
-                    <td className="px-4 py-3">{account.organization.name}</td>
-                    <td className="px-4 py-3">{account.is_active ? 'Active' : 'Suspended'}</td>
-                    <td className="whitespace-nowrap px-3 py-1">
-                      <button className="nav-link" disabled={busy} onClick={() => openForm(account)}>Edit</button>
-                      {account.id !== user.id && (
-                        <button className="nav-link" disabled={busy} onClick={() => {
-                          setEditing(null)
-                          setActionError(null)
-                          setNotice(null)
-                          setResetting(account)
-                        }}>Reset password</button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <nav className="flex flex-wrap items-center gap-2" aria-label="Account pages">
-            <button className="nav-link" disabled={!list.previous}
-              onClick={() => setFilters((value) => ({ ...value, page: value.page - 1 }))}>Previous</button>
-            <span className="text-sm text-muted">Page {filters.page} · {list.count} accounts</span>
-            <button className="nav-link" disabled={!list.next}
-              onClick={() => setFilters((value) => ({ ...value, page: value.page + 1 }))}>Next</button>
-          </nav>
-        </>
-      )}
-    </section>
-  )
+  function confirmAction() {
+    const { account, kind } = decision
+    if (kind === 'save') { save(draft, account); return }
+    if (kind === 'status') { save({ is_active: !account.is_active }, account, true); return }
+    submit(async () => {
+      setActionError(null)
+      try {
+        const response = await apiRequest(`accounts/${account.id}/reset-password/`, { method: 'POST' })
+        setPassword({ username: account.username, value: response.temporary_password })
+        setDecision(null)
+        refresh()
+      } catch (error) { setActionError(error) }
+    })
+  }
+
+  function submitForm(event) {
+    event.preventDefault()
+    if (busy) return
+    if (editing.id && editing.is_active && !draft.is_active) {
+      setActionError(null)
+      setDecision({ account: editing, kind: 'save' })
+    } else save(draft, editing)
+  }
+
+  const columns = [
+    { key: 'username', label: 'Account', rowHeader: true, render: (account) => <><strong>{account.username}</strong>{account.email && <small>{account.email}</small>}</> },
+    { key: 'role', label: 'Role', render: (account) => roleNames[account.role] },
+    { key: 'organization', label: 'Organization', render: (account) => account.organization.name },
+    { key: 'status', label: 'Status', render: (account) => <Badge tone={account.is_active ? 'success' : 'warning'}>{account.is_active ? 'Active' : 'Suspended'}</Badge> },
+    { key: 'actions', label: 'Actions', render: (account) => <RowActions label={`Actions for ${account.username}`}>{(close) => <>
+      <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); openForm(account) }}><Pencil aria-hidden="true" />Edit account</button>
+      {account.id !== user.id && <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); ask(account, 'reset') }}><KeyRound aria-hidden="true" />Reset password</button>}
+      <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); ask(account, 'status') }}>
+        {account.is_active ? <ShieldOff aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
+        {account.is_active ? 'Suspend account' : 'Activate account'}
+      </button>
+    </>}</RowActions> },
+  ]
+  const reset = decision?.kind === 'reset'
+  const activate = decision?.kind === 'status' && !decision.account.is_active
+  const verb = reset ? 'Reset password for' : activate ? 'Activate' : 'Suspend'
+
+  return <section className="stack">
+    <PageHeader title="Accounts" description="Manage access for Zone, Cluster and Unit teams."
+      actions={<Button icon={Plus} disabled={busy} onClick={() => openForm(null)}>Create account</Button>} />
+    {password && <Alert tone="success" action={<Button tone="quiet" onClick={() => setPassword(null)}>Dismiss</Button>}>
+      <strong>Temporary password for {password.username}</strong>
+      <p>Share it privately. It is displayed here once.</p>
+      <code className="temporary-password">{password.value}</code>
+    </Alert>}
+    {editing && <AccountForm account={editing} {...{ draft, setDraft, organizations, busy }}
+      error={actionError} onSave={submitForm} onRetry={loadOrganizations} onCancel={() => confirm(() => setEditing(null))} />}
+    <FilterBar onSubmit={(event) => {
+      event.preventDefault()
+      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
+    }}>
+      <SearchField label="Search accounts" name="search" placeholder="Name, username or email" maxLength={150} />
+      <Select label="Role" name="role"><option value="">All roles</option>{roleOptions}</Select>
+      <Select label="Status" name="active"><option value="">All statuses</option><option value="true">Active</option><option value="false">Suspended</option></Select>
+      <Button type="submit" tone="secondary" icon={Search}>Apply filters</Button>
+    </FilterBar>
+    {listError && <ErrorState description={listError.message}
+      action={<Button tone="secondary" onClick={() => setFilters((value) => ({ ...value, page: 1 }))}>Reload accounts</Button>} />}
+    {!list && !listError && <Skeleton label="Loading accounts…" />}
+    {list?.results.length === 0 && <EmptyState title="No accounts found" description="Try a different search or filter." />}
+    {list?.results.length > 0 && <Card className="directory">
+      <DataTable label="Accounts directory" rows={list.results} columns={columns} />
+      <Pagination page={filters.page} {...list} onChange={(page) => setFilters((value) => ({ ...value, page }))} />
+    </Card>}
+    {decision && <ConfirmDialog title={`${verb} ${decision.account.username}?`}
+      description={reset ? 'The existing password and sessions will be invalidated.' : activate ? 'This account can sign in again if its organization is active.' : 'This account will lose access and its sessions will be invalidated.'}
+      confirmLabel={reset ? 'Reset password' : activate ? 'Activate account' : 'Suspend account'}
+      destructive={!activate} busy={busy} onConfirm={confirmAction}
+      onClose={() => { setDecision(null); setActionError(null) }}><FormError error={actionError} /></ConfirmDialog>}
+    {dialog}
+  </section>
 }

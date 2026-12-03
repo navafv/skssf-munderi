@@ -1,3 +1,5 @@
+import { Alert } from "./ui"
+
 export function FormError({ error }) {
   if (!error) return null
   const details = error.details
@@ -12,19 +14,11 @@ export function FormError({ error }) {
       }).filter(Boolean)
     })
   return (
-    <div className="form-alert" role="alert">
+    <Alert tone="danger">
       {messages.length ? <ul className="list-disc pl-5">{messages.map((message, i) => (
         <li key={i}>{message}</li>
       ))}</ul> : error.message}
-    </div>
+    </Alert>
   )
 }
 
-export function Field({ label, children, ...attributes }) {
-  return (
-    <label className="grid gap-1 text-sm font-medium">
-      {label}
-      {children ?? <input className="field" {...attributes} />}
-    </label>
-  )
-}
