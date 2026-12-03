@@ -17,7 +17,7 @@ from rest_framework.exceptions import PermissionDenied
 
 from .models import AuditEvent, LoginAttempt, User
 
-WINDOW_SECONDS = 900
+WINDOW_SECONDS = settings.LOGIN_ATTEMPT_WINDOW
 
 
 class PortalSessionAuthentication(SessionAuthentication):
@@ -86,7 +86,7 @@ def audit(event, *, actor=None, target=None, **context):
 
 
 def temporary_password(user):
-    password = token_urlsafe(24)
+    password = token_urlsafe(32)
     user.set_password(password)
     user.must_change_password = True
     return password
@@ -126,9 +126,9 @@ def throttle_window():
 
 def allow_login(request, username):
     window = throttle_window()
-    if not consume_attempt(f"network:{client_address(request)}", 50, window):
+    if not consume_attempt(f"network:{client_address(request)}", settings.LOGIN_NETWORK_LIMIT, window):
         return False
     if randbelow(50) == 0:
         stale = LoginAttempt.objects.filter(window__lt=window - timedelta(days=1)).order_by("window").values("pk")[:250]
         LoginAttempt.objects.filter(pk__in=stale, window__lt=window - timedelta(days=1)).delete()
-    return consume_attempt(f"account:{User.normalize_username(username).casefold()}", 8, window)
+    return consume_attempt(f"account:{User.normalize_username(username).casefold()}", settings.LOGIN_ACCOUNT_LIMIT, window)

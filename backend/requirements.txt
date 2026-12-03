@@ -8,3 +8,4 @@ pypdf>=6.13.1,<7
 reportlab==4.5.1
 uharfbuzz==0.57.0
 openpyxl>=3.1.5,<4
+tzdata>=2025.2; sys_platform == "win32"

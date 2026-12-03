@@ -11,7 +11,7 @@ class PrivateMediaStorage(FileSystemStorage):
 
 
 def member_photo_storage():
-    return PrivateMediaStorage(location=settings.BASE_DIR / "private-media", file_permissions_mode=0o600)
+    return PrivateMediaStorage(location=settings.PRIVATE_MEDIA_ROOT, file_permissions_mode=0o600, directory_permissions_mode=0o700)
 
 
 def private_file_response(field, *, mime, filename, attachment=False):

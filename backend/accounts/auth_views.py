@@ -1,4 +1,5 @@
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.conf import settings
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
@@ -85,7 +86,7 @@ def logout_view(request):
 def change_password(request):
     supplied = PasswordChangeInput(data=request.data)
     supplied.is_valid(raise_exception=True)
-    if not consume_attempt(f"password-change:{request.user.pk}", 10, throttle_window()):
+    if not consume_attempt(f"password-change:{request.user.pk}", settings.PASSWORD_CHECK_LIMIT, throttle_window()):
         return Response({"detail": "Too many password checks. Try again later."},
                         status=429, headers={"Retry-After": str(WINDOW_SECONDS)})
     return save_password(request, supplied.validated_data)

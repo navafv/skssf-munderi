@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -26,7 +27,7 @@ class Command(BaseCommand):
             )
             if zone.code != candidate.code:
                 raise CommandError(f"The application already has Zone {zone.code!r} (ID {zone.pk}).")
-            ZoneSettings.objects.get_or_create(zone=zone)
+            ZoneSettings.objects.get_or_create(zone=zone, defaults={"timezone": settings.TIME_ZONE})
 
         action = "Created" if created else "Already provisioned"
         self.stdout.write(self.style.SUCCESS(f"{action}: {zone} (ID {zone.pk})."))

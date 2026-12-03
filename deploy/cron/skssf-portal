@@ -1,0 +1,8 @@
+SHELL=/bin/bash
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Cron runs in the VPS timezone. Deadline eligibility uses the Zone timezone in Django.
+15 * * * * skssf /usr/local/libexec/skssf/job.sh reminders
+21 3 * * * skssf /usr/local/libexec/skssf/job.sh sessions
+35 3 * * * root /usr/local/libexec/skssf/backup.sh
+# Optional manual inspection: run job.sh inspect-orphans as skssf.
+# Destructive orphan cleanup is never scheduled.

@@ -13,6 +13,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--username", required=True)
         parser.add_argument("--email", default="")
+        parser.add_argument("--initial", action="store_true", help="Refuse if a Zone superuser already exists.")
 
     def handle(self, *args, **options):
         username = User.normalize_username(options["username"].strip())
@@ -22,6 +23,8 @@ class Command(BaseCommand):
             ).first()
             if zone is None:
                 raise CommandError("Provision an active Zone first.")
+            if options["initial"] and User.objects.filter(zone=zone, is_superuser=True).exists():
+                raise CommandError("A Zone superuser already exists. No account or credential was changed.")
             if User.objects.filter(username=username).exists():
                 raise CommandError("That username is already in use.")
             user = User(
@@ -34,6 +37,6 @@ class Command(BaseCommand):
             except ValidationError as error:
                 raise CommandError(" ".join(error.messages)) from error
             user.save()
-            audit("account.provisioned", target=user)
+            audit("account.provisioned", target=user, subject_type="zone", subject_id=zone.pk, subject_label=zone.name)
         self.stdout.write(self.style.SUCCESS(f"Zone administrator created: {user.username}"))
         self.stdout.write(f"Temporary password (shown once): {password}")

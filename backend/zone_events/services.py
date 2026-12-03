@@ -2,6 +2,7 @@ import hashlib
 import json
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.db.models import Exists, F, OuterRef, Prefetch
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -20,7 +21,7 @@ SHARED_STATUSES = (EventStatus.PUBLISHED, EventStatus.CLOSED, EventStatus.CANCEL
 
 
 def zone_timezone():
-    value = ZoneSettings.objects.values_list("timezone", flat=True).first() or "Asia/Kolkata"
+    value = ZoneSettings.objects.values_list("timezone", flat=True).first() or settings.TIME_ZONE
     return ZoneInfo(value)
 
 

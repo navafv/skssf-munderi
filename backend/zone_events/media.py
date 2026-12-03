@@ -2,13 +2,14 @@ import re
 from io import BytesIO
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject, StreamObject
 
-from organizations.logos import MAX_UPLOAD_BYTES, clean_image_variants
+from organizations.logos import clean_image_variants
 
 from .models import AssetKind
 
@@ -53,9 +54,10 @@ def validate_page_tree(root):
 
 def clean_pdf(source):
     source.seek(0)
-    data = source.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise ValidationError("Reference PDFs must be 2 MB or smaller.")
+    limit = settings.PORTAL_UPLOAD_MAX_BYTES
+    data = source.read(limit + 1)
+    if len(data) > limit:
+        raise ValidationError("Reference PDFs must be within the server’s file-size limit.")
     if not re.match(rb"%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)", data) or not data.rstrip().endswith(b"%%EOF"):
         raise ValidationError("Upload a valid PDF document.")
     try:

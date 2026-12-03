@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 
+from django.conf import settings as django_settings
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
@@ -298,14 +299,18 @@ class OrganizationLogo(APIView):
 class ZoneProfile(ZoneView):
     def get(self, request):
         zone = request.user.zone
-        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(zone=zone)
+        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(
+            zone=zone, timezone=django_settings.TIME_ZONE,
+        )
         return Response({"profile": ZoneSerializer(zone).data, "settings": ZoneSettingsSerializer(settings).data})
 
     @transaction.atomic
     def patch(self, request):
         actor = locked_zone_actor(request.user)
         zone = actor.zone
-        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(zone=zone)
+        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(
+            zone=zone, timezone=django_settings.TIME_ZONE,
+        )
         if not isinstance(request.data, Mapping):
             raise ValidationError("Provide profile or settings fields.")
         fields = ZoneSettingsSerializer.Meta.fields
@@ -333,7 +338,9 @@ class Branding(APIView):
         zone = Zone.objects.filter(singleton=True).first()
         if zone is None:
             return Response({})
-        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(zone=zone)
+        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(
+            zone=zone, timezone=django_settings.TIME_ZONE,
+        )
         return Response({
             "name": zone.name, "portal_title": settings.portal_title, "portal_description": settings.portal_description,
             "brand_color": settings.brand_color, "timezone": settings.timezone,

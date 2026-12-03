@@ -1,11 +1,22 @@
 import os
+import re
+from ipaddress import ip_address
 from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-load_dotenv(BASE_DIR.parent / ".env", interpolate=False)
+environment_file = os.getenv("DJANGO_ENV_FILE")
+if environment_file:
+    path = Path(environment_file)
+    if not path.is_absolute() or not path.is_file():
+        raise ImproperlyConfigured("DJANGO_ENV_FILE must point to an existing absolute file path.")
+    load_dotenv(path, interpolate=False)
+else:
+    load_dotenv(BASE_DIR.parent / ".env", interpolate=False)
 
 
 def env_list(name, default=""):
@@ -45,14 +56,59 @@ elif (
 ):
     raise ImproperlyConfigured("Set a strong, unique DJANGO_SECRET_KEY for production.")
 
+
+def valid_host(host):
+    bracketed = host.startswith("[") and host.endswith("]")
+    literal = host[1:-1] if bracketed else host
+    try:
+        address = ip_address(literal)
+        return bracketed == (address.version == 6)
+    except ValueError:
+        pass
+    return len(host) <= 253 and all(
+        re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+        for label in host.split(".")
+    )
+
+
+def absolute_path(name, default):
+    value = os.getenv(name, "").strip()
+    path = Path(value) if value else default
+    if not path.is_absolute():
+        raise ImproperlyConfigured(f"{name} must be an absolute directory path.")
+    resolved = path.resolve()
+    if resolved == Path(resolved.anchor) or (resolved.exists() and not resolved.is_dir()):
+        raise ImproperlyConfigured(f"{name} must point to a dedicated directory.")
+    return resolved
+
+
+APP_DOMAIN = os.getenv("DJANGO_APP_DOMAIN", "").strip().lower()
+if APP_DOMAIN and (not valid_host(APP_DOMAIN) or APP_DOMAIN == "portal.example.invalid"):
+    raise ImproperlyConfigured("Set DJANGO_APP_DOMAIN to the portal hostname.")
 LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", ",".join(LOCAL_HOSTS) if DEBUG else "")
+default_hosts = ",".join(LOCAL_HOSTS) if DEBUG else APP_DOMAIN
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", default_hosts)
+if not ALLOWED_HOSTS or any(not valid_host(host) for host in ALLOWED_HOSTS):
+    raise ImproperlyConfigured("Configure explicit hostnames in DJANGO_ALLOWED_HOSTS.")
 if DEBUG and any(host not in LOCAL_HOSTS for host in ALLOWED_HOSTS):
     raise ImproperlyConfigured("Development ALLOWED_HOSTS must be loopback hosts.")
-if not DEBUG and (not ALLOWED_HOSTS or any("*" in host for host in ALLOWED_HOSTS)):
-    raise ImproperlyConfigured("Configure explicit DJANGO_ALLOWED_HOSTS for production.")
+if APP_DOMAIN and APP_DOMAIN not in {host.lower() for host in ALLOWED_HOSTS}:
+    raise ImproperlyConfigured("Include DJANGO_APP_DOMAIN in DJANGO_ALLOWED_HOSTS.")
 
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
+for origin in CSRF_TRUSTED_ORIGINS:
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+        hostname = parsed.hostname or ""
+        origin_host = f"[{hostname}]" if ":" in hostname else hostname
+        origin_address = origin_host if port is None else f"{origin_host}:{port}"
+        if (parsed.scheme not in ({"http", "https"} if DEBUG else {"https"}) or not valid_host(origin_host)
+                or parsed.netloc.lower() != origin_address or port == 0
+                or origin != f"{parsed.scheme}://{parsed.netloc}"):
+            raise ValueError
+    except ValueError as error:
+        raise ImproperlyConfigured("Use exact HTTPS origins without paths in DJANGO_CSRF_TRUSTED_ORIGINS.") from error
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -102,17 +158,22 @@ ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
 POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "")
-if not DEBUG and not POSTGRES_PASSWORD:
+if not DEBUG and (not POSTGRES_PASSWORD.strip() or POSTGRES_PASSWORD == "CHANGE_ME"):
     raise ImproperlyConfigured("Set POSTGRES_PASSWORD for production.")
+POSTGRES_DB = os.getenv("POSTGRES_DB", "skssf_munderi")
+POSTGRES_USER = os.getenv("POSTGRES_USER", "skssf_munderi")
+if not POSTGRES_DB.strip() or not POSTGRES_USER.strip():
+    raise ImproperlyConfigured("Set a PostgreSQL database name and role.")
+POSTGRES_PORT = env_int("POSTGRES_PORT", 5432, 1, 65535)
 
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("POSTGRES_DB", "skssf_munderi"),
-        "USER": os.getenv("POSTGRES_USER", "skssf_munderi"),
+        "NAME": POSTGRES_DB,
+        "USER": POSTGRES_USER,
         "PASSWORD": POSTGRES_PASSWORD,
         "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
-        "PORT": os.getenv("POSTGRES_PORT", "5432"),
+        "PORT": POSTGRES_PORT,
         "CONN_MAX_AGE": env_int("DJANGO_DB_CONN_MAX_AGE", 0 if DEBUG else 60, 0, 300),
         "CONN_HEALTH_CHECKS": not DEBUG,
     }
@@ -136,19 +197,36 @@ REST_FRAMEWORK = {
 }
 
 LANGUAGE_CODE = "en"
-TIME_ZONE = "Asia/Kolkata"
+TIME_ZONE = os.getenv("DJANGO_ZONE_TIMEZONE", "Asia/Kolkata").strip()
+try:
+    ZoneInfo(TIME_ZONE)
+except (ZoneInfoNotFoundError, ValueError) as error:
+    raise ImproperlyConfigured("Set DJANGO_ZONE_TIMEZONE to an installed IANA timezone.") from error
 USE_I18N = True
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-DATA_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
+PORTAL_UPLOAD_MAX_BYTES = env_int("DJANGO_PORTAL_UPLOAD_MAX_BYTES", 2_097_152, 65_536, 2_097_152)
+DATA_UPLOAD_MAX_MEMORY_SIZE = env_int("DJANGO_REQUEST_MEMORY_BYTES", 2_621_440, 65_536, 3_145_728)
+LOGIN_ATTEMPT_WINDOW = env_int("DJANGO_LOGIN_WINDOW_SECONDS", 900, 60, 3600)
+LOGIN_NETWORK_LIMIT = env_int("DJANGO_LOGIN_NETWORK_LIMIT", 50, 5, 500)
+LOGIN_ACCOUNT_LIMIT = env_int("DJANGO_LOGIN_ACCOUNT_LIMIT", 8, 1, 50)
+PASSWORD_CHECK_LIMIT = env_int("DJANGO_PASSWORD_CHECK_LIMIT", 10, 1, 50)
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 500
 DATA_UPLOAD_MAX_NUMBER_FILES = 8
 
 STATIC_URL = "/static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
+STATIC_ROOT = absolute_path("DJANGO_STATIC_ROOT", BASE_DIR / "staticfiles")
 MEDIA_URL = "/media/"
-MEDIA_ROOT = BASE_DIR / "media"
+MEDIA_ROOT = absolute_path("DJANGO_MEDIA_ROOT", BASE_DIR / "media")
+PRIVATE_MEDIA_ROOT = absolute_path("DJANGO_PRIVATE_MEDIA_ROOT", BASE_DIR / "private-media")
+public_root = (BASE_DIR.parent / "frontend").resolve()
+roots = (STATIC_ROOT, MEDIA_ROOT, PRIVATE_MEDIA_ROOT, public_root)
+for index, left in enumerate(roots):
+    for right in roots[index + 1:]:
+        if left.is_relative_to(right) or right.is_relative_to(left):
+            raise ImproperlyConfigured("Static assets and upload directories must be separate.")
+
 
 CSRF_FAILURE_VIEW = "accounts.security.csrf_failure"
 SESSION_COOKIE_AGE = env_int("DJANGO_SESSION_COOKIE_AGE", 28800, 300, 86400)
@@ -168,13 +246,16 @@ SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"
 
 if not DEBUG:
+    status_log_level = os.getenv("DJANGO_STATUS_LOG_LEVEL", "WARNING").upper()
+    if status_log_level not in {"WARNING", "ERROR"}:
+        raise ImproperlyConfigured("DJANGO_STATUS_LOG_LEVEL must be WARNING or ERROR.")
     LOGGING = {
         "version": 1,
         "disable_existing_loggers": False,
         "filters": {"safe_status": {"()": "config.http.StatusLoggingFilter"}},
         "handlers": {"status": {"class": "logging.StreamHandler", "filters": ["safe_status"]}},
         "loggers": {
-            "django.request": {"handlers": ["status"], "level": "WARNING", "propagate": False},
-            "django.security": {"handlers": ["status"], "level": "WARNING", "propagate": False},
+            "django.request": {"handlers": ["status"], "level": status_log_level, "propagate": False},
+            "django.security": {"handlers": ["status"], "level": status_log_level, "propagate": False},
         },
     }
