@@ -1,6 +1,9 @@
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils.crypto import salted_hmac
+
+from organizations.models import OrganizationStatus
 
 
 class User(AbstractUser):
@@ -19,6 +22,8 @@ class User(AbstractUser):
     unit = models.ForeignKey(
         "organizations.Unit", on_delete=models.PROTECT, null=True, blank=True, related_name="accounts"
     )
+    must_change_password = models.BooleanField(default=False)
+    session_version = models.PositiveBigIntegerField(default=0)
     # Django's createsuperuser command provisions the Zone-side admin operator.
     REQUIRED_FIELDS = [*AbstractUser.REQUIRED_FIELDS, "role", "zone"]
 
@@ -58,3 +63,42 @@ class User(AbstractUser):
                 errors[field] = "Clear this organization because it does not match the selected role."
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def organization(self):
+        return getattr(self, self.role, None)
+
+    def has_active_organization(self):
+        organization = self.organization
+        if organization is None or organization.status != OrganizationStatus.ACTIVE:
+            return False
+        if self.role == self.Role.UNIT:
+            cluster = organization.cluster
+            return cluster.status == OrganizationStatus.ACTIVE and cluster.zone.status == OrganizationStatus.ACTIVE
+        if self.role == self.Role.CLUSTER:
+            return organization.zone.status == OrganizationStatus.ACTIVE
+        return True
+
+    def _get_session_auth_hash(self, secret=None):
+        return salted_hmac(
+            "accounts.User.session",
+            f"{self.password}:{self.session_version}",
+            secret=secret,
+            algorithm="sha256",
+        ).hexdigest()
+
+
+class AuditEvent(models.Model):
+    event = models.CharField(max_length=32)
+    actor = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    target = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
+class LoginAttempt(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    window = models.DateTimeField(db_index=True)
+    count = models.PositiveIntegerField(default=0)

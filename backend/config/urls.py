@@ -1,12 +1,20 @@
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
+from django.views.generic import RedirectView
+
+from accounts.auth_views import admin_login, admin_logout
 
 from .views import health
 
 urlpatterns = [
     path("api/health/", health, name="api-health"),
+    path("api/", include("accounts.urls")),
+    path("admin/login/", admin_login),
+    path("admin/logout/", admin_logout),
+    path("admin/password_change/", RedirectView.as_view(url="/account/password/")),
+    path("admin/password_change/done/", RedirectView.as_view(url="/account/password/")),
     path("admin/", admin.site.urls),
 ]
 

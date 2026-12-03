@@ -1,14 +1,16 @@
-import { ArrowRight, LayoutDashboard, LogIn, MapPinOff } from 'lucide-react'
+import { ArrowRight, LayoutDashboard, MapPinOff } from 'lucide-react'
 import { Link } from 'react-router'
+import { useAuth } from '../lib/auth'
 
 export function HomePage() {
+  const { user } = useAuth()
   return (
     <section className="hero">
       <div className="max-w-2xl">
         <h1>Munderi Zone Management Portal</h1>
         <p className="page-copy">A shared workspace for SKSSF Zone, Cluster and Unit teams.</p>
-        <Link className="button" to="/login">
-          Sign in <ArrowRight size={18} aria-hidden="true" />
+        <Link className="button" to={user ? '/dashboard' : '/login'}>
+          {user ? 'Open dashboard' : 'Sign in'} <ArrowRight size={18} aria-hidden="true" />
         </Link>
       </div>
     </section>
@@ -25,18 +27,12 @@ function MessagePage({ icon: Icon, title, children }) {
   )
 }
 
-export function LoginPage() {
-  return (
-    <MessagePage icon={LogIn} title="Sign in">
-      <p className="page-copy">Account sign-in will be available in a later release.</p>
-    </MessagePage>
-  )
-}
-
 export function DashboardPage() {
+  const { user } = useAuth()
   return (
     <MessagePage icon={LayoutDashboard} title="Dashboard">
-      <p className="page-copy">Your workspace will appear here once account access is available.</p>
+      <p className="page-copy">{user.organization.name} · <span className="capitalize">{user.role}</span></p>
+      {user.is_staff && <a className="button" href="/admin/">Django admin</a>}
     </MessagePage>
   )
 }

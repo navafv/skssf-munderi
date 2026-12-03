@@ -8,6 +8,9 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api/': { target: 'http://127.0.0.1:8000' },
+      "/admin/": { target: "http://127.0.0.1:8000" },
+      "/static/": { target: "http://127.0.0.1:8000" },
+      "/media/": { target: "http://127.0.0.1:8000" },
     },
   },
 })

@@ -12,7 +12,7 @@ The portal uses Python 3.12, Django 5.2 LTS, DRF, PostgreSQL and a React/Vite fr
 
 After migrating, run `python manage.py provision_zone --name "SKSSF Munderi Zone" --code munderi` from `backend/`. Repeating the command with the same code preserves the Zone and its settings. Phase 2 requires a fresh database or an empty Phase 1 user table because earlier accounts have no organization assignment.
 
-For Django admin access, run `python manage.py createsuperuser --role zone --zone <zone-id>` with the ID printed by provisioning. Enter the credentials at the prompts. In development, open `http://127.0.0.1:8000/admin/` directly. Django admin privileges are reserved for Zone accounts.
+From a private terminal, run `python manage.py provision_zone_admin --username YOUR_USERNAME` after provisioning the Zone. The command prints a temporary password once. Sign in through the Vite or production portal URL and replace it to access the dashboard and Django admin. Django admin retains organization management and read-only account inspection. Use the portal’s Accounts page for account changes.
 
 ## Production target
 
@@ -20,7 +20,7 @@ Use a single Ubuntu VPS. Set `DJANGO_ENV=production`, a fresh random `DJANGO_SEC
 
 - From `backend/`, apply migrations, run `python manage.py collectstatic --noinput`, and run Gunicorn with `gunicorn --bind 127.0.0.1:8000 config.wsgi:application`.
 - Build the frontend with `npm run build`. Serve `frontend/dist/` from Nginx, using `try_files $uri $uri/ /index.html;` for frontend routes.
-- Proxy `/api/` to Gunicorn with `proxy_pass http://127.0.0.1:8000;` so the path stays intact. Set `proxy_set_header Host $host;` and `proxy_set_header X-Forwarded-Proto $scheme;` in Nginx, and keep Gunicorn reachable only locally. Same-origin deployment needs no additional CSRF trusted origin.
+- Proxy `/api/` to Gunicorn with `proxy_pass http://127.0.0.1:8000;` so the path stays intact. Set `proxy_set_header Host $host;`, `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Real-IP $remote_addr;`. Keep Gunicorn reachable only locally. The API uses the overwritten client IP for sign-in rate limiting. Same-origin deployment needs no additional CSRF trusted origin.
 - For Django admin access, proxy `/admin/` with the same Gunicorn target and headers.
 - Serve `/static/` from `backend/staticfiles/`. Keep `backend/media/` writable by Django and outside the public web root until access rules are defined.
 
@@ -28,4 +28,4 @@ Use a single Ubuntu VPS. Set `DJANGO_ENV=production`, a fresh random `DJANGO_SEC
 
 `backend/config/` holds Django configuration and API routing. `backend/accounts/` owns the custom user model. `backend/organizations/` owns the Zone hierarchy, branding settings, wings and committee terms. Shared layout, styling and API access live in `frontend/src/`.
 
-Organizational records can be suspended or archived while keeping their relationships. Cluster membership links units to clusters for organizational purposes. Portal sign-in and role permission workflows belong to Phase 3.
+Organizational records can be suspended or archived while keeping their relationships. Cluster membership links units to clusters for organizational purposes. Phase 3 invalidates earlier Django sessions on upgrade.

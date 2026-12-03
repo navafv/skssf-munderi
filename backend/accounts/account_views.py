@@ -1,0 +1,165 @@
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from rest_framework import status
+from rest_framework.exceptions import NotAuthenticated, PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from organizations.models import Cluster, Unit, Zone
+
+from .models import User
+from .permissions import ZoneAccess
+from .security import audit, temporary_password
+from .serializers import AccountInput, AccountOutput
+
+ORGANIZATIONS = {User.Role.ZONE: Zone, User.Role.CLUSTER: Cluster, User.Role.UNIT: Unit}
+ACCOUNT_RELATIONS = ("zone", "cluster__zone", "unit__cluster__zone")
+
+
+def locked_zone_actor(user):
+    # Serialize administrative mutations, including simultaneous attempts to remove the last Zone account.
+    Zone.objects.select_for_update().get(pk=user.zone_id)
+    actor = User.objects.select_for_update().get(pk=user.pk)
+    if (
+        actor.session_version != user.session_version
+        or not actor.is_active
+        or not actor.has_active_organization()
+        or actor.must_change_password
+    ):
+        raise NotAuthenticated()
+    if actor.role != User.Role.ZONE:
+        raise PermissionDenied("Zone access is required.")
+    return actor
+
+
+def manageable_account(actor, pk):
+    target = get_object_or_404(User.objects.select_for_update(), pk=pk)
+    if (target.is_staff or target.is_superuser) and not actor.is_superuser:
+        raise PermissionDenied("Only a Django superuser can manage this account.")
+    return target
+
+
+def update_account(user, fields):
+    role = fields.pop("role", user.role)
+    organization_id = fields.pop("organization_id", getattr(user, f"{user.role}_id", None))
+    organization = ORGANIZATIONS[role].objects.filter(pk=organization_id).first()
+    if organization is None:
+        raise ValidationError({"organization_id": "Select a valid organization for this role."})
+    for field, value in fields.items():
+        setattr(user, field, value)
+    user.role = role
+    for field in ORGANIZATIONS:
+        setattr(user, field, organization if field == role else None)
+    if user.is_active and not user.has_active_organization():
+        raise ValidationError({"organization_id": "An active account requires an active organization."})
+
+
+def save_account(user):
+    try:
+        user.full_clean()
+    except DjangoValidationError as error:
+        raise ValidationError(error.message_dict) from error
+    user.save()
+
+
+class AccountListPagination(PageNumberPagination):
+    page_size = 20
+
+
+class ZoneAccountsView(APIView):
+    permission_classes = [ZoneAccess]
+
+
+class AccountList(ZoneAccountsView):
+    def get(self, request):
+        queryset = User.objects.select_related(*ACCOUNT_RELATIONS).order_by("username", "pk")
+        search = request.query_params.get("search", "").strip()[:150]
+        role = request.query_params.get("role", "")
+        active = request.query_params.get("active", "")
+        if role and role not in User.Role.values:
+            raise ValidationError({"role": "Select a valid role."})
+        if active and active not in {"true", "false"}:
+            raise ValidationError({"active": "Select a valid account status."})
+        if search:
+            queryset = queryset.filter(
+                Q(username__icontains=search) | Q(email__icontains=search)
+                | Q(first_name__icontains=search) | Q(last_name__icontains=search)
+            )
+        if role:
+            queryset = queryset.filter(role=role)
+        if active:
+            queryset = queryset.filter(is_active=(active == "true"))
+        paginator = AccountListPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        return paginator.get_paginated_response(AccountOutput(page, many=True).data)
+
+    @transaction.atomic
+    def post(self, request):
+        actor = locked_zone_actor(request.user)
+        supplied = AccountInput(data=request.data)
+        supplied.is_valid(raise_exception=True)
+        user = User()
+        update_account(user, dict(supplied.validated_data))
+        password = temporary_password(user)
+        save_account(user)
+        audit("account.created", actor=actor, target=user)
+        return Response(
+            {"account": AccountOutput(user).data, "temporary_password": password},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class AccountDetail(ZoneAccountsView):
+    @transaction.atomic
+    def patch(self, request, pk):
+        actor = locked_zone_actor(request.user)
+        target = manageable_account(actor, pk)
+        supplied = AccountInput(data=request.data, partial=True)
+        supplied.is_valid(raise_exception=True)
+        if not supplied.validated_data:
+            raise ValidationError("Provide at least one account field.")
+        if "role" in supplied.validated_data and supplied.validated_data["role"] != target.role:
+            if "organization_id" not in supplied.validated_data:
+                raise ValidationError({"organization_id": "Select an organization for the new role."})
+        before = (target.username, target.email, target.role, target.organization.pk, target.is_active)
+        update_account(target, dict(supplied.validated_data))
+        if before[2] == User.Role.ZONE and before[4] and (target.role != User.Role.ZONE or not target.is_active):
+            others = User.objects.filter(role=User.Role.ZONE, is_active=True).exclude(pk=target.pk)
+            others = others.exclude(Q(password="") | Q(password__startswith=UNUSABLE_PASSWORD_PREFIX))
+            if not others.exists():
+                raise ValidationError({"detail": "Keep at least one active administrative Zone account."})
+        after = (target.username, target.email, target.role, target.organization.pk, target.is_active)
+        if before != after:
+            target.session_version += 1
+        save_account(target)
+        event = "account.updated"
+        if before[4] != target.is_active:
+            event = "account.activated" if target.is_active else "account.suspended"
+        audit(event, actor=actor, target=target)
+        return Response(AccountOutput(target).data)
+
+
+class AccountPasswordReset(ZoneAccountsView):
+    @transaction.atomic
+    def post(self, request, pk):
+        actor = locked_zone_actor(request.user)
+        if pk == actor.pk:
+            raise ValidationError({"detail": "Use account settings to change your own password."})
+        target = manageable_account(actor, pk)
+        password = temporary_password(target)
+        target.session_version += 1
+        target.save(update_fields=("password", "must_change_password", "session_version"))
+        audit("account.password_reset", actor=actor, target=target)
+        return Response({"temporary_password": password})
+
+
+class AccountOrganizations(ZoneAccountsView):
+    def get(self, request):
+        return Response({
+            role: list(model.objects.order_by("name", "pk").values("id", "name", "code", "status"))
+            for role, model in ORGANIZATIONS.items()
+        })

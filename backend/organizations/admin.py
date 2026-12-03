@@ -1,6 +1,9 @@
 from django.contrib import admin
+from django.db.models import F, Q
 
-from .models import Cluster, CommitteeTerm, Unit, Wing, Zone, ZoneSettings
+from accounts.models import User
+
+from .models import Cluster, CommitteeTerm, OrganizationStatus, Unit, Wing, Zone, ZoneSettings
 
 
 class OrganizationAdmin(admin.ModelAdmin):
@@ -8,6 +11,22 @@ class OrganizationAdmin(admin.ModelAdmin):
     list_filter = ("status",)
     search_fields = ("name", "code", "contact_name", "contact_email")
     readonly_fields = ("created_at", "updated_at")
+
+    def save_model(self, request, obj, form, change):
+        revoke = False
+        if change and "status" in form.changed_data:
+            # The admin change form runs in a transaction. Share the Zone lock with account mutations.
+            Zone.objects.select_for_update().get(singleton=True)
+            previous = self.model.objects.get(pk=obj.pk).status
+            revoke = previous == OrganizationStatus.ACTIVE and obj.status != OrganizationStatus.ACTIVE
+        super().save_model(request, obj, form, change)
+        if revoke:
+            users = User.objects.all()
+            if isinstance(obj, Cluster):
+                users = users.filter(Q(cluster=obj) | Q(unit__cluster=obj))
+            elif isinstance(obj, Unit):
+                users = users.filter(unit=obj)
+            users.update(session_version=F("session_version") + 1)
 
 
 @admin.register(Zone)

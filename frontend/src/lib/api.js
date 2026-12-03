@@ -1,24 +1,29 @@
-// Keep requests and session cookies on the portal origin.
+export const SESSION_INVALID = 'portal:session-invalid'
+export const PASSWORD_REQUIRED = 'portal:password-required'
+
+function getCsrfToken() {
+  const cookie = document.cookie.split('; ').find((entry) => entry.startsWith('csrftoken='))
+  return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : null
+}
+
 export async function apiRequest(path, options = {}) {
   const url = new URL('/api/' + path.replace(/^\/+/, ''), window.location.origin)
   if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) {
     throw new TypeError('Expected an API path under /api/.')
   }
 
-  const { method = 'GET', body, headers, ...requestOptions } = options
+  const { method = 'GET', body, headers, notifySession = true, ...requestOptions } = options
   const requestHeaders = new Headers(headers)
   requestHeaders.set('Accept', 'application/json')
 
   if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method.toUpperCase())) {
-    const token = document.cookie.split('; ').find((cookie) => cookie.startsWith('csrftoken='))
-    if (token) {
-      requestHeaders.set('X-CSRFToken', decodeURIComponent(token.slice('csrftoken='.length)))
+    if (!getCsrfToken()) {
+      await apiRequest('auth/csrf/', { signal: requestOptions.signal, notifySession: false })
     }
+    const token = getCsrfToken()
+    if (token) requestHeaders.set('X-CSRFToken', token)
   }
-
-  if (body !== undefined) {
-    requestHeaders.set('Content-Type', 'application/json')
-  }
+  if (body !== undefined) requestHeaders.set('Content-Type', 'application/json')
 
   const response = await fetch(url, {
     ...requestOptions,
@@ -27,11 +32,19 @@ export async function apiRequest(path, options = {}) {
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'same-origin',
     mode: 'same-origin',
+    cache: 'no-store',
   })
 
   if (!response.ok) {
-    const error = new Error(`API request failed (${response.status}).`)
+    const details = await response.json().catch(() => null)
+    const fallback = response.status === 403 ? 'Access denied.' : `Request failed (${response.status}).`
+    const error = new Error(details?.detail || fallback)
     error.status = response.status
+    error.details = details
+    if (notifySession && response.status === 401) window.dispatchEvent(new Event(SESSION_INVALID))
+    if (notifySession && details?.code === 'password_change_required') {
+      window.dispatchEvent(new Event(PASSWORD_REQUIRED))
+    }
     throw error
   }
 
