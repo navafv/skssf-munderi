@@ -44,3 +44,9 @@ Schedule the idempotent reminder command hourly on the VPS. Use the deployment u
 ```
 
 The command uses the configured Zone timezone and the reminder rules in Notifications. Scheduled announcements and publication notifications become visible on time without cron.
+
+### Malayalam report PDFs
+
+Reports and My Reports use ReportLab 4.5.1 with HarfBuzz through `uharfbuzz`. The exporter embeds both licensed Noto Sans Malayalam faces from [the report font directory](backend/portal_updates/fonts/README.md). Keep those files with the backend deployment. No operating-system fonts, desktop rendering stack or external rendering service are required.
+
+Python 3.12 on Ubuntu x86-64/ARM64 and Windows x86-64 can use the published wheels in the existing requirements workflow. The standard Ubuntu wheel installation needs no additional PDF-specific system package. See the [manual fixture and verification steps](docs/malayalam-pdf-verification.md) for visual, wrapping and text extraction checks. Poppler is optional and only used for manual extraction verification.

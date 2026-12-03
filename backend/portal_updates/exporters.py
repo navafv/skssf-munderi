@@ -1,7 +1,7 @@
 from datetime import date, datetime
+from functools import partial
 from decimal import Decimal
 from io import BytesIO
-from xml.sax.saxutils import escape
 
 from rest_framework.exceptions import ValidationError
 
@@ -22,35 +22,38 @@ def text(value):
 
 
 def pdf(zone, meta, columns, rows):
+    try:
+        from .pdf_text import RENDER_LOCK, Typography
+    except (ImportError, OSError) as error:
+        raise ValidationError({"detail": "ReportLab or HarfBuzz is unavailable. Check the PDF dependencies."}) from error
+    with RENDER_LOCK:
+        return _report_pdf(zone, meta, columns, rows, Typography())
+
+
+def _report_pdf(zone, meta, columns, rows, typography):
     from reportlab.lib import colors
-    from reportlab.lib.enums import TA_LEFT
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.utils import ImageReader
-    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+    from reportlab.pdfgen.canvas import Canvas
+    from reportlab.platypus import LayoutError, LongTable, SimpleDocTemplate, Spacer, TableStyle
+
+    from .pdf_text import BOLD, REGULAR, ReportText
 
     header = metadata_rows(zone, meta)
-    # The built-in PDF font is WinAnsi. Fail explicitly instead of drawing missing glyphs or unshaped Malayalam.
-    try:
-        for row in [*header, columns, *rows]:
-            for value in row:
-                text(value).encode("cp1252")
-    except UnicodeEncodeError as error:
-        raise ValidationError({"detail": "PDF export requires a licensed Malayalam font and an integrated complex-script "
-                               "shaping pipeline for these characters. Download XLSX to retain the original Unicode text."}) from error
-
     stream = BytesIO()
     document = SimpleDocTemplate(stream, pagesize=landscape(A4) if len(columns) > 6 else A4,
                                  leftMargin=32, rightMargin=32, topMargin=65, bottomMargin=34,
                                  title=meta["title"], author=zone.name)
     green = colors.HexColor("#146447")
     ink = colors.HexColor("#16241d")
-    body = ParagraphStyle("ReportBody", fontName="Helvetica", fontSize=8, leading=11, textColor=ink, alignment=TA_LEFT)
-    white = ParagraphStyle("ReportHeader", parent=body, fontName="Helvetica-Bold", textColor=colors.white)
-    title = ParagraphStyle("Title", parent=body, fontSize=20, leading=25, textColor=green, spaceAfter=10)
+    body = ParagraphStyle("ReportBody", fontName=REGULAR, fontSize=8, leading=13, textColor=ink)
+    white = ParagraphStyle("ReportHeader", parent=body, fontName=BOLD, textColor=colors.white)
+    title = ParagraphStyle("Title", parent=body, fontName=BOLD, fontSize=20, leading=30, textColor=green, spaceAfter=10)
+    brand = ParagraphStyle("RunningHeader", parent=body, fontName=BOLD, fontSize=10, leading=16, textColor=green)
 
     def p(value, style=body):
-        return Paragraph(escape(text(value)).replace("\n", "<br/>"), style)
+        return ReportText(text(value), style, typography)
 
     table = LongTable([[p(col, white) for col in columns], *[[p(value) for value in row] for row in rows]],
                       colWidths=[document.width / len(columns)] * len(columns), repeatRows=1, splitInRow=1)
@@ -67,11 +70,15 @@ def pdf(zone, meta, columns, rows):
         except (OSError, ValueError):
             pass
 
+    brand_left = 64 if logo else 32
+    brand_name = zone.name.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    brand_line = ReportText(brand_name, brand, typography, single_line=True)
+    brand_line.wrap(document.pagesize[0] - brand_left - 32, 16)
+
     def page(canvas, doc):
         width, height = doc.pagesize
+        brand_line.drawOn(canvas, brand_left, height - 42)
         canvas.setFillColor(green)
-        canvas.setFont("Helvetica-Bold", 10)
-        canvas.drawString(64 if logo else 32, height - 34, zone.name)
         if logo:
             canvas.drawImage(logo, 32, height - 44, 24, 24, preserveAspectRatio=True, mask="auto")
         canvas.setFont("Helvetica", 8)
@@ -80,7 +87,10 @@ def pdf(zone, meta, columns, rows):
     story = [p(meta["title"], title)]
     story.extend(p(f"{key}: {text(value)}") for key, value in header if key not in {"Zone", "Report"})
     story.extend([Spacer(1, 12), table])
-    document.build(story, onFirstPage=page, onLaterPages=page)
+    try:
+        document.build(story, onFirstPage=page, onLaterPages=page, canvasmaker=partial(Canvas, pdfVersion=(1, 4)))
+    except LayoutError as error:
+        raise ValidationError({"detail": "The selected report cannot fit its PDF layout. Narrow the filters or use Excel."}) from error
     return stream.getvalue()
 
 
