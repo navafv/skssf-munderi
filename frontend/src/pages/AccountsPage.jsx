@@ -1,11 +1,11 @@
 import { KeyRound, Pencil, Plus, Search, ShieldCheck, ShieldOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { FormError } from '../components/AuthForm'
+import { OrganizationPicker } from '../components/OrganizationPicker'
 import { ConfirmDialog, RowActions } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, Loading, PageHeader, Pagination, SearchField, Select, Skeleton, Textarea } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, PageHeader, Pagination, SearchField, Select, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
-import { useData } from '../lib/useData'
 import { useAuth } from '../lib/auth'
 import { roleNames } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
@@ -63,30 +63,6 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
       </div>
     </form>
   </Card>
-}
-
-function OrganizationPicker({ role, selected, label, onSelect }) {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pickedName, setPickedName] = useState(label)
-  const options = useData('accounts/organizations/?' + new URLSearchParams({ role, search, page }), { delay: search ? 250 : 0 })
-  const rows = options.data?.results || []
-  return <div className="stack compact-stack">
-    <SearchField label="Find an organization" value={search} maxLength={150}
-      onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
-    <Select label="Organization" value={selected} required onChange={(event) => {
-      const item = rows.find((row) => String(row.id) === event.target.value)
-      if (item) setPickedName(item.name)
-      onSelect(event.target.value)
-    }}>
-      <option value="">Select an organization</option>
-      {selected && !rows.some((item) => String(item.id) === selected) && <option value={selected}>{pickedName || `Organization #${selected}`}</option>}
-      {rows.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code}){item.status === 'active' ? '' : ` · ${item.status}`}</option>)}
-    </Select>
-    {options.data?.count > 20 && <Pagination {...options.data} {...{ page }} onChange={setPage} />}
-    {!options.data && !options.error && <Loading label="Loading organizations…" />}
-    {options.error && <Button tone="secondary" onClick={options.reload}>Retry organization search</Button>}
-  </div>
 }
 
 export function AccountsPage({ scope }) {

@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useId } from 'react'
 import { roleNames } from '../lib/navigation'
+import { OrganizationPicker } from './OrganizationPicker'
 import { Alert, Badge, Button, Card, ErrorState, IconButton, Radio, SectionHeader, Select } from './ui'
 
 export const memberStatus = { active: 'success', inactive: 'warning', archived: 'neutral' }
@@ -14,21 +15,16 @@ export function startingScope(user, params) {
   const kind = params?.get('organization_type')
   const id = params?.get('organization_id')
   if (user.role === 'zone' && Object.hasOwn(roleNames, kind) && id) return { kind, id }
-  return { kind: user.role, id: String(user.organization.id) }
+  return { kind: user.role, id: String(user.organization.id), name: user.organization.name }
 }
 
-export function OrganizationSelect({ scope, organizations, onChange }) {
+export function OrganizationSelect({ scope, onChange }) {
   return <div className="form-grid">
     <Select label="Organization type" value={scope.kind} onChange={(event) => {
-      const kind = event.target.value
-      onChange({ kind, id: String(organizations[kind]?.[0]?.id ?? '') })
+      onChange({ kind: event.target.value, id: '' })
     }}>{Object.entries(roleNames).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</Select>
-    <Select label="Organization" value={scope.id} required onChange={(event) => onChange({ ...scope, id: event.target.value })}>
-      <option value="">Select an organization</option>
-      {(organizations[scope.kind] ?? []).map((item) => <option value={item.id} key={item.id}>
-        {item.name} ({item.code}){item.status === 'active' ? '' : ` · ${item.status}`}
-      </option>)}
-    </Select>
+    <OrganizationPicker key={scope.kind} role={scope.kind} selected={scope.id} label={scope.name}
+      onSelect={(id) => onChange({ kind: scope.kind, id })} />
   </div>
 }
 

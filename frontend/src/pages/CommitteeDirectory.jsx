@@ -18,7 +18,6 @@ function Directory() {
   const [params] = useSearchParams()
   const zone = user.role === 'zone'
   const config = useData('committees/options/')
-  const organizations = useData(zone ? 'accounts/organizations/' : null)
   const [scope, setScope] = useState(() => startingScope(user, params))
   const [mode, setMode] = useState('cards')
   const [filters, setFilters] = useState(() => ({ page: 1, sort: 'designation', term: params.get('term') || '' }))
@@ -28,8 +27,7 @@ function Directory() {
     ...filters, ...scopeQuery(scope), term: termId,
   }) : null)
   if (config.error) return <CommitteeError error={config.error} retry={config.reload} />
-  if (organizations.error) return <CommitteeError error={organizations.error} retry={organizations.reload} />
-  if (!config.data || zone && !organizations.data) return <Skeleton label="Loading committee workspace…" />
+  if (!config.data) return <Skeleton label="Loading committee workspace…" />
   const options = config.data
   const groups = new Map()
   for (const member of data?.results ?? []) {
@@ -54,7 +52,7 @@ function Directory() {
           <Button icon={Copy} tone="secondary" to={scopeLink('/committees/transition', scope)}>Copy from previous term</Button>}
         {zone && <><Button icon={Settings} tone="secondary" to="/committees/terms">Terms</Button><Button tone="secondary" to="/committees/designations">Designations</Button></>}
       </>} />
-    {zone && <Card><OrganizationSelect scope={scope} organizations={organizations.data} onChange={(next) => {
+    {zone && <Card><OrganizationSelect scope={scope} onChange={(next) => {
       setScope(next)
       setFilters((previous) => ({ ...previous, page: 1 }))
     }} /></Card>}

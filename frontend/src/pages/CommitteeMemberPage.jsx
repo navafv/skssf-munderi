@@ -92,21 +92,20 @@ export function CommitteeMemberFormPage() {
   const { user } = useAuth()
   const record = useData(id ? memberPath(id) : null)
   const config = useData('committees/options/')
-  const organizations = useData(!id && user.role === 'zone' ? 'accounts/organizations/' : null)
-  for (const result of [record, config, organizations]) {
+  for (const result of [record, config]) {
     if (result.error) return <CommitteeError error={result.error} retry={result.reload} />
   }
-  if (!config.data || id && !record.data || !id && user.role === 'zone' && !organizations.data)
+  if (!config.data || id && !record.data)
     return <Skeleton label="Loading member form…" />
   const member = record.data
   const term = config.data.terms.find((item) => item.id === (member?.term ?? config.data.active_term))
   const editable = term?.status === 'active' && member?.status !== 'archived'
   if (!editable) return <Alert tone="warning">An active term is required to manage committee members. <Button to={id ? memberLink(id) : '/committees'} tone="quiet">Go back</Button></Alert>
   return <MemberForm key={id || 'create'} member={member} options={config.data} {...{ term }}
-    initialScope={member?.organization ?? startingScope(user, params)} organizations={organizations.data} />
+    initialScope={member?.organization ?? startingScope(user, params)} canSelectOrganization={!id && user.role === 'zone'} />
 }
 
-function MemberForm({ member, options, term, initialScope, organizations }) {
+function MemberForm({ member, options, term, initialScope, canSelectOrganization }) {
   const toast = useToast()
   const navigate = useNavigate()
   const [scope, setScope] = useState(initialScope)
@@ -163,7 +162,7 @@ function MemberForm({ member, options, term, initialScope, organizations }) {
       actions={<Button tone="secondary" to={member ? memberLink(member.id) : scopeLink('/committees', scope)} icon={ArrowLeft}>Back</Button>} />
     <Card><form className="stack" onSubmit={onSubmit}>
       <FormError error={error} />
-      {organizations && <OrganizationSelect scope={scope} organizations={organizations} onChange={(value) => {
+      {canSelectOrganization && <OrganizationSelect scope={scope} onChange={(value) => {
         if (value.kind !== scope.kind) update('positions', [emptyPosition])
         setScope(value)
       }} />}

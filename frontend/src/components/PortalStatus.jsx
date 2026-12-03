@@ -17,8 +17,10 @@ export function PortalStatus() {
     window.addEventListener('offline', network)
     const onPrompt = (event) => { event.preventDefault(); setInstall(event) }
     const installed = () => { setStandalone(true); setInstall(null) }
-    window.addEventListener('beforeinstallprompt', onPrompt)
-    window.addEventListener('appinstalled', installed)
+    if (import.meta.env.PROD) {
+      window.addEventListener('beforeinstallprompt', onPrompt)
+      window.addEventListener('appinstalled', installed)
+    }
     return () => {
       window.removeEventListener('online', network); window.removeEventListener('offline', network)
       window.removeEventListener('beforeinstallprompt', onPrompt); window.removeEventListener('appinstalled', installed)

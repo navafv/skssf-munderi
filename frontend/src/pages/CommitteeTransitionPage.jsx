@@ -18,7 +18,6 @@ export function CommitteeTransitionPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const config = useData('committees/options/')
-  const organizations = useData(user.role === 'zone' ? 'accounts/organizations/' : null)
   const [scope, setScope] = useState(() => startingScope(user, params))
   const [previous, setPrevious] = useState('')
   const [selected, setSelected] = useState({})
@@ -84,15 +83,15 @@ export function CommitteeTransitionPage() {
     })
   }
 
-  if (config.error || organizations.error) return <CommitteeError error={config.error || organizations.error} retry={config.error ? config.reload : organizations.reload} />
-  if (!config.data || user.role === 'zone' && !organizations.data) return <Skeleton label="Loading transition workspace…" />
+  if (config.error) return <CommitteeError error={config.error} retry={config.reload} />
+  if (!config.data) return <Skeleton label="Loading transition workspace…" />
   if (!active) return <Alert tone="warning">Activate a committee term before copying members. <Button to={back} tone="quiet">Back to committees</Button></Alert>
   const previousTerms = config.data.terms.filter((term) => ['closed', 'archived'].includes(term.status) && term.start_date < active.start_date)
   return <section className="stack">
     <PageHeader title="Copy committee members" description={`Destination term: ${active.name}`}
       actions={<Button to={back} tone="secondary" icon={ArrowLeft}>Directory</Button>} />
     {previousTerms.length ? <Card className="stack">
-      {organizations.data && <OrganizationSelect scope={scope} organizations={organizations.data} onChange={(next) => changeSource(() => setScope(next))} />}
+      {user.role === 'zone' && <OrganizationSelect scope={scope} onChange={(next) => changeSource(() => setScope(next))} />}
       <Select label="Source term" value={previous} onChange={(event) => {
         const value = event.target.value
         changeSource(() => setPrevious(value))
