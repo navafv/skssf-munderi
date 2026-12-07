@@ -57,7 +57,7 @@ function ConfigList({ section }) {
   const meta = sections[section]
   const policy = isPolicy(section)
   const period = section === 'periods'
-  const options = useData(period ? 'activity-config/options/' : null)
+  const options = useData(period ? 'activity-config/options/?families=terms' : null)
   const [filters, setFilters] = useState({ page: 1 })
   const { data, error, reload } = useData(configApi(section) + '?' + new URLSearchParams(filters))
   const columns = [

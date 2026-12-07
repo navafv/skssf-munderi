@@ -59,6 +59,8 @@ sudo install -o root -g root -m 0600 deploy/maintenance.conf.example /etc/skssf/
 
 ## Stage a release and initialize
 
+C7 is supplied without an approved frontend lockfile. Complete the [frontend dependency verification](../CORRECTION_C7.md#dependency-reproducibility) and place the approved `package-lock.json` in the release's `frontend/` directory before running the staging commands. Use the exact Node.js and npm versions recorded during that verification.
+
 In the examples, choose an ID with letters, numbers, underscores or hyphens. Keep the virtual environment at its final absolute path. Extract the source as an ordinary deployment operator and copy the contents of the project root (including example files) into the prepared release directory. Avoid copying a local .env or existing dependency or build directories.
 
 ~~~sh
@@ -72,12 +74,11 @@ python3.12 -m venv "$release/.venv"
 "$release/.venv/bin/python" -m pip freeze > "$release/.deploy-requirements.lock"
 (
   cd "$release/frontend"
-  npm install
-  npm run build
+  test -f package-lock.json && npm ci && npm run build
 )
 ~~~
 
-The first build creates a package-lock.json. Keep it, the Python dependency snapshot and the exact release source in protected release records. Use npm ci when the matching lockfile is available. For later releases review changes to the lockfiles before staging. The frontend build uses root-relative assets and /api/ on the current origin. The Vite development proxy is for local use.
+Keep the approved frontend lockfile, Python dependency snapshot and exact release source in protected release records. Update and review the frontend lockfile in staging when changing dependencies intentionally. The frontend build uses root-relative assets and /api/ on the current origin. The Vite development proxy is for local use.
 
 ~~~sh
 sudo chown -R root:root "$release"

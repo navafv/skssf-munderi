@@ -15,7 +15,7 @@ Django 5.2 LTS, Django REST Framework and PostgreSQL power the same-origin React
    python manage.py runserver 127.0.0.1:8000
    ~~~
 
-3. From frontend/ use an even-numbered Node.js LTS release version 22.12 or newer and run npm install and npm run dev. Open the loopback URL shown by Vite, sign in with the one-time password and change it immediately. Keep initial provisioning output in a private terminal. Vite forwards /api/, /admin/ and /static/ to Django, so open /admin/ from the same Vite origin if needed.
+3. From frontend/ use a maintained even-numbered Node.js LTS version 22.12 or newer. For local exploration, `npm install` resolves the manifest ranges. For a reproducible install, follow the [C7 lockfile verification procedure](CORRECTION_C7.md#dependency-reproducibility) and use `npm ci` with the approved lockfile. Run `npm run dev`. Open the loopback URL shown by Vite, sign in with the one-time password and change it immediately. Keep initial provisioning output in a private terminal. Vite forwards /api/, /admin/ and /static/ to Django, so open /admin/ from the same Vite origin if needed.
 
 ## Production
 
@@ -26,3 +26,5 @@ Django 5.2 LTS, Django REST Framework and PostgreSQL power the same-origin React
 - [Malayalam PDF rendering fixture and instructions](docs/malayalam-pdf-verification.md)
 
 The liveness endpoint GET /api/health/ confirms the Django process responds. Use a signed-in data page to verify the database and application workflows. Keep both upload roots private. On existing installations, back up PostgreSQL and uploads together before applying the preserved migration history.
+
+[Activity configuration choice API contracts](docs/activity-configuration-api.md)

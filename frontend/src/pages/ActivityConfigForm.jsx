@@ -14,13 +14,14 @@ import { OptionList } from '../components/ui'
 
 export function ActivityConfigFormPage() {
   const { section, id } = useParams()
-  const options = useData(section === 'periods' || (section === 'scoring' && !id) ? 'activity-config/options/' : null)
+  const families = section === 'periods' ? 'terms' : section === 'scoring' && !id ? 'wings,categories' : null
+  const options = useData(families ? 'activity-config/options/?' + new URLSearchParams({ families }) : null)
   const record = useData(id ? configApi(section, id) : null)
   if (options.error || record.error) {
     const source = options.error ? options : record
     return <ConfigError error={source.error} reload={source.reload} />
   }
-  if ((section === 'periods' || (section === 'scoring' && !id)) && !options.data || id && !record.data)
+  if ((families && !options.data) || (id && !record.data))
     return <Skeleton label="Loading configuration form…" />
   if (record.data && !isPolicy(section) &&
     (record.data.status === 'archived' || section === 'periods' && record.data.status !== 'open')) {

@@ -18,7 +18,7 @@ from organizations.views import paginate
 from .models import ActivityType, CategoryStatus, EventCategory, PeriodStatus, PeriodType, Policy, PolicyKind, PolicyRevision, ReportingPeriod
 from .serializers import CategorySerializer, PeriodSerializer, PolicyCreateInput, PolicyRevisionInput, WingSerializer
 from .services import (
-    ELIGIBILITY_TYPES, TARGET_MODES, effective_submission_settings, eligible_querysets, resolve_scoring,
+    ELIGIBILITY_TYPES, TARGET_MODES, effective_submission_settings, resolve_scoring,
     resolve_submission, validated_settings, with_current_revision,
 )
 
@@ -281,14 +281,21 @@ class PolicyHistory(ZoneConfigView):
 
 class AdminOptions(ZoneConfigView):
     def get(self, request):
-        eligible = eligible_querysets(request.query_params.get("eligibility", "both"))
-        return Response({
-            "terms": list(CommitteeTerm.objects.values("id", "name", "start_date", "end_date", "status")),
-            "wings": list(Wing.objects.filter(is_active=True).values("id", "name", "code")),
-            "categories": list(EventCategory.objects.filter(status=CategoryStatus.ACTIVE).values("id", "name", "code")),
-            "eligible": {kind: list(queryset.values("id", "name", "code")) for kind, queryset in eligible.items()},
-            "eligibility_types": ELIGIBILITY_TYPES, "target_modes": TARGET_MODES,
-        })
+        params = request.query_params
+        if "eligibility" in params:
+            raise ValidationError({"eligibility": "Use the paginated event eligible-organizations endpoint."})
+        raw = params.get("families", "terms,wings,categories")
+        families = {part.strip() for part in raw.split(",")} if len(raw) <= 100 else set()
+        if len(params.getlist("families")) > 1 or not families or families - {"terms", "wings", "categories"}:
+            raise ValidationError({"families": "Supply one comma-separated list of terms, wings, or categories."})
+        options = {}
+        if "terms" in families:
+            options["terms"] = list(CommitteeTerm.objects.values("id", "name", "start_date", "end_date", "status"))
+        if "wings" in families:
+            options["wings"] = list(Wing.objects.filter(is_active=True).values("id", "name", "code"))
+        if "categories" in families:
+            options["categories"] = list(EventCategory.objects.filter(status=CategoryStatus.ACTIVE).values("id", "name", "code"))
+        return Response(options)
 
 
 class Choices(APIView):
