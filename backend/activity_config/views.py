@@ -96,7 +96,10 @@ class RecordList(ZoneConfigView):
 class RecordDetail(ZoneConfigView):
     def get(self, request, section, pk):
         record = get_object_or_404(records(section), pk=pk)
-        return Response(RECORDS[section][1](record).data)
+        data = RECORDS[section][1](record).data
+        if section == "periods":
+            data["term_locked"] = record.term_is_locked()
+        return Response(data)
 
     @transaction.atomic
     def patch(self, request, section, pk):

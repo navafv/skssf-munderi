@@ -36,7 +36,7 @@ from .serializers import (
 )
 from .services import (
     audit_changes, audit_event, classification_snapshot, create_assignments, editable_values, event_zone, preview_publication,
-    recipient_plan, store_event, targets, visible_events, zone_timezone,
+    recipient_plan, store_event, targets, validate_classification_dates, visible_events, zone_timezone,
 )
 
 
@@ -277,8 +277,10 @@ class DuplicateEvent(ZoneEventView):
         supplied = DuplicateInput(data=request.data)
         supplied.is_valid(raise_exception=True)
         fields = {**editable_values(source), **supplied.validated_data, "scheduled_at": None}
-        # A duplicate stays a draft until dates, configuration and recipients are revalidated.
-        record = Event.objects.create(**fields, duplicated_from=source)
+        # A duplicate may keep historical configuration as a draft, but its linked dates must still fit.
+        record = Event(**fields, duplicated_from=source)
+        validate_classification_dates(record, zone_timezone())
+        record.save()
         EventAsset.objects.bulk_create([
             EventAsset(event=record, kind=asset.kind, file=asset.file.name, thumbnail=asset.thumbnail.name,
                        title=asset.title, caption=asset.caption, display_order=asset.display_order, zone_only=asset.zone_only)

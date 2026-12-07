@@ -83,8 +83,6 @@ class TermConfiguration(ZoneCommitteeView):
         for name, value in serializer.validated_data.items():
             setattr(term, name, value)
         validate_instance(term)
-        if term.members.filter(Q(joined_on__lt=term.start_date) | Q(joined_on__gt=term.end_date)).exists():
-            raise ValidationError({"detail": "The dates must still include all recorded joining dates."})
         term.save()
         config_audit(actor, "term_updated", term, fields=sorted(serializer.validated_data))
         return Response(TermSerializer(term).data)

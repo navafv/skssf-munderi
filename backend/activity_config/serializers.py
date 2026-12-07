@@ -82,18 +82,14 @@ class PeriodSerializer(StrictInput, serializers.ModelSerializer):
 
     def validate(self, data):
         existing = self.instance
-        term = data.get("term", getattr(existing, "term", None))
-        kind = data.get("period_type", getattr(existing, "period_type", None))
-        start = data.get("start_date", getattr(existing, "start_date", None))
-        end = data.get("end_date", getattr(existing, "end_date", None))
-        if end < start:
-            raise serializers.ValidationError({"end_date": "The end date must be on or after the start date."})
-        if not term.start_date <= start <= end <= term.end_date:
-            raise serializers.ValidationError({"start_date": "Both dates must fall inside the selected committee term."})
-        # Reporting period and term writers share the Zone transaction lock.
-        peers = ReportingPeriod.objects.filter(term=term, period_type=kind, start_date__lte=end, end_date__gte=start)
-        if peers.exclude(pk=getattr(existing, "pk", None)).exists():
-            raise serializers.ValidationError({"start_date": "A period of the same type overlaps these dates in this term."})
+        values = {name: data.get(name, getattr(existing, name, None))
+                  for name in ("term", "period_type", "start_date", "end_date")}
+        proposed = ReportingPeriod(pk=getattr(existing, "pk", None), **values)
+        # Configuration writers validate and save under the shared Zone lock.
+        try:
+            proposed.clean()
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.message_dict) from error
         return data
 
 

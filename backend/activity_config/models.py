@@ -1,5 +1,7 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 
+from organizations.date_integrity import check_event_and_activity_dates
 from organizations.models import TimestampedRecord
 from organizations.validators import validate_brand_color
 
@@ -63,6 +65,48 @@ class ReportingPeriod(TimestampedRecord):
 
     def __str__(self):
         return self.name
+
+    def linked_records(self):
+        return (
+            ("events", self.event_set.all()),
+            ("activity reports", self.activity_set.all()),
+            ("points transactions", self.pointstransaction_set.all()),
+        )
+
+    def term_is_locked(self):
+        return any(records.exists() for _, records in self.linked_records())
+
+    def clean(self):
+        super().clean()
+        start, end = self.start_date, self.end_date
+        if not (self.term_id and start and end):
+            return
+        if end < start:
+            raise ValidationError({"end_date": "The end date must be on or after the start date."})
+
+        previous = None
+        if self.pk:
+            previous = ReportingPeriod.objects.filter(pk=self.pk).values_list("term_id", "start_date", "end_date").first()
+        if previous and self.term_id != previous[0] and self.term_is_locked():
+            raise ValidationError({"term": "Linked events, activity reports or points transactions protect this term. "
+                                    "Create a new reporting period for a different committee term."})
+        if not self.term.start_date <= start <= end <= self.term.end_date:
+            raise ValidationError({"start_date": "Both dates must fall inside the selected committee term."})
+
+        peers = ReportingPeriod.objects.filter(term_id=self.term_id, period_type=self.period_type,
+                                              start_date__lte=end, end_date__gte=start)
+        if peers.exclude(pk=self.pk).exists():
+            raise ValidationError({"start_date": "A period of the same type overlaps these dates in this term."})
+
+        if previous and (start, end) != previous[1:]:
+            for category, records in self.linked_records():
+                if records.exclude(term_id=self.term_id).exists():
+                    raise ValidationError({"term": f"Linked {category} use a different term. "
+                                            "Review the existing records before changing the period dates."})
+            errors = {}
+            check_event_and_activity_dates(errors, start, end, self.event_set.all(), self.activity_set.all())
+            if errors:
+                raise ValidationError(errors)
 
 
 class PolicyKind(models.TextChoices):

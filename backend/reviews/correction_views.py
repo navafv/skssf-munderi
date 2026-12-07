@@ -12,7 +12,7 @@ from activities.media import cleanup_after_commit, cleanup_files, private_downlo
 from activities.models import SubmissionStatus as State
 from activities.output import activity_data
 from activities.serializers import AddMediaInput, EditMediaInput, VersionInput
-from activities.services import DraftConflict, submission_checks
+from activities.services import DraftConflict, activity_date_issues, submission_checks
 from committees.services import lock_actor
 from zone_events.organization import OrganizationEventAccess
 
@@ -84,6 +84,12 @@ class Correction(Local):
 def correction_preview(record, draft, window, assets):
     evidence = evidence_record(record, draft.content, assets)
     checks = submission_checks(evidence, record.submission_snapshot, window, frozen=True)
+    if not record.event_id:
+        issues = activity_date_issues(evidence)
+        if record.reporting_period_id and record.reporting_period.term_id != record.term_id:
+            issues["reporting_period"] = "The reporting period no longer belongs to the activity's committee term."
+        checks.append({"label": "Current committee term and reporting period", "ready": not issues,
+                       "message": " ".join(dict.fromkeys(issues.values()))})
     return checks, all(item["ready"] for item in checks)
 
 

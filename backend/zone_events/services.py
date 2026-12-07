@@ -29,6 +29,10 @@ def event_zone(event):
     return ZoneInfo(event.publication_timezone) if event.publication_timezone else zone_timezone()
 
 
+def event_dates(event, local_zone):
+    return event.start_at.astimezone(local_zone).date(), event.end_at.astimezone(local_zone).date()
+
+
 def visible_events(actor, *, detail=False, now=None):
     queryset = Event.objects.select_related("wing", "category", "term", "reporting_period")
     assets = EventAsset.objects.filter(removed_at__isnull=True)
@@ -50,6 +54,15 @@ def visible_events(actor, *, detail=False, now=None):
     return queryset.prefetch_related(Prefetch("assets", queryset=assets, to_attr="visible_assets"))
 
 
+def validate_classification_dates(event, local_zone):
+    start, end = event_dates(event, local_zone)
+    if not event.term.start_date <= start <= end <= event.term.end_date:
+        raise ValidationError({"term": "Both event dates must fall inside the committee term in the Zone timezone."})
+    period = event.reporting_period
+    if period and (period.term_id != event.term_id or not period.start_date <= start <= end <= period.end_date):
+        raise ValidationError({"reporting_period": "Select a period of the same term that contains both event dates."})
+
+
 def validate_dates(event, local_zone, *, publishing=False):
     if event.end_at < event.start_at:
         raise ValidationError({"end_at": "The event cannot end before it starts."})
@@ -57,18 +70,12 @@ def validate_dates(event, local_zone, *, publishing=False):
         raise ValidationError({"deadline_at": "The deadline must be on or after both submission opening and event end."})
     if event.scheduled_at and event.scheduled_at > event.submission_opens_at:
         raise ValidationError({"scheduled_at": "Scheduled visibility must be on or before submission opening."})
-    start = event.start_at.astimezone(local_zone).date()
-    end = event.end_at.astimezone(local_zone).date()
-    if not event.term.start_date <= start <= end <= event.term.end_date:
-        raise ValidationError({"term": "Both event dates must fall inside the committee term in the Zone timezone."})
+    validate_classification_dates(event, local_zone)
     if event.term.status in {CommitteeTermStatus.CLOSED, CommitteeTermStatus.ARCHIVED}:
         raise ValidationError({"term": "Select a draft or active committee term."})
     period = event.reporting_period
-    if period and (
-        period.term_id != event.term_id or period.status != PeriodStatus.OPEN
-        or not period.start_date <= start <= end <= period.end_date
-    ):
-        raise ValidationError({"reporting_period": "Select an open period of the same term that contains both event dates."})
+    if period and period.status != PeriodStatus.OPEN:
+        raise ValidationError({"reporting_period": "Select an open reporting period."})
     if event.category.status != CategoryStatus.ACTIVE:
         raise ValidationError({"category": "Select an active event category."})
     if event.wing_id and not event.wing.is_active:

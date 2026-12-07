@@ -4,7 +4,7 @@ import { FormError } from '../components/AuthForm'
 import { CommitteeError } from '../components/CommitteeFields'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Badge, Button, Card, Checkbox, DataTable, DateInput, EmptyState, Input, PageHeader, SectionHeader, Skeleton, Textarea } from '../components/ui'
+import { Alert, Badge, Button, Card, Checkbox, DataTable, DateInput, EmptyState, Input, PageHeader, SectionHeader, Skeleton, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { roleNames } from '../lib/navigation'
 import { useData } from '../lib/useData'
@@ -31,7 +31,8 @@ function CommitteeConfig({ mode }) {
   const [decision, setDecision] = useState(null)
   const [failure, setFailure] = useState(null)
   const { busy, submit } = useSubmission()
-  const { confirm, dialog } = useUnsaved(Boolean(editor && JSON.stringify(editor.initial) !== JSON.stringify(draft)))
+  const dirty = Boolean(editor && JSON.stringify(editor.initial) !== JSON.stringify(draft))
+  const { confirm, dialog } = useUnsaved(dirty)
   const terms = mode === 'terms'
   const label = terms ? 'term' : 'designation'
   const template = terms ? termDraft : designationDraft
@@ -48,10 +49,14 @@ function CommitteeConfig({ mode }) {
 
   function save(event) {
     event.preventDefault()
+    if (terms && editor.id && !dirty) return
     submit(async () => {
       setFailure(null)
       try {
-        await apiRequest(`committees/${mode}/${editor.id ? `${editor.id}/` : ''}`, { method: editor.id ? 'PATCH' : 'POST', body: draft })
+        const body = terms && editor.id
+          ? Object.fromEntries(Object.entries(draft).filter(([field, value]) => value !== editor.initial[field]))
+          : draft
+        await apiRequest(`committees/${mode}/${editor.id ? `${editor.id}/` : ''}`, { method: editor.id ? 'PATCH' : 'POST', body })
         setEditor(null); reload(); toast({ message: terms ? 'Committee term saved.' : 'Designation saved.' })
       } catch (exception) { setFailure(exception) }
     })
@@ -101,10 +106,15 @@ function CommitteeConfig({ mode }) {
         <FormError error={failure} />
         <Input label="Name" required maxLength={150} value={draft.name} onChange={(event) => update('name', event.target.value)} />
         <Textarea label="Description" maxLength={6000} value={draft.description} onChange={(event) => update('description', event.target.value)} />
-        {terms ? <div className="form-grid">
-          <DateInput label="Start date" required value={draft.start_date} onChange={(event) => update('start_date', event.target.value)} />
-          <DateInput label="End date" required value={draft.end_date} min={draft.start_date || undefined} onChange={(event) => update('end_date', event.target.value)} />
-        </div> : <>
+        {terms ? <>
+          {editor.id && <Alert>Term dates must include linked member joining dates, reporting periods, events and independent activity dates.</Alert>}
+          <div className="form-grid">
+            <DateInput label="Start date" required value={draft.start_date} max={draft.end_date || undefined}
+              onChange={(event) => update('start_date', event.target.value)} />
+            <DateInput label="End date" required value={draft.end_date} min={draft.start_date || undefined}
+              onChange={(event) => update('end_date', event.target.value)} />
+          </div>
+        </> : <>
           <Input label="Display order" type="number" min={0} max={2147483647} required
             value={draft.display_order} onChange={(event) => update('display_order', event.target.value)} />
           <fieldset className="actions"><legend>Applicable organization types</legend>
@@ -118,7 +128,7 @@ function CommitteeConfig({ mode }) {
           </div>
         </>}
         <div className="actions">
-          <Button type="submit" busy={busy}>Save {label}</Button>
+          <Button type="submit" busy={busy} disabled={Boolean(terms && editor.id && !dirty)}>Save {label}</Button>
           <Button tone="secondary" disabled={busy} onClick={() => confirm(() => { setEditor(null); setFailure(null) })}>Cancel</Button>
         </div>
       </form>

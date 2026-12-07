@@ -130,6 +130,12 @@ def classification_issues(record, *, require_selection):
         record.reporting_period.term_id != record.term_id or record.reporting_period.status != PeriodStatus.OPEN
     ):
         issues["reporting_period"] = "Select an open reporting period in the chosen term."
+    issues.update(activity_date_issues(record))
+    return issues
+
+
+def activity_date_issues(record):
+    issues = {}
     for field in ("start_date", "end_date"):
         date = getattr(record, field)
         if not date:

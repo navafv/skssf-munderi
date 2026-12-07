@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
 
+from .date_integrity import add_conflict, check_event_and_activity_dates, date_conflicts
 from .validators import validate_brand_color, validate_timezone
 
 
@@ -141,10 +142,17 @@ class CommitteeTerm(TimestampedRecord):
 
     def clean(self):
         super().clean()
-        if self.pk and self.start_date and self.end_date and self.reporting_periods.filter(
-            models.Q(start_date__lt=self.start_date) | models.Q(end_date__gt=self.end_date)
-        ).exists():
-            raise ValidationError({"start_date": "The term must still contain every referenced reporting period."})
+        if not (self.pk and self.start_date and self.end_date):
+            return
+        start, end = self.start_date, self.end_date
+        errors = {}
+        add_conflict(errors, date_conflicts(self.reporting_periods, start, end, "start_date", "end_date"),
+                     "linked reporting period dates")
+        add_conflict(errors, date_conflicts(self.members, start, end, "joined_on"), "recorded member joining dates")
+        if not CommitteeTerm.objects.filter(pk=self.pk, start_date=start, end_date=end).exists():
+            check_event_and_activity_dates(errors, start, end, self.event_set.all(), self.activity_set.all())
+        if errors:
+            raise ValidationError(errors)
 
 
 class ZoneSettings(TimestampedRecord):

@@ -86,6 +86,7 @@ function ConfigForm({ section, record, options }) {
   const { dialog } = useUnsaved(dirty)
   const back = configLink(section, record ? `/${record.id}` : '')
   const term = section === 'periods' ? options.terms.find((item) => String(item.id) === draft.term) : null
+  const termLocked = section === 'periods' && Boolean(record) && record.term_locked !== false
   const update = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }))
   const setting = (key, value) => setDraft((previous) => ({ ...previous, settings: { ...previous.settings, [key]: value } }))
 
@@ -103,6 +104,10 @@ function ConfigForm({ section, record, options }) {
     submit(async () => {
       setFailure(null)
       let body = policy ? buildPolicy(section, draft, record) : draft
+      if (section === 'periods' && record) {
+        body = Object.fromEntries(Object.entries(draft).filter(([field, value]) =>
+          value !== initial[field] && (field !== 'term' || !termLocked)))
+      }
       if (section === 'wings') {
         body = new FormData()
         Object.entries(draft).forEach(([key, value]) => body.set(key, value))
@@ -128,9 +133,13 @@ function ConfigForm({ section, record, options }) {
         {section === 'periods' && <>
           {!options.terms.length && <Alert tone="warning">Create a committee term before adding a reporting period.
             <Button tone="quiet" to="/committees/terms">Committee terms</Button></Alert>}
+          {termLocked && <Alert>{record.term_locked
+            ? 'Linked records protect this committee term. Create a new reporting period to use a different term.'
+            : 'Reload the editor to check whether this period can move to another committee term.'}</Alert>}
           <div className="form-grid">
-            <Select label="Committee term" required value={draft.term} onChange={(event) => update('term', event.target.value)}>
+            <Select label="Committee term" required disabled={termLocked} value={draft.term} onChange={(event) => update('term', event.target.value)}>
               <option value="">Select a term</option>
+              {termLocked && !term && <option value={draft.term}>{record.term_name}</option>}
               {options.terms.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.start_date} to {item.end_date}</option>)}
             </Select>
             <Select label="Period type" value={draft.period_type} onChange={(event) => update('period_type', event.target.value)}>
