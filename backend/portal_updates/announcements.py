@@ -13,6 +13,7 @@ from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from accounts.security import audit
 from activities.media import private_download
+from activities.services import DraftConflict
 from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES, eligible_querysets, resolve_eligibility
 from committees.serializers import StrictInput
 from committees.storage import cleanup_private_files
@@ -183,13 +184,16 @@ class AnnouncementDetail(APIView):
                 for kind, model in (("cluster", Cluster), ("unit", Unit)):
                     ids = settings[f"{kind}_ids"]
                     data["selected_targets"][kind] = list(model.objects.filter(pk__in=ids).values("id", "name", "code"))
+                if request.query_params.get("media_refresh") == "1" and not Announcement.objects.filter(
+                    pk=pk, status=Announcement.Status.DRAFT, version=row.version,
+                ).exists():
+                    raise DraftConflict("The announcement changed during refresh. Try again.")
         return Response(data)
 
 
 def draft(pk, version=None):
     row = get_object_or_404(Announcement, pk=pk, status=Announcement.Status.DRAFT)
     if version is not None and version != row.version:
-        from activities.services import DraftConflict
         raise DraftConflict("The announcement changed. Reload before continuing.")
     return row
 
@@ -297,17 +301,31 @@ class TargetChoices(APIView):
         return paginate(self, request, rows, lambda page: [{"id": row.pk, "name": row.name, "code": row.code} for row in page])
 
 
+def media_version(data):
+    if "version" not in data:
+        return None
+    try:
+        return serializers.IntegerField(min_value=1).run_validation(data["version"])
+    except ValidationError as error:
+        raise ValidationError({"version": error.detail}) from error
+
+
+def draft_media(row):
+    return {"id": row.pk, "version": row.version, "assets": [asset_row(item) for item in row.assets.all()],
+            **saved_audience(row)}
+
+
 class AddAsset(APIView):
     permission_classes = [ZoneAccess]
 
     def post(self, request, pk):
         from django.core.exceptions import ValidationError as DjangoValidationError
-        from activities.media import stored_files
+        version = media_version(request.data)
         written = []
         try:
             with transaction.atomic():
                 actor = locked_zone_actor(request.user)
-                row = draft(pk)
+                row = draft(pk, version)
                 kind = serializers.ChoiceField(choices=("cover", "document")).run_validation(request.data.get("kind"))
                 title = serializers.CharField(max_length=120, allow_blank=True).run_validation(request.data.get("title", ""))
                 source = request.FILES.get("file")
@@ -328,10 +346,13 @@ class AddAsset(APIView):
                 row.version += 1
                 row.save(update_fields=("version", "updated_at"))
                 admin_audit(actor, row, "asset_added", asset=item.pk)
+                result = asset_row(item)
+                if version is not None:
+                    result["draft"] = draft_media(row)
         except Exception:
             cleanup_private_files(written)
             raise
-        return Response(asset_row(item), status=status.HTTP_201_CREATED)
+        return Response(result, status=status.HTTP_201_CREATED)
 
 
 class AnnouncementFile(APIView):
@@ -348,7 +369,8 @@ class AnnouncementFile(APIView):
             from rest_framework.exceptions import NotFound
             raise NotFound()
         actor = locked_zone_actor(request.user)
-        row = draft(pk)
+        version = media_version(request.query_params)
+        row = draft(pk, version)
         item = get_object_or_404(row.assets, pk=asset_id)
         from activities.media import stored_files
         paths = stored_files(item)
@@ -357,4 +379,6 @@ class AnnouncementFile(APIView):
         row.save(update_fields=("version", "updated_at"))
         transaction.on_commit(lambda: cleanup_private_files(paths), robust=True)
         admin_audit(actor, row, "asset_removed", asset=asset_id)
+        if version is not None:
+            return Response({"draft": draft_media(row)})
         return Response(status=status.HTTP_204_NO_CONTENT)

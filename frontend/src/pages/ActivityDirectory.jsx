@@ -39,6 +39,9 @@ function ActivityDirectory({ zone, state, options }) {
   const { timezone } = useBranding()
   const [mode, setMode] = useState('cards')
   const [filters, setFilters] = useState({ page: 1, status: state })
+  const [activityType, setActivityType] = useState('')
+  const [eventId, setEventId] = useState('')
+  const independent = activityType === 'independent'
   const { data, error, reload } = useData('activities/?' + new URLSearchParams(filters))
   const columns = [
     { key: 'title', label: 'Activity', rowHeader: true, render: (row) => <>
@@ -65,7 +68,14 @@ function ActivityDirectory({ zone, state, options }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" label="Search activities" placeholder="Title, event or reference code" maxLength={150} />
-      <Select name="activity_type" label="Activity type"><option value="">All types</option><OptionList entries={activityTypes} /></Select>
+      <Select name="activity_type" label="Activity type" value={activityType} onChange={(event) => {
+        const next = event.target.value
+        setActivityType(next)
+        if (!zone && next === 'independent') setEventId('')
+      }}><option value="">All types</option><OptionList entries={activityTypes} /></Select>
+      {!zone && <ActivityChoice name="event" label="Assigned event" endpoint="activities/event-options/" paginated
+        emptyLabel="All events" value={eventId} onChange={setEventId} disabled={independent}
+        hint={independent ? 'Independent activities do not have an assigned event.' : undefined} />}
       <Select name="status" label="Status" defaultValue={state}><option value="">All statuses</option>
         <option value="pending">Pending review queue</option>
         <OptionList entries={zone ? Object.fromEntries(Object.entries(activityStates).filter(([key]) => key !== 'draft')) : activityStates} />

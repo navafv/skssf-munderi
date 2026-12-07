@@ -184,7 +184,7 @@ export function ImagePreview({ src, alt }) {
 export function FileUpload({ label = 'Attachment', hint, error, onFiles, ...props }) {
   return (
     <FormField {...{ label, hint, error }}>
-      {(attrs) => <div className="file-field"><Upload aria-hidden="true" /><input className="input" type="file" {...attrs} {...props} onChange={(event) => onFiles?.(Array.from(event.target.files ?? []))} /></div>}
+      {(attrs) => <div className="file-field"><Upload aria-hidden="true" /><input className="input" type="file" {...attrs} {...props} onChange={(event) => onFiles?.(Array.from(event.target.files ?? []), event.currentTarget)} /></div>}
     </FormField>
   )
 }

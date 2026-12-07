@@ -161,6 +161,13 @@ class SubmissionSettings(StrictInput, serializers.Serializer):
     allow_corrections = serializers.BooleanField(default=True)
     allow_resubmission = serializers.BooleanField(default=False)
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.context.get("activity_type") == ActivityType.INDEPENDENT:
+            fields.pop("late_policy")
+            fields.pop("grace_days")
+        return fields
+
     def validate(self, data):
         minimum = data["min_photos"]
         maximum = data["max_photos"]
@@ -170,6 +177,6 @@ class SubmissionSettings(StrictInput, serializers.Serializer):
             raise serializers.ValidationError("Set a positive photo minimum only when photos are required.")
         if data["require_documents"] and not data["max_attachments"]:
             raise serializers.ValidationError("Required supporting documents need at least one attachment slot.")
-        if (data["late_policy"] == "grace") != (data["grace_days"] is not None):
+        if "late_policy" in data and (data["late_policy"] == "grace") != (data["grace_days"] is not None):
             raise serializers.ValidationError("Specify grace days only for the grace-period late policy.")
         return data

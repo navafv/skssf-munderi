@@ -59,7 +59,8 @@ function ActivityDetail({ id, zone }) {
       {activity.submitted_deadline_at && ` · Deadline at submission: ${formatActivityTime(activity.submitted_deadline_at, localZone)}`}</p>}
     {activity.revision > 1 && <p className="muted">Revision {activity.revision} resubmitted {formatActivityTime(activity.revision_submitted_at, localZone)}</p>}
     <ActivityContent {...{ activity, zone }} showEventLink={zone || Boolean(draft && activity.window?.can_prepare)} />
-    {!draft && <><EventPolicies scoring={activity.scoring_policy} submission={activity.submission_policy} />
+    {!draft && <><EventPolicies scoring={activity.scoring_policy} submission={activity.submission_policy}
+      latePolicyApplicable={activity.activity_type === 'assigned'} />
       <ActivityReview key={activity.version} {...{ activity, zone }} timezone={localZone} onSaved={reload} /></>}
     {previewing && <FinalPreview id={id} correction={correctionPreview} onClose={close} onSaved={() => { close(); reload() }} />}
     {deleteDraft && <ConfirmDialog title="Delete this draft?"

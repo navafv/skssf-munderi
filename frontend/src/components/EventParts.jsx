@@ -119,7 +119,7 @@ export function EventUpdateList({ updates, timezone, showEvent = false }) {
   </li>)}</ul>
 }
 
-export function EventPolicies({ scoring, submission }) {
+export function EventPolicies({ scoring, submission, latePolicyApplicable }) {
   const points = scoring?.settings
   const maximum = points?.eligible ? (points.mode === 'fixed' ? points.fixed_points : points.max_points) : null
   return <div className="stack">
@@ -130,7 +130,7 @@ export function EventPolicies({ scoring, submission }) {
     </Card>
     <Card className="stack">
       <SectionHeader title="Submission requirements" description={submission?.name} />
-      {submission?.settings && <SettingsDetails settings={submission.settings} />}
+      {submission?.settings && <SettingsDetails settings={submission.settings} {...{ latePolicyApplicable }} />}
     </Card>
   </div>
 }

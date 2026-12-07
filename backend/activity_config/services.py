@@ -57,8 +57,16 @@ def with_current_revision(queryset):
     )
 
 
+def effective_submission_settings(activity_type, values):
+    if activity_type == ActivityType.INDEPENDENT:
+        return {key: value for key, value in values.items() if key not in {"late_policy", "grace_days"}}
+    return values
+
+
 def validated_settings(kind, activity_type, values):
     serializer_cls = ScoringSettings if kind == PolicyKind.SCORING else SubmissionSettings
+    if kind == PolicyKind.SUBMISSION:
+        values = effective_submission_settings(activity_type, values)
     serializer = serializer_cls(data=values, context={"activity_type": activity_type})
     if not serializer.is_valid():
         raise ValidationError({"settings": serializer.errors})
@@ -102,9 +110,12 @@ def policy_snapshot(revision):
     if revision is None:
         return None
     policy = revision.policy
+    values = revision.settings
+    if policy.kind == PolicyKind.SUBMISSION:
+        values = effective_submission_settings(policy.activity_type, values)
     return {
         "policy_id": policy.pk, "revision_id": revision.pk, "version": revision.version,
         "kind": policy.kind, "activity_type": policy.activity_type, "name": revision.name,
         "wing_id": policy.wing_id, "category_id": policy.category_id,
-        "settings": deepcopy(revision.settings),
+        "settings": deepcopy(values),
     }

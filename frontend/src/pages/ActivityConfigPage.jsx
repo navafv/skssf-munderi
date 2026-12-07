@@ -114,9 +114,11 @@ function ConfigList({ section }) {
   </section>
 }
 
-export function SettingsDetails({ settings }) {
+export function SettingsDetails({ settings, latePolicyApplicable = true }) {
   return <dl className="detail-grid">
-    {Object.entries(settingLabels).filter(([key]) => settings[key] !== undefined).map(([key, label]) => {
+    {!latePolicyApplicable && <div><dt>Submission deadline</dt><dd>Independent activities have no submission deadline.</dd></div>}
+    {Object.entries(settingLabels).filter(([key]) => settings[key] !== undefined &&
+      (latePolicyApplicable || !['late_policy', 'grace_days'].includes(key))).map(([key, label]) => {
       const value = settings[key]
       let formatted = value ?? '—'
       if (typeof value === 'boolean') formatted = key in requestFields ? value ? 'Required' : 'Optional' : value ? 'Yes' : 'No'
@@ -138,7 +140,7 @@ function PolicyHistory({ section, id }) {
     {data?.results.map((revision) => <details className="config-revision" key={revision.id}>
       <summary>Revision {revision.version} · {revision.name} · {revision.is_active ? 'Active' : 'Inactive'}</summary>
       <p className="muted">{formatActivityTime(revision.created_at, timezone)}</p>
-      <SettingsDetails settings={revision.settings} />
+      <SettingsDetails settings={revision.settings} latePolicyApplicable={revision.late_policy_applicable} />
     </details>)}
     {data && <Pagination {...data} page={page} onChange={setPage} />}
   </Card>
@@ -189,7 +191,7 @@ function ConfigDetail({ section, id }) {
       {data.description && <p className="preserve-lines">{data.description}</p>}
       {data.logo_url && <div className="organization-logo"><ImagePreview src={data.logo_url} alt={`${data.name} logo`} /></div>}
       <dl className="detail-grid">{fields.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-      {policy ? <SettingsDetails settings={data.settings} /> : <div className="actions">
+      {policy ? <SettingsDetails settings={data.settings} latePolicyApplicable={data.late_policy_applicable} /> : <div className="actions">
         {actions[state].map((value) => <Button key={value} tone={value === 'archive' ? 'danger' : 'secondary'}
           onClick={() => { setFailure(null); setAction(value) }}>{actionText[value]}</Button>)}
       </div>}

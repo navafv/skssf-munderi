@@ -59,7 +59,10 @@ function buildPolicy(section, draft, record) {
       late_deduction: eligible && settings.late_deduction !== '' ? settings.late_deduction : null,
     }
   } else {
-    if (settings.late_policy !== 'grace') settings.grace_days = null
+    if (draft.activity_type === 'independent') {
+      delete settings.late_policy
+      delete settings.grace_days
+    } else if (settings.late_policy !== 'grace') settings.grace_days = null
     if (!settings.require_photos) settings.min_photos = 0
   }
   const common = { name: draft.name, is_active: draft.is_active, settings }
@@ -88,6 +91,14 @@ function ConfigForm({ section, record, options }) {
   const term = section === 'periods' ? options.terms.find((item) => String(item.id) === draft.term) : null
   const termLocked = section === 'periods' && Boolean(record) && record.term_locked !== false
   const update = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }))
+  function changeActivityType(value) {
+    setDraft((previous) => ({
+      ...previous, activity_type: value,
+      settings: section === 'submissions' && value === 'independent'
+        ? { ...previous.settings, late_policy: submissionDefaults.late_policy, grace_days: submissionDefaults.grace_days }
+        : previous.settings,
+    }))
+  }
   const setting = (key, value) => setDraft((previous) => ({ ...previous, settings: { ...previous.settings, [key]: value } }))
 
   useEffect(() => {
@@ -175,7 +186,7 @@ function ConfigForm({ section, record, options }) {
         {policy && <>
           {record ? <p className="muted">{activityTypes[record.activity_type]} · {scopes[record.scope]}{record.wing_name || record.category_name ? ` · ${record.wing_name || record.category_name}` : ''} · Based on revision {record.version}</p>
             : <div className="form-grid">
-              <Select label="Activity type" value={draft.activity_type} onChange={(event) => update('activity_type', event.target.value)}>
+              <Select label="Activity type" value={draft.activity_type} onChange={(event) => changeActivityType(event.target.value)}>
                 <OptionList entries={activityTypes} />
               </Select>
               {section === 'scoring' && <Select label="Default scope" value={draft.scope} onChange={(event) => update('scope', event.target.value)}>
@@ -191,7 +202,8 @@ function ConfigForm({ section, record, options }) {
               </Select>}
             </div>}
           <Checkbox label="Active default" checked={draft.is_active} onChange={(event) => update('is_active', event.target.checked)} />
-          {section === 'scoring' ? <ScoringFields {...{ draft, setting }} /> : <SubmissionFields settings={draft.settings} {...{ setting }} />}
+          {section === 'scoring' ? <ScoringFields {...{ draft, setting }} /> : <SubmissionFields settings={draft.settings} {...{ setting }}
+            latePolicyApplicable={record?.late_policy_applicable ?? (draft.activity_type === 'assigned')} />}
         </>}
         <div className="actions"><Button type="submit" busy={busy}
           disabled={Boolean(destination) || Boolean(record && !dirty) || (section === 'periods' && !options.terms.length)}>
@@ -224,7 +236,7 @@ export function ScoringFields({ draft, setting, allowNonScoring = false }) {
   </section>
 }
 
-export function SubmissionFields({ settings, setting }) {
+export function SubmissionFields({ settings, setting, latePolicyApplicable = true }) {
   const limits = [
     ...(settings.require_photos ? [['min_photos', 1, 20]] : []), ['max_photos', 0, 20],
     ['max_attachments', settings.require_documents ? 1 : 0, 10], ['max_photo_mb', 1, 2], ['max_attachment_mb', 1, 2],
@@ -240,13 +252,16 @@ export function SubmissionFields({ settings, setting }) {
     <div className="form-grid">{limits.map(([key, min, max]) =>
       <Input key={key} label={settingLabels[key]} type="number" {...{ min, max }} step="1" required value={settings[key]}
         onChange={(event) => setting(key, event.target.value)} />)}</div>
-    <SectionHeader title="Late submissions and revisions" />
+    <SectionHeader title={latePolicyApplicable ? 'Late submissions and revisions' : 'Revisions'}
+      description={!latePolicyApplicable ? 'Independent activities have no submission deadline.' : undefined} />
     <div className="form-grid">
-      <Select label="Late-submission policy" value={settings.late_policy} onChange={(event) => setting('late_policy', event.target.value)}>
-        <OptionList entries={lateModes} />
-      </Select>
-      {settings.late_policy === 'grace' && <Input label="Grace period in days" type="number" min={1} max={365} required step="1"
-        value={settings.grace_days ?? ''} onChange={(event) => setting('grace_days', event.target.value)} />}
+      {latePolicyApplicable && <>
+        <Select label="Late-submission policy" value={settings.late_policy} onChange={(event) => setting('late_policy', event.target.value)}>
+          <OptionList entries={lateModes} />
+        </Select>
+        {settings.late_policy === 'grace' && <Input label="Grace period in days" type="number" min={1} max={365} required step="1"
+          value={settings.grace_days ?? ''} onChange={(event) => setting('grace_days', event.target.value)} />}
+      </>}
       <Checkbox label="Allow corrections" checked={settings.allow_corrections} onChange={(event) => setting('allow_corrections', event.target.checked)} />
       <Checkbox label="Allow resubmission" checked={settings.allow_resubmission} onChange={(event) => setting('allow_resubmission', event.target.checked)} />
     </div>

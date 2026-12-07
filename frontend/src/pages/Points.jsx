@@ -134,7 +134,10 @@ function PointsAdjustment({ id }) {
   }) : null)
   const transaction = useData(reversal ? 'points/?transaction=' + id : null)
   const source = transaction.data?.results[0]
-  const { dialog } = useUnsaved(!posted && input !== blank)
+  const fields = reversal ? ['reason'] : Object.keys(blank)
+  // Keep decimal input as exact text. Trim the reason as the server does.
+  const dirty = fields.some((field) => String(input[field] ?? '').trim() !== blank[field])
+  const { dialog } = useUnsaved(!posted && dirty)
   useEffect(() => { if (posted) navigate('/points?transaction=' + posted, { replace: true }) }, [navigate, posted])
 
   function update(key, value) {

@@ -17,7 +17,10 @@ from organizations.views import paginate
 
 from .models import ActivityType, CategoryStatus, EventCategory, PeriodStatus, PeriodType, Policy, PolicyKind, PolicyRevision, ReportingPeriod
 from .serializers import CategorySerializer, PeriodSerializer, PolicyCreateInput, PolicyRevisionInput, WingSerializer
-from .services import ELIGIBILITY_TYPES, TARGET_MODES, eligible_querysets, resolve_scoring, resolve_submission, validated_settings, with_current_revision
+from .services import (
+    ELIGIBILITY_TYPES, TARGET_MODES, effective_submission_settings, eligible_querysets, resolve_scoring,
+    resolve_submission, validated_settings, with_current_revision,
+)
 
 RECORDS = {
     "wings": (Wing, WingSerializer),
@@ -157,6 +160,11 @@ def revision_data(revision):
 
 
 def policy_data(policy, revision):
+    current = revision_data(revision)
+    current.pop("id")
+    if policy.kind == PolicyKind.SUBMISSION:
+        current["late_policy_applicable"] = policy.activity_type == ActivityType.ASSIGNED
+        current["settings"] = effective_submission_settings(policy.activity_type, revision.settings)
     return {
         "id": policy.pk, "activity_type": policy.activity_type,
         "scope": "wing" if policy.wing_id else "category" if policy.category_id else "general",
@@ -166,7 +174,7 @@ def policy_data(policy, revision):
         ),
         "wing": policy.wing_id, "wing_name": policy.wing.name if policy.wing_id else None,
         "category": policy.category_id, "category_name": policy.category.name if policy.category_id else None,
-        **{key: value for key, value in revision_data(revision).items() if key != "id"},
+        **current,
     }
 
 
@@ -264,7 +272,11 @@ class PolicyDetail(ZoneConfigView):
 class PolicyHistory(ZoneConfigView):
     def get(self, request, section, pk):
         policy = get_object_or_404(policies(section), pk=pk)
-        return paginate(self, request, policy.revisions.all(), lambda page: [revision_data(row) for row in page])
+        applicability = ({"late_policy_applicable": policy.activity_type == ActivityType.ASSIGNED}
+                         if policy.kind == PolicyKind.SUBMISSION else {})
+        return paginate(self, request, policy.revisions.all(), lambda page: [
+            {**revision_data(row), **applicability} for row in page
+        ])
 
 
 class AdminOptions(ZoneConfigView):
@@ -295,8 +307,11 @@ class Choices(APIView):
         for activity_type in ActivityType.values:
             scoring = resolve_scoring(activity_type, wing_id=wing_id, category_id=category_id)
             submission = resolve_submission(activity_type)
-            defaults[activity_type] = {"scoring": scoring.settings if scoring else None,
-                                       "submission": submission.settings if submission else None}
+            defaults[activity_type] = {
+                "scoring": scoring.settings if scoring else None,
+                "submission": effective_submission_settings(activity_type, submission.settings) if submission else None,
+                "late_policy_applicable": activity_type == ActivityType.ASSIGNED,
+            }
         return Response({
             "wings": list(active_wings.values("id", "name", "code", "color")),
             "categories": list(active_categories.values("id", "name", "code", "color")),

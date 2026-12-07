@@ -1,13 +1,14 @@
 from django.urls import path
 
 from .views import (
-    Detail, Directory, DownloadMedia, ManageDraft, ManageMedia, Options, StartDraft, Submission,
+    AssignedEventChoices, Detail, Directory, DownloadMedia, ManageDraft, ManageMedia, Options, StartDraft, Submission,
     UploadMedia, ZoneSubmissionStats,
 )
 
 urlpatterns = [
     path("", Directory.as_view()),
     path("options/", Options.as_view()),
+    path("event-options/", AssignedEventChoices.as_view()),
     path("start/", StartDraft.as_view()),
     path("zone/statistics/", ZoneSubmissionStats.as_view()),
     path("<int:pk>/", Detail.as_view()),

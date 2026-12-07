@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { RichTextField } from '../components/RichTextField'
 import { FormError } from '../components/AuthForm'
@@ -208,7 +208,24 @@ export function AnnouncementFormPage() {
   if (id && result.data.status !== 'draft') return <EmptyState title="This announcement is read-only" />
   const audience = id ? readAudience(result.data) : creationAudience
   if (!audience) return <AudienceLoadError retry={result.reload} />
+  if (id && !validDraftMedia(result.data, Number(id))) return <EventError
+    error={new Error('The draft version or media list could not be verified. Reload the draft to continue.')} retry={result.reload} />
   return <AnnouncementForm key={id || 'new'} initial={result.data} initialAudience={audience} refresh={result.reload} />
+}
+
+function announcementFields(initial, audience, timezone) {
+  return {
+    title: initial?.title || '', message: initial?.message || '', priority: initial?.priority || 'normal',
+    featured: initial?.featured || false, ...audience, references: initial?.references || [],
+    scheduled_at: initial?.scheduled_at ? localDateTime(initial.scheduled_at, timezone) : '',
+    expires_at: initial?.expires_at ? localDateTime(initial.expires_at, timezone) : '',
+  }
+}
+
+function validDraftMedia(media, id) {
+  return media?.id === id && Number.isSafeInteger(media.version) && media.version > 0 &&
+    Array.isArray(media.assets) && media.assets.every((item) => Number.isSafeInteger(item?.id) &&
+      typeof item.url === 'string' && ['cover', 'document'].includes(item.kind))
 }
 
 function Targets({ kind, selected, labels, setSelected, remember }) {
@@ -240,12 +257,12 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
   const { timezone } = useBranding()
   const navigate = useNavigate()
   const [saved, setSaved] = useState(null)
-  const [baseline] = useState(() => ({
-    title: initial?.title || '', message: initial?.message || '', priority: initial?.priority || 'normal',
-    featured: initial?.featured || false, ...initialAudience, references: initial?.references || [],
-    scheduled_at: initial?.scheduled_at ? localDateTime(initial.scheduled_at, timezone) : '',
-    expires_at: initial?.expires_at ? localDateTime(initial.expires_at, timezone) : '',
-  }))
+  const [media, setMedia] = useState(initial)
+  const [mediaProblem, setMediaProblem] = useState(null)
+  const minimumMediaVersion = useRef(initial?.version ?? 0)
+  const mediaFocus = useRef(null)
+  const mediaHeading = useRef(null)
+  const [baseline] = useState(() => announcementFields(initial, initialAudience, timezone))
   const [form, setForm] = useState(baseline)
   const [labels, setLabels] = useState(() => savedLabels(initial?.selected_targets))
   const [confirmation, setConfirmation] = useState(null)
@@ -259,13 +276,22 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
   const dirty = !saved && JSON.stringify({ ...form, ...proposed }) !== JSON.stringify(baseline)
   const guard = useUnsaved(dirty)
   useEffect(() => { if (saved) navigate(link(saved), { replace: true }) }, [saved, navigate])
+  useLayoutEffect(() => {
+    const previous = mediaFocus.current
+    if (busy || !previous) return
+    mediaFocus.current = null
+    if (document.activeElement === previous || document.activeElement === document.body) {
+      const target = previous.isConnected && !previous.disabled ? previous : mediaHeading.current
+      target?.focus({ preventScroll: true })
+    }
+  }, [busy, media, mediaProblem])
   const change = (key, value) => setForm((old) => ({ ...old, [key]: value }))
   function remember(kind, item) {
     setLabels((old) => ({ ...old, [kind]: { ...old[kind], [item.id]: item } }))
   }
   function save(event) {
     event.preventDefault()
-    if (busy || confirmation || saved || (initial && !dirty)) return
+    if (busy || confirmation || saved || mediaProblem || (initial && !dirty)) return
     setError(null)
     const audience = readAudience(proposed)
     if (!audience) {
@@ -274,7 +300,7 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
     }
     const body = {
       ...form, ...audience, scheduled_at: form.scheduled_at || null, expires_at: form.expires_at || null,
-      ...(initial ? { version: initial.version } : {}),
+      ...(media ? { version: media.version } : {}),
     }
     if (initial && JSON.stringify(audience) !== JSON.stringify(initialAudience)) {
       setConfirmation({ body, audience, expansion: expandsAudience(initialAudience, audience) })
@@ -283,6 +309,7 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
     persist(body)
   }
   function persist(body) {
+    if (mediaProblem) return
     submit(async () => {
       setError(null)
       try {
@@ -293,23 +320,72 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
       } catch (failure) { setError(failure) }
     })
   }
-  function file(kind, source) {
-    if (!source) return
+  async function verifyDraft() {
+    try {
+      const latest = await apiRequest(path + initial.id + '/?media_refresh=1')
+      if (latest?.status && latest.status !== 'draft') {
+        setMediaProblem({ message: 'The announcement is no longer a draft.', reload: true })
+        return
+      }
+      const audience = readAudience(latest)
+      if (!audience) throw new Error('The saved announcement audience is missing or invalid.')
+      if (!validDraftMedia(latest, initial.id) || latest.status !== 'draft' ||
+        latest.version < minimumMediaVersion.current) {
+        throw new Error('The announcement version or media list could not be verified.')
+      }
+      if (latest.scheduled_at !== initial.scheduled_at || latest.expires_at !== initial.expires_at ||
+        JSON.stringify(announcementFields(latest, audience, timezone)) !== JSON.stringify(baseline)) {
+        setMediaProblem({ message: 'The saved announcement changed. Reload it to review the latest fields and audience.', reload: true })
+        return
+      }
+      minimumMediaVersion.current = latest.version
+      setMedia(latest)
+      setMediaProblem(null)
+    } catch (failure) {
+      setMediaProblem({ message: failure.message || 'The draft could not be refreshed.' })
+    }
+  }
+
+  function changeMedia(operation, control) {
+    if (!media || busy || dirty || confirmation || saved || mediaProblem) return
     submit(async () => {
+      mediaFocus.current = control
       setError(null)
       try {
-        const body = new FormData()
-        body.set('file', source); body.set('kind', kind); body.set('title', source.name.slice(0, 120))
-        await apiUpload(path + initial.id + '/assets/', body)
-        refresh()
-      } catch (failure) { setError(failure) }
+        const result = await operation()
+        minimumMediaVersion.current = media.version + 1
+        const updated = result?.draft
+        if (!validDraftMedia(updated, initial.id) || updated.version !== minimumMediaVersion.current ||
+          JSON.stringify(readAudience(updated)) !== JSON.stringify(initialAudience)) {
+          await verifyDraft()
+          return
+        }
+        setMedia(updated)
+      } catch (failure) {
+        setError(failure)
+        // A lost response or a version conflict can leave local media state out of date.
+        if (![400, 413, 415].includes(failure.status)) await verifyDraft()
+      }
     })
   }
+
+  function file(kind, source, control) {
+    if (!source) return
+    control.value = ''
+    changeMedia(() => {
+      const body = new FormData()
+      body.set('file', source); body.set('kind', kind); body.set('title', source.name.slice(0, 120))
+      body.set('version', String(media.version))
+      return apiUpload(path + initial.id + '/assets/', body)
+    }, control)
+  }
+
+  const mediaDisabled = busy || dirty || Boolean(confirmation || saved || mediaProblem)
   return <section className="stack">
     <PageHeader title={initial ? 'Edit announcement' : 'Create announcement'} actions={<Button tone="secondary" to="/announcements">Announcements</Button>} />
     {!confirmation && <FormError {...{ error }} />}
     <form onSubmit={save} className="stack">
-      <fieldset disabled={busy || Boolean(confirmation) || Boolean(saved)} className="stack">
+      <fieldset disabled={busy || Boolean(confirmation || saved || mediaProblem)} className="stack">
         <Input label="Title" required maxLength={150} value={form.title} onChange={(event) => change('title', event.target.value)} />
         <RichTextField label="Message" required maxLength={16000} value={form.message}
           onChange={(event) => change('message', event.target.value)} />
@@ -331,19 +407,24 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
             setSelected={(update) => setForm((old) => ({ ...old, [kind + '_ids']: update(old[kind + '_ids']) }))} />)}
         <ReferenceFields references={form.references} onChange={(value) => change('references', value)} />
       </fieldset>
-      <div><Button type="submit" busy={busy} disabled={Boolean(confirmation || saved || (initial && !dirty))}>Save draft</Button></div>
+      <div><Button type="submit" busy={busy} disabled={Boolean(confirmation || saved || mediaProblem || (initial && !dirty))}>Save draft</Button></div>
     </form>
     {initial && <Card className="stack">
-      <SectionHeader title="Cover and attachments" description="Save unsaved changes before managing files." />
-      <FileUpload label="Cover image" accept="image/png,image/jpeg,image/webp" disabled={busy || dirty} onFiles={([source]) => file('cover', source)} />
-      <FileUpload label="PDF attachment" accept="application/pdf,.pdf" disabled={busy || dirty} onFiles={([source]) => file('document', source)} />
-      {initial.assets.map((asset) => <div className="actions" key={asset.id}><Button href={asset.url} tone="quiet">{asset.title || asset.kind}</Button>
-        <Button tone="danger" disabled={busy || dirty} onClick={() => submit(async () => {
-          try {
-            await apiRequest(path + initial.id + '/assets/' + asset.id + '/', { method: 'DELETE' })
-            refresh()
-          } catch (failure) { setError(failure) }
-        })}>Remove</Button></div>)}
+      <div ref={mediaHeading} tabIndex={-1}>
+        <SectionHeader title="Cover and attachments" description="Save unsaved changes before managing files." />
+      </div>
+      {mediaProblem && <Alert tone="warning" action={<Button tone="quiet" busy={busy}
+        onClick={mediaProblem.reload ? refresh : () => submit(verifyDraft)}>
+        {mediaProblem.reload ? 'Reload draft' : 'Retry draft refresh'}
+      </Button>}>{mediaProblem.message}</Alert>}
+      <FileUpload label="Cover image" accept="image/png,image/jpeg,image/webp" disabled={mediaDisabled}
+        onFiles={([source], control) => file('cover', source, control)} />
+      <FileUpload label="PDF attachment" accept="application/pdf,.pdf" disabled={mediaDisabled}
+        onFiles={([source], control) => file('document', source, control)} />
+      {media.assets.map((asset) => <div className="actions" key={asset.id}><Button href={asset.url} tone="quiet">{asset.title || asset.kind}</Button>
+        <Button tone="danger" disabled={mediaDisabled} onClick={(event) => changeMedia(() =>
+          apiRequest(path + initial.id + '/assets/' + asset.id + '/?version=' + media.version, { method: 'DELETE' }),
+        event.currentTarget)}>Remove</Button></div>)}
     </Card>}
     {confirmation && <ConfirmDialog title={confirmation.expansion ? 'Confirm audience expansion' : 'Confirm audience change'}
       confirmLabel="Save changed audience" destructive={confirmation.expansion} busy={busy}

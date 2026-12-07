@@ -96,7 +96,8 @@ export function SubmissionChecklist({ preview, correction = false }) {
         {correction ? 'The original submission was late. That classification is retained.' : 'This report will be recorded as late.'}</Alert>}
       <RequirementChecks checks={preview.checks} />
     </div>
-    <EventPolicies scoring={preview.policies.scoring} submission={preview.policies.submission} />
+    <EventPolicies scoring={preview.policies.scoring} submission={preview.policies.submission}
+      latePolicyApplicable={preview.activity?.activity_type !== 'independent'} />
   </div>
 }
 

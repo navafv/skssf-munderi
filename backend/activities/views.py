@@ -22,9 +22,9 @@ from committees.views import optional_id
 from organizations.models import Cluster, CommitteeTerm, CommitteeTermStatus, Unit, Wing
 from organizations.views import paginate
 from reviews.revisions import initial_revision
-from zone_events.models import Event
+from zone_events.models import Event, EventStatus
 from zone_events.organization import OrganizationEventAccess
-from zone_events.services import event_zone, zone_timezone
+from zone_events.services import event_zone, visible_events, zone_timezone
 
 from .media import cleanup_after_commit, cleanup_files, private_download, stored_files, update_media
 from .models import ActivityMedia, PENDING_REVIEW, SubmissionStatus
@@ -80,6 +80,8 @@ class Directory(ActivityRead):
             if kind not in ActivityType.values:
                 raise ValidationError({"activity_type": "Select a valid activity type."})
             queryset = queryset.filter(activity_type=kind)
+        if user.role != User.Role.ZONE and kind == ActivityType.INDEPENDENT and params.get("event"):
+            raise ValidationError({"event": "Independent activities do not have an assigned event."})
         if state == "pending":
             queryset = queryset.filter(status__in=PENDING_REVIEW)
         elif state:
@@ -170,6 +172,28 @@ class Options(ActivityRead):
             result[key] = [{"name": row[name], **row} for row in rows[:40]]
             more[key] = len(rows) > 40
         return Response({**result, "more": more})
+
+
+class AssignedEventChoices(ActivityRead):
+    def get(self, request):
+        actor = request.user
+        if actor.role not in {User.Role.CLUSTER, User.Role.UNIT}:
+            raise NotFound()
+        search = request.query_params.get("search", "").strip()
+        if len(search) > 150:
+            raise ValidationError({"search": "Enter up to 150 characters."})
+        now = timezone.now()
+        visible = visible_events(actor, now=now).order_by().values("pk")
+        owned = activity_queryset(actor).filter(activity_type=ActivityType.ASSIGNED, event_id__isnull=False)
+        history = owned.order_by().values("event_id")
+        choices = Event.objects.filter(Q(pk__in=visible) | Q(pk__in=history), visible_at__lte=now)
+        choices = choices.exclude(status=EventStatus.DRAFT)
+        if search:
+            choices = choices.filter(Q(title__icontains=search) | Q(reference_code__icontains=search))
+        choices = choices.order_by("title", "pk").values("id", "title", "reference_code")
+        return paginate(self, request, choices, lambda page: [
+            {"id": row["id"], "name": f'{row["title"]} · {row["reference_code"]}'} for row in page
+        ])
 
 
 class ZoneSubmissionStats(APIView):
