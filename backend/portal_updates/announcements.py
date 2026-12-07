@@ -13,18 +13,23 @@ from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from accounts.security import audit
 from activities.media import private_download
-from activity_config.services import eligible_querysets, resolve_eligibility
+from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES, eligible_querysets, resolve_eligibility
 from committees.serializers import StrictInput
 from committees.storage import cleanup_private_files
-from committees.views import optional_id
+from organizations.models import Cluster, Unit
 from organizations.views import paginate
 from reviews.services import confirmed_payload, signed_preview
 from zone_events.media import prepare_attachment
 from zone_events.serializers import ReferenceInput, ZoneDateTimeField, format_text
 from zone_events.services import recipient_plan, row_groups, zone_timezone
 
-from .delivery import for_assignments, recipients, send
+from .delivery import recipients, send
 from .models import Announcement, AnnouncementAsset, AnnouncementRecipient, Notification
+
+
+RECIPIENT_FIELDS = ("cluster_ids", "unit_ids")
+AUDIENCE_FIELDS = ("target_type", "target_mode", *RECIPIENT_FIELDS)
+MAX_RECIPIENT_IDS = 1000
 
 
 def visible_announcements(actor, now=None):
@@ -60,10 +65,12 @@ class Input(StrictInput, serializers.Serializer):
     message = serializers.CharField(max_length=16000, validators=[format_text])
     priority = serializers.ChoiceField(choices=("normal", "high", "urgent"), default="normal")
     featured = serializers.BooleanField(default=False)
-    target_type = serializers.ChoiceField(choices=("cluster", "unit", "both"), default="both")
-    target_mode = serializers.ChoiceField(choices=("all", "selected"), default="all")
-    cluster_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63-1), max_length=1000, default=list)
-    unit_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63-1), max_length=1000, default=list)
+    target_type = serializers.ChoiceField(choices=ELIGIBILITY_TYPES, default="both")
+    target_mode = serializers.ChoiceField(choices=TARGET_MODES, default="all")
+    cluster_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
+                                       max_length=MAX_RECIPIENT_IDS, default=list)
+    unit_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
+                                    max_length=MAX_RECIPIENT_IDS, default=list)
     references = ReferenceInput(many=True, max_length=20, default=list)
     scheduled_at = ZoneDateTimeField(allow_null=True, default=None)
     expires_at = ZoneDateTimeField(allow_null=True, default=None)
@@ -72,8 +79,38 @@ class Input(StrictInput, serializers.Serializer):
     def validate(self, values):
         if values["expires_at"] and values["expires_at"] <= (values["scheduled_at"] or timezone.now()):
             raise serializers.ValidationError({"expires_at": "Expiry must follow visibility."})
-        audience(values)
+        settings = normalize_audience(values)
+        audience(settings)
+        values.update(settings)
         return values
+
+
+class EditInput(Input):
+    target_type = serializers.ChoiceField(choices=ELIGIBILITY_TYPES)
+    target_mode = serializers.ChoiceField(choices=TARGET_MODES)
+    cluster_ids = serializers.JSONField()
+    unit_ids = serializers.JSONField()
+    confirm_audience_change = serializers.JSONField(default=False)
+
+    def validate_confirm_audience_change(self, value):
+        if not isinstance(value, bool):
+            raise serializers.ValidationError("Provide a boolean confirmation.")
+        return value
+
+
+def saved_audience(row):
+    return {name: getattr(row, name) for name in AUDIENCE_FIELDS}
+
+
+def normalize_audience(values):
+    settings = {name: values[name] for name in AUDIENCE_FIELDS}
+    for field in RECIPIENT_FIELDS:
+        ids = settings[field]
+        if (not isinstance(ids, list) or len(ids) > MAX_RECIPIENT_IDS
+                or any(type(pk) is not int or not 1 <= pk <= 2**63 - 1 for pk in ids)):
+            raise ValidationError({field: "Provide an array of up to 1,000 positive integer organization IDs."})
+        settings[field] = sorted(set(ids))
+    return settings
 
 
 def audience(values):
@@ -82,7 +119,7 @@ def audience(values):
 
 
 def plan(row):
-    pools = audience({field: getattr(row, field) for field in ("target_type", "target_mode", "cluster_ids", "unit_ids")})
+    pools = audience(normalize_audience(saved_audience(row)))
     counts, samples, digest = recipient_plan(pools)
     if not sum(counts.values()):
         raise ValidationError({"detail": "There are no eligible recipients."})
@@ -94,9 +131,9 @@ def admin_audit(actor, row, action, **details):
           subject_label=row.title, details=details)
 
 
-def zone_input(data):
+def zone_input(data, serializer_class=Input):
     with timezone.override(zone_timezone()):
-        serializer = Input(data=data)
+        serializer = serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
         return dict(serializer.validated_data)
 
@@ -136,7 +173,16 @@ class AnnouncementDetail(APIView):
         row = get_object_or_404(visible_announcements(request.user), pk=pk)
         data = announcement_row(row, True)
         if request.user.role == User.Role.ZONE:
-            data.update(**{name: getattr(row, name) for name in ("target_type", "target_mode", "cluster_ids", "unit_ids")})
+            data.update(saved_audience(row))
+            if row.status == Announcement.Status.DRAFT:
+                data["selected_targets"] = {}
+                try:
+                    settings = normalize_audience(data)
+                except ValidationError:
+                    return Response(data)
+                for kind, model in (("cluster", Cluster), ("unit", Unit)):
+                    ids = settings[f"{kind}_ids"]
+                    data["selected_targets"][kind] = list(model.objects.filter(pk__in=ids).values("id", "name", "code"))
         return Response(data)
 
 
@@ -154,15 +200,20 @@ class EditAnnouncement(APIView):
     @transaction.atomic
     def put(self, request, pk):
         actor = locked_zone_actor(request.user)
-        values = zone_input(request.data)
+        values = zone_input(request.data, EditInput)
         if "version" not in values:
             raise ValidationError({"version": "Reload the draft first."})
         row = draft(pk, values.pop("version"))
+        confirmed = values.pop("confirm_audience_change")
+        previous = normalize_audience(saved_audience(row))
+        changed = any(values[name] != previous[name] for name in AUDIENCE_FIELDS)
+        if changed and not confirmed:
+            raise ValidationError({"confirm_audience_change": "Confirm the audience change before saving this draft."})
         for key, value in values.items():
             setattr(row, key, value)
         row.version += 1
         row.save()
-        admin_audit(actor, row, "edited")
+        admin_audit(actor, row, "edited", audience_changed=changed)
         return Response(announcement_row(row, True))
 
 
@@ -173,7 +224,8 @@ class PublishAnnouncement(APIView):
         row = draft(pk)
         _, counts, samples, digest = plan(row)
         token = signed_preview("announcement.publish", request.user, {"pk": pk, "version": row.version, "digest": digest})
-        return Response({"token": token, "counts": counts, "samples": samples, "scheduled_at": row.scheduled_at})
+        return Response({"token": token, "counts": counts, "samples": samples, "scheduled_at": row.scheduled_at,
+                         "version": row.version, **saved_audience(row)})
 
     @transaction.atomic
     def post(self, request, pk):
