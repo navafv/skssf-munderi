@@ -1,30 +1,37 @@
 # SKSSF Munderi Zone Management Portal
 
-Django 5.2 LTS, Django REST Framework and PostgreSQL power the same-origin React/Vite portal. The interface is English and accepts Malayalam Unicode content. Zone, Cluster and Unit are the three roles.
+Django and PostgreSQL power the API. React and Vite provide the Zone, Cluster and Unit workspaces and an installable PWA. The cloud configuration uses Render, Vercel and Neon. See [DEPLOYMENT.md](DEPLOYMENT.md) for setup.
 
 ## Local development
 
-1. Create a fresh UTF-8 PostgreSQL database owned by a local login without superuser privileges. Copy [the local environment example](.env.example) to the project root as .env and fill in the database credentials. The example selects development, limits Django to loopback hosts, and defaults to Asia/Kolkata.
-2. From backend/, create a Python 3.12 virtual environment, install requirements.txt and run the commands below. Activate the virtual environment using the command for your OS.
+Use Python 3.12, PostgreSQL 16 and Node.js 24 with npm 11. Create a local PostgreSQL database and login role, copy .env.example to .env in the repository root, and set its POSTGRES_* values. Use only a local development database for these steps.
 
-   ~~~sh
-   python -m pip install -r requirements.txt
-   python manage.py migrate
-   python manage.py provision_zone --name "SKSSF Munderi Zone" --code munderi
-   python manage.py provision_zone_admin --initial --username YOUR_USERNAME
-   python manage.py runserver 127.0.0.1:8000
-   ~~~
+From the repository root:
 
-3. From frontend/ keep the supplied `package-lock.json` and use Node.js 24.22.3 with npm 11.19.1, the [verified release toolchain](CORRECTION_C7.1.md). Run `npm ci`, then `npm run dev`. Open the loopback URL shown by Vite, sign in with the one-time password and change it immediately. Keep initial provisioning output in a private terminal. Vite forwards /api/, /admin/ and /static/ to Django, so open /admin/ from the same Vite origin if needed.
+```sh
+python -m venv .venv
+source .venv/bin/activate
+cd backend
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py provision_zone --name "SKSSF Munderi Zone" --code MUNDERI
+python manage.py provision_zone_admin --initial --username YOUR_ADMIN_USERNAME
+python manage.py runserver 127.0.0.1:8000
+```
 
-## Production
+On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`. Keep the displayed temporary password private and replace it at first sign-in.
 
-- [Ubuntu installation, environment and initial setup](docs/production-deployment.md)
-- [Scheduled jobs, backups, recovery, updates and rollback](docs/operations.md)
-- [Feature inventory by role](docs/feature-inventory.md)
-- [Production acceptance checklist](docs/production-acceptance.md)
-- [Malayalam PDF rendering fixture and instructions](docs/malayalam-pdf-verification.md)
+From frontend/ in a second terminal:
 
-The liveness endpoint GET /api/health/ confirms the Django process responds. Use a signed-in data page to verify the database and application workflows. Keep both upload roots private. On existing installations, back up PostgreSQL and uploads together before applying the preserved migration history.
+```sh
+npm ci
+npm run dev
+```
 
-[Activity configuration choice API contracts](docs/activity-configuration-api.md)
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Vite forwards local API calls to Django. For PDFs, the bundled Malayalam fonts are covered by the [SIL Open Font License](backend/portal_updates/fonts/OFL.txt).
+
+## Activity configuration APIs
+
+Zone configuration forms use `GET /api/activity-config/options/` with optional comma-separated `families=terms,wings,categories`. Omission returns all three families. Invalid or repeated parameters return a field validation error. Event and announcement targeting use their paginated eligible-organization endpoints.
+
+`GET /api/activity-config/choices/` remains a supported read-only compatibility endpoint for eligible signed-in Zone, Cluster and Unit accounts. It returns active wings and categories, open reporting periods, assigned and independent scoring/submission defaults and targeting enums. Optional `wing` and `category` identify active records for default resolution. The endpoint returns no recipients. Defaults describe current configuration, while submitted records retain their own snapshots. The portal has no internal consumer. New integrations should use the role-appropriate event or activity options endpoints. Confirm that external callers no longer depend on this route before retiring it.

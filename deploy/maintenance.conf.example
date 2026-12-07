@@ -1,8 +1,0 @@
-# Install as /etc/skssf/maintenance.conf, root:root 0600. Bash assignments only.
-# PostgreSQL backup uses local socket peer authentication as OS user skssf.
-BACKUP_DB_NAME=skssf_munderi
-BACKUP_DB_USER=skssf
-BACKUP_DB_PORT=5432
-BACKUP_SOCKET=/var/run/postgresql
-BACKUP_ROOT=/var/backups/skssf
-BACKUP_RETENTION_DAYS=14

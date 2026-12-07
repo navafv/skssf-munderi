@@ -12,3 +12,7 @@ dist/
 backend/staticfiles/
 backend/media/
 backend/private-media/
+.vercel/
+*.sqlite3
+*.dump
+*.zip

@@ -2,7 +2,7 @@ import os
 import re
 from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ImproperlyConfigured
@@ -45,6 +45,9 @@ if ENVIRONMENT not in {"development", "production"}:
     raise ImproperlyConfigured("DJANGO_ENV must be development or production.")
 
 DEBUG = ENVIRONMENT == "development"
+RENDER_WEB = os.getenv("RENDER") == "true" and os.getenv("RENDER_SERVICE_TYPE") == "web"
+if RENDER_WEB and DEBUG:
+    raise ImproperlyConfigured("Render Web Services must use DJANGO_ENV=production.")
 DEVELOPMENT_KEY = "django-insecure-skssf-local-development-only"
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "").strip()
 if DEBUG:
@@ -88,6 +91,8 @@ if APP_DOMAIN and (not valid_host(APP_DOMAIN) or APP_DOMAIN == "portal.example.i
 LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 default_hosts = ",".join(LOCAL_HOSTS) if DEBUG else APP_DOMAIN
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", default_hosts)
+if RENDER_WEB and (render_hostname := os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()):
+    ALLOWED_HOSTS = list(dict.fromkeys([*ALLOWED_HOSTS, render_hostname]))
 if not ALLOWED_HOSTS or any(not valid_host(host) for host in ALLOWED_HOSTS):
     raise ImproperlyConfigured("Configure explicit hostnames in DJANGO_ALLOWED_HOSTS.")
 if DEBUG and any(host not in LOCAL_HOSTS for host in ALLOWED_HOSTS):
@@ -131,6 +136,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "config.http.ProxyHeaders",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -157,24 +163,60 @@ TEMPLATES = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
-POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "")
-if not DEBUG and (not POSTGRES_PASSWORD.strip() or POSTGRES_PASSWORD == "CHANGE_ME"):
-    raise ImproperlyConfigured("Set POSTGRES_PASSWORD for production.")
-POSTGRES_DB = os.getenv("POSTGRES_DB", "skssf_munderi")
-POSTGRES_USER = os.getenv("POSTGRES_USER", "skssf_munderi")
-if not POSTGRES_DB.strip() or not POSTGRES_USER.strip():
-    raise ImproperlyConfigured("Set a PostgreSQL database name and role.")
-POSTGRES_PORT = env_int("POSTGRES_PORT", 5432, 1, 65535)
+def postgres_url(value):
+    try:
+        url = urlsplit(value)
+        query = parse_qsl(url.query, keep_blank_values=True, strict_parsing=True)
+        options = dict(query)
+        database = unquote(url.path.removeprefix("/"), errors="strict")
+        host, port = url.hostname, url.port or 5432
+        user = unquote(url.username or "", errors="strict")
+        password = unquote(url.password or "", errors="strict")
+        sslmode = options.get("sslmode", "require")
+        channel_binding = options.get("channel_binding", "require")
+        if (url.scheme not in {"postgresql", "postgres"} or not host or not valid_host(host)
+                or url.fragment or len(query) != len(options) or set(options) - {"sslmode", "channel_binding"}
+                or not database or "/" in database or not user or not password or url.port == 0
+                or sslmode not in {"require", "verify-ca", "verify-full"} or channel_binding not in {"prefer", "require"}):
+            raise ValueError
+    except ValueError:
+        raise ImproperlyConfigured("Use a valid TLS PostgreSQL DATABASE_URL with a host, database, role and password.") from None
+
+    pooled = host.split(".", 1)[0].endswith("-pooler")
+    connection = {
+        "NAME": database, "USER": user, "PASSWORD": password, "HOST": host, "PORT": port,
+        "OPTIONS": {"sslmode": sslmode, "channel_binding": channel_binding, "connect_timeout": 10},
+        "DISABLE_SERVER_SIDE_CURSORS": pooled,
+    }
+    if pooled:
+        connection["OPTIONS"]["prepare_threshold"] = None
+    return connection
+
+
+database_url = os.getenv("DATABASE_URL", "").strip()
+if database_url:
+    postgres = postgres_url(database_url)
+else:
+    if RENDER_WEB:
+        raise ImproperlyConfigured("Set DATABASE_URL to the Neon PostgreSQL connection URL.")
+    password = os.getenv("POSTGRES_PASSWORD", "")
+    if not DEBUG and (not password.strip() or password == "CHANGE_ME"):
+        raise ImproperlyConfigured("Set POSTGRES_PASSWORD for production.")
+    database = os.getenv("POSTGRES_DB", "skssf_munderi")
+    user = os.getenv("POSTGRES_USER", "skssf_munderi")
+    if not database.strip() or not user.strip():
+        raise ImproperlyConfigured("Set a PostgreSQL database name and role.")
+    postgres = {
+        "NAME": database, "USER": user, "PASSWORD": password,
+        "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
+        "PORT": env_int("POSTGRES_PORT", 5432, 1, 65535),
+    }
 
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": POSTGRES_DB,
-        "USER": POSTGRES_USER,
-        "PASSWORD": POSTGRES_PASSWORD,
-        "HOST": os.getenv("POSTGRES_HOST", "127.0.0.1"),
-        "PORT": POSTGRES_PORT,
-        "CONN_MAX_AGE": env_int("DJANGO_DB_CONN_MAX_AGE", 0 if DEBUG else 60, 0, 300),
+        **postgres,
+        "CONN_MAX_AGE": env_int("DJANGO_DB_CONN_MAX_AGE", 0 if database_url or DEBUG else 60, 0, 300),
         "CONN_HEALTH_CHECKS": not DEBUG,
     }
 }
@@ -218,8 +260,11 @@ DATA_UPLOAD_MAX_NUMBER_FILES = 8
 STATIC_URL = "/static/"
 STATIC_ROOT = absolute_path("DJANGO_STATIC_ROOT", BASE_DIR / "staticfiles")
 MEDIA_URL = "/media/"
-MEDIA_ROOT = absolute_path("DJANGO_MEDIA_ROOT", BASE_DIR / "media")
-PRIVATE_MEDIA_ROOT = absolute_path("DJANGO_PRIVATE_MEDIA_ROOT", BASE_DIR / "private-media")
+upload_root = Path("/var/data") if RENDER_WEB else BASE_DIR
+MEDIA_ROOT = absolute_path("DJANGO_MEDIA_ROOT", upload_root / "media")
+PRIVATE_MEDIA_ROOT = absolute_path("DJANGO_PRIVATE_MEDIA_ROOT", upload_root / "private-media")
+if RENDER_WEB and any(path == upload_root or not path.is_relative_to(upload_root) for path in (MEDIA_ROOT, PRIVATE_MEDIA_ROOT)):
+    raise ImproperlyConfigured("Render upload directories must be separate subdirectories of /var/data.")
 public_root = (BASE_DIR.parent / "frontend").resolve()
 roots = (STATIC_ROOT, MEDIA_ROOT, PRIVATE_MEDIA_ROOT, public_root)
 for index, left in enumerate(roots):
@@ -237,8 +282,11 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = not DEBUG
-TRUST_LOOPBACK_PROXY = not DEBUG and env_bool("DJANGO_TRUST_LOOPBACK_PROXY")
-if TRUST_LOOPBACK_PROXY:
+TRUST_LOOPBACK_PROXY = not DEBUG and not RENDER_WEB and env_bool("DJANGO_TRUST_LOOPBACK_PROXY")
+if RENDER_WEB:
+    # Render's edge provides HTTPS. Allow its internal health probe to use plain HTTP.
+    SECURE_REDIRECT_EXEMPT = [r"^api/health/$"]
+if RENDER_WEB or TRUST_LOOPBACK_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_HSTS_SECONDS = 0 if DEBUG else env_int("DJANGO_HSTS_SECONDS", 31536000, 0, 63072000)
 SECURE_CONTENT_TYPE_NOSNIFF = True

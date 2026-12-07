@@ -6,13 +6,17 @@ from django.views.defaults import bad_request, page_not_found, permission_denied
 
 
 class ProxyHeaders:
-    """Only the configured loopback reverse proxy may supply trusted headers."""
+    """Accept the scheme from the configured edge and trust client IPs only on loopback."""
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        if (not settings.TRUST_LOOPBACK_PROXY
+        if settings.RENDER_WEB:
+            request.META.pop("HTTP_X_REAL_IP", None)
+            if request.META.get("HTTP_X_FORWARDED_PROTO") != "https":
+                request.META.pop("HTTP_X_FORWARDED_PROTO", None)
+        elif (not settings.TRUST_LOOPBACK_PROXY
                 or request.META.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"}):
             for key in ("HTTP_X_FORWARDED_PROTO", "HTTP_X_REAL_IP"):
                 request.META.pop(key, None)
