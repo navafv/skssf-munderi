@@ -19,11 +19,12 @@ from committees.models import Appointment
 from committees.views import optional_id
 from organizations.models import CommitteeTermStatus, Zone
 from reviews.analytics import (
-    DIMENSIONS, ORGS, available_assignments, bounds, date_filters, dated, filters, participation, submission_stats, submissions,
+    DIMENSIONS, ORGS, available_assignments, bounds, date_filters, dated, eligible_places, event_outcomes, filters,
+    participation, submission_stats, submissions, with_receipt,
 )
 from reviews.models import PointsKind
 from reviews.points import ledger_for, totals
-from reviews.rankings import organization_kind, rank_rows, ranking_query
+from reviews.rankings import organization_kind, rank_rows, ranking_query, ranking_scope
 from zone_events.models import EventStatus
 from zone_events.services import zone_timezone
 
@@ -54,6 +55,11 @@ DEFINITIONS = [
     "Approval is approved divided by approved and rejected. A zero denominator has no rate.",
     "Net points sum signed transactions, including adjustments and reversals. Dates use the configured Zone timezone.",
 ]
+EVENT_DEFINITIONS = {
+    "recipients": ["The date filter uses event start dates. Receipt means a finalized assigned-event report for that organization and event, regardless of when it was first submitted."],
+    "outstanding": ["The date filter uses event start dates. This list shows eligible assignments with a visible published event, an opened submission window and no finalized assigned-event report."],
+    "completion": ["The date filter uses event start dates. Completion, approval, rejection and lateness use the same eligible assignment cohort and its finalized assigned-event reports."],
+}
 
 
 def scope_rows(rows, actor, params, *, has_parent=False):
@@ -141,12 +147,13 @@ def dataset(actor, key, params):
         )
     if key == "rankings":
         kind = organization_kind(actor, params.get("kind"))
-        query = ranking_query(kind, values, params, tz)
-        return ("Rank", "Organization", "Code", "Net points", "Reports", "Approved"), query, {"Organization type": kind}, kind
+        scope = ranking_scope(values, params, tz)
+        query = ranking_query(kind, values, scope, tz)
+        return ("Rank", "Organization", "Code", "Net points", "Reports", "Approved"), query, {"Organization type": kind}, (kind, scope)
     reports = scope_rows(submissions(actor).filter(**values), actor, params, has_parent=True)
     reports = dated(reports, "submitted_at", limits)
-    assignments = scope_rows(available_assignments(actor, values), actor, params, has_parent=True)
-    assignments = dated(assignments, "event__start_at", limits)
+    event_cohort = dated(available_assignments(actor, values), "event__start_at", limits)
+    assignments = scope_rows(event_cohort, actor, params, has_parent=True)
     points = dated(scope_rows(ledger_for(actor).filter(**values), actor, params, has_parent=True), "created_at", limits)
     if key == "wing_performance":
         from organizations.models import Wing
@@ -187,29 +194,41 @@ def dataset(actor, key, params):
         return ("Event", "Code", "Status", "Start", "End", "Submission deadline"), rows, {}, lambda row: (
             row.title, row.reference_code, row.status, row.start_at, row.end_at, row.deadline_at,
         )
-    if key in {"recipients", "outstanding", "completion"}:
+    if key in EVENT_DEFINITIONS:
         now = timezone.now()
         kinds = ORGS if actor.role == User.Role.ZONE else [actor.role]
+        summary = {}
+        if actor.role == User.Role.ZONE:
+            parent_filter = params.get("cluster")
+            matching_filters = {name: value for name, value in params.items() if name != "cluster"}
+            unknown = scope_rows(event_cohort, actor, matching_filters).filter(unit__isnull=False, parent_cluster__isnull=True)
+            label = ("Event cohort Unit assignments with unverified parent excluded by Cluster filter" if parent_filter
+                     else "Legacy Unit assignments with unverified parent")
+            if key == "outstanding":
+                label = "Legacy Unit assignments with unverified parent in the event cohort"
+                if parent_filter:
+                    label += " before Cluster filtering"
+            summary[label] = unknown.count()
+        elif key == "recipients":
+            summary["Legacy Unit assignments with unverified parent"] = assignments.filter(
+                unit__isnull=False, parent_cluster__isnull=True,
+            ).count()
         if key == "completion":
             entries = []
             for kind in kinds:
-                p = participation(assignments, reports, kind, now)
-                s = submission_stats(reports.filter(**{kind + "__isnull": False}))
+                p = participation(assignments, actor, kind, now)
+                s = event_outcomes(assignments, actor, kind, now)
                 entries.append((kind, p["assigned"], p["eligible"], p["completed"], p["outstanding"], p["completion_rate"],
                                 s["approved"], s["rejected"], s["approval_rate"], s["late"]))
             return ("Type", "Assigned places", "Eligible", "Completed", "Outstanding", "Completion %", "Approved",
-                    "Rejected", "Approval %", "Late"), entries, {}, None
-        matched = reports.filter(event_id=OuterRef("event_id")).filter(
-            Q(cluster_id=OuterRef("cluster_id")) | Q(unit_id=OuterRef("unit_id")))
-        assignments = assignments.annotate(has_report=Exists(matched))
+                    "Rejected", "Approval %", "Late"), entries, summary, None
+        assignments = with_receipt(assignments, actor)
         if key == "outstanding":
-            assignments = assignments.filter(event__status=EventStatus.PUBLISHED, event__visible_at__lte=now,
-                event__submission_opens_at__lte=now, withdrawn_at__isnull=True, has_report=False).filter(
-                Q(cluster__status="active", cluster__zone__status="active") |
-                Q(unit__status="active", unit__cluster__status="active", unit__cluster__zone__status="active"))
+            assignments = assignments.filter(eligible_places(now), event__status=EventStatus.PUBLISHED,
+                                              event__submission_opens_at__lte=now, has_report=False)
         return ("Event", "Organization", "Code", "Historical parent", "Assigned", "Withdrawn", "Report received"), (
             assignments.select_related("event").order_by("-assigned_at", "pk")
-        ), {"Legacy Unit assignments with unverified parent": assignments.filter(unit__isnull=False, parent_cluster__isnull=True).count()}, lambda row: (
+        ), summary, lambda row: (
             row.event.title, row.organization_name, row.organization_code,
             row.parent_cluster_name if row.parent_cluster_id else
                 f"Unverified ({row.parent_cluster_name or 'unknown'})" if row.unit_id else "",
@@ -283,7 +302,7 @@ def report_filters(key, params):
     else:
         allowed |= {*DIMENSIONS, "event"}
         if key == "rankings":
-            allowed |= {"population", "year", "month", "search"}
+            allowed |= {"population", "year", "month", "from", "through", "search"}
             allowed -= {"cluster", "unit"}
         else:
             allowed |= {"from", "through"}
@@ -340,9 +359,20 @@ class Report(APIView):
             raise ValidationError({"page": "Select a valid report page."})
         cap = LIMIT + 1 if export else PAGE
         start = 0 if export else (page - 1) * PAGE
+        definitions = [*DEFINITIONS, *EVENT_DEFINITIONS.get(key, [])]
+        rank_scope = None
         if key == "rankings":
-            count, data, _ = rank_rows(render, rows, offset=start, limit=cap, search=params.get("search", ""))
+            kind, rank_scope = render
+            count, data, _ = rank_rows(kind, rows, offset=start, limit=cap, search=params.get("search", ""))
             data = [(item["rank"], item["name"], item["code"], Decimal(item["points"]), item["reports"], item["approved"]) for item in data]
+            summary["Ranking population"] = rank_scope["label"]
+            if rank_scope["from"] or rank_scope["through"]:
+                summary.update({"Transaction date from": rank_scope["from"], "Transaction date through": rank_scope["through"]})
+            else:
+                summary["Transaction dates"] = "All dates within the selected classifications"
+            if rank_scope["cutoff"]:
+                summary["Creation cutoff"] = rank_scope["cutoff"]
+            definitions.extend((rank_scope["definition"], "Net points use the transaction date. Report and approval counts use the first-submission date."))
         else:
             count = len(rows) if isinstance(rows, list) else rows.count()
             data = rows[start:start + cap]
@@ -357,9 +387,14 @@ class Report(APIView):
         ) if params.get(name)}
         if not export:
             summary = {key: str(value) if isinstance(value, Decimal) else value for key, value in summary.items()}
-        metadata = {"title": CATALOG[key], "filters": selected_labels(selected), "summary": summary, "timezone": tz.key,
-                    "generated": now.isoformat(timespec="seconds"), "definitions": DEFINITIONS, "count": count,
+        filter_labels = selected_labels(selected)
+        if rank_scope and "population" in filter_labels:
+            filter_labels["population"] = rank_scope["label"]
+        metadata = {"title": CATALOG[key], "filters": filter_labels, "summary": summary, "timezone": tz.key,
+                    "generated": now.isoformat(timespec="seconds"), "definitions": definitions, "count": count,
                     "limit": LIMIT}
+        if rank_scope:
+            metadata["rank_scope"] = rank_scope
         if not export:
             return Response({**metadata, "columns": columns, "results": data, "next": start + PAGE < count, "previous": page > 1})
         if count > LIMIT or len(data) > LIMIT:

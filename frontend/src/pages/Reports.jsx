@@ -73,6 +73,10 @@ function Report({ report, zone }) {
   const organization = orgs.includes(report)
   const committee = committees.includes(report)
   const ledgerReport = ledger.includes(report)
+  const dateBasis = events.includes(report) ? 'Event start'
+    : ranking || ledgerReport ? 'Transaction date'
+      : committee ? 'Appointment recorded'
+        : report === 'wing_performance' ? 'First submission and transaction dates' : 'First submission'
   const activity = !organization && !committee && !ranking && !ledgerReport && !events.includes(report) && report !== 'wing_performance'
   const reportOrgChoices = report === 'clusters' || report === 'unit_distribution' || kind === 'cluster' ? ['cluster']
     : committee && kind === 'unit' ? ['unit'] : committee ? [] : ['cluster', 'unit']
@@ -114,7 +118,7 @@ function Report({ report, zone }) {
         <ActivityChoice key={type} endpoint="analytics/options/" lookup={type} name={type} label={title(type)} options={opts.data} />)}
       {dimensions.map(([key, label]) => <ActivityChoice key={key} endpoint="analytics/options/" lookup={key} name={key} {...{ label }}
         options={opts.data} extra={key === 'wing' ? <option value="general">General</option> : null} />)}
-      {!organization && !ranking && <><DateInput label="From" name="from" /><DateInput label="Through" name="through" /></>}
+      {!organization && <><DateInput label={`${dateBasis} from`} name="from" /><DateInput label={`${dateBasis} through`} name="through" /></>}
       {activity && <>
         <Select label="Activity type" name="activity_type"><option value="">All types</option>
           {Object.entries(activityTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
@@ -125,12 +129,13 @@ function Report({ report, zone }) {
         {Object.entries(types).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>}
       {ranking && <>
         <SearchField label="Organization name or code" name="search" maxLength={150} />
-        <Select label="Ranking population" name="population"><option value="current">Currently eligible</option><option value="historical">Historical eligibility</option></Select>
+        <Select label="Ranking population" name="population"><option value="current">Currently eligible</option><option value="historical">Historical creation cohort</option></Select>
         <Input name="year" label="Calendar year" type="number" min="1900" max="9998" />
         <Input name="month" label="Month number" type="number" min="1" max="12" />
       </>}
       <Button type="submit" disabled={busy}>Apply report filters</Button>
     </FilterBar>
+    {ranking && <p className="muted">Use either a transaction date range or a calendar year and optional month.</p>}
     <FormError {...{ error }} />
     {result.error && <EventError error={result.error} retry={result.reload} />}
     {!data && !result.error && <Skeleton label="Preparing report preview…" />}

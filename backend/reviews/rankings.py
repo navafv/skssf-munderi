@@ -7,10 +7,11 @@ from rest_framework.exceptions import NotFound, ValidationError
 from accounts.models import User
 from activities.models import Activity, SubmissionStatus as State
 from activity_config.models import ReportingPeriod
+from activity_config.services import eligible_querysets
 from organizations.models import CommitteeTerm
 from zone_events.models import EventAssignment, EventStatus
 
-from .analytics import ORGS, active, bounds, calendar_filters, dated
+from .analytics import ORGS, bounds, calendar_filters, date_filters, dated
 from .models import PointsTransaction
 from .scoring import ZERO
 
@@ -30,29 +31,49 @@ def organization_kind(actor, supplied):
     return kind
 
 
-def ranking_query(kind, values, params, tz):
-    start, end = calendar_filters(params)
-    limits = bounds(start, end, tz)
-    historical = params.get("population") == "historical"
-    if params.get("population", "") not in {"", "current", "historical"}:
+def ranking_scope(values, params, tz):
+    population = params.get("population") or "current"
+    if population not in {"current", "historical"}:
         raise ValidationError({"population": "Select an eligible population."})
-    cutoff = end
-    if values.get("term_id"):
-        cutoff = CommitteeTerm.objects.values_list("end_date", flat=True).get(pk=values["term_id"])
-    if values.get("reporting_period_id"):
-        cutoff = ReportingPeriod.objects.values_list("end_date", flat=True).get(pk=values["reporting_period_id"])
-    if end and cutoff:
-        cutoff = min(end, cutoff)
+    exact = params.get("from") or params.get("through")
+    if exact and (params.get("year") or params.get("month")):
+        raise ValidationError({"from": "Use a date range or a year and month."})
+    start, end = date_filters(params) if exact else calendar_filters(params)
+    cutoff = None
+    if population == "historical":
+        ends = [end] if end else []
+        if term := values.get("term_id"):
+            ends.append(CommitteeTerm.objects.values_list("end_date", flat=True).get(pk=term))
+        if period := values.get("reporting_period_id"):
+            ends.append(ReportingPeriod.objects.values_list("end_date", flat=True).get(pk=period))
+        cutoff = min(ends) if ends else timezone.localdate(timezone=tz)
+        label = "Historical creation cohort"
+        definition = ("Organizations created by the cutoff. Suspension, archival and parent eligibility as of that date "
+                      "are unavailable. Event rankings also require the assignment timestamp and the event's recorded "
+                      "visibility timestamp to fall by the cutoff. Withdrawn assignments are included.")
+    else:
+        label = "Currently eligible"
+        definition = ("Organizations with effective eligibility today. Event rankings use current assignments to "
+                      "visible published or closed events.")
+    return {"population": population, "label": label, "definition": definition, "cutoff": cutoff,
+            "from": start, "through": end, "timezone": tz.key}
+
+
+def ranking_query(kind, values, scope, tz):
+    limits = bounds(scope["from"], scope["through"], tz)
+    cutoff = scope["cutoff"]
     owner = f"{kind}_id"
     organizations = ORGS[kind].objects.order_by()
-    if historical:
-        cutoff = cutoff or timezone.localdate(timezone=tz)
-        organizations = dated(organizations, "created_at", bounds(None, cutoff, tz))
+    if cutoff:
+        cutoff_limits = bounds(None, cutoff, tz)
+        organizations = dated(organizations, "created_at", cutoff_limits)
     else:
-        organizations = organizations.filter(active(kind))
+        organizations = eligible_querysets(kind)[f"{kind}s"].order_by()
     if event := values.get("event_id"):
         assigned = EventAssignment.objects.filter(event_id=event, **{owner: OuterRef("pk")})
-        if not historical:
+        if cutoff:
+            assigned = dated(dated(assigned, "assigned_at", cutoff_limits), "event__visible_at", cutoff_limits)
+        else:
             assigned = assigned.filter(withdrawn_at__isnull=True, event__visible_at__lte=timezone.now(),
                                        event__status__in=(EventStatus.PUBLISHED, EventStatus.CLOSED))
         organizations = organizations.filter(Exists(assigned))

@@ -13,11 +13,12 @@ from zone_events.models import Event, EventStatus
 from zone_events.services import zone_timezone
 
 from .analytics import (
-    DIMENSIONS, ORGS, WINDOWS, bounds, breakdown, datasets, date_filters, filters, participation, recent_approvals,
-    ranking_events, submission_counts, submission_stats, summarize_submissions, trend,
+    DIMENSIONS, ORGS, WINDOWS, apply_scope, bounds, breakdown, datasets, date_filters, event_outcomes, filters,
+    participation, recent_approvals, ranking_events, submission_counts, submission_stats, submissions,
+    summarize_submissions, trend,
 )
 from .points import total_expressions, totals
-from .rankings import organization_kind, rank_rows, ranking_query
+from .rankings import organization_kind, rank_rows, ranking_query, ranking_scope
 
 
 class Rankings(APIView):
@@ -31,11 +32,13 @@ class Rankings(APIView):
         if page > 1000000:
             raise ValidationError({"page": "Select a valid page."})
         own = (actor.organization.pk,) if actor.role != User.Role.ZONE else ()
-        query = ranking_query(kind, values, params, zone_timezone())
+        tz = zone_timezone()
+        scope = ranking_scope(values, params, tz)
+        query = ranking_query(kind, values, scope, tz)
         count, rows, pinned = rank_rows(kind, query, search=params.get("search", ""), sort=params.get("sort", "rank"),
                                         offset=(page - 1) * 20, identities=own)
         return Response({"kind": kind, "count": count, "results": rows, "own": pinned[0] if pinned else None,
-                         "previous": page > 1, "next": page * 20 < count})
+                         "previous": page > 1, "next": page * 20 < count, "rank_scope": scope})
 
 
 class RankingLogo(APIView):
@@ -99,7 +102,8 @@ class Performance(APIView):
         actor, params = request.user, request.query_params
         tz, now = zone_timezone(), timezone.now()
         values = filters(actor, params)
-        limits = bounds(*date_filters(params), tz)
+        dates = date_filters(params)
+        limits = bounds(*dates, tz)
         scope, name = performance_scope(actor, params)
         granularity = params.get("interval", "months")
         if granularity not in WINDOWS:
@@ -108,25 +112,28 @@ class Performance(APIView):
         summary = submission_stats(rows)
         dashboard = params.get("dashboard") == "1"
         zone = actor.role == User.Role.ZONE
+        ranking_dates = {key: params.get(key) for key in ("from", "through")}
+        current_scope = ranking_scope(values, ranking_dates, tz)
         rankings = {}
         for kind in ORGS:
             if scope[0] == "parent" or scope[0] and scope[0] != kind:
                 continue
-            base = ranking_query(kind, values, {}, tz)
+            base = ranking_query(kind, values, current_scope, tz)
             if scope[1]:
                 _, _, own = rank_rows(kind, base, limit=0, identities=(scope[1],))
-                rankings[kind] = {"own": own[0] if own else None}
+                rankings[kind] = {"own": own[0] if own else None, "rank_scope": current_scope}
                 if zone and not dashboard:
-                    past = ranking_query(kind, values, {"population": "historical"}, tz)
+                    past_scope = ranking_scope(values, {**ranking_dates, "population": "historical"}, tz)
+                    past = ranking_query(kind, values, past_scope, tz)
                     _, _, history = rank_rows(kind, past, limit=0, identities=(scope[1],))
-                    rankings[kind]["historical"] = history[0] if history else None
+                    rankings[kind].update(historical=history[0] if history else None, historical_rank_scope=past_scope)
             elif dashboard:
                 _, top, _ = rank_rows(kind, base, limit=5)
-                rankings[kind] = {"top": top}
+                rankings[kind] = {"top": top, "rank_scope": current_scope}
         kinds = [scope[0]] if scope[0] in ORGS else ["unit"] if scope[0] == "parent" else ORGS
         result = {
             "organization": name, "summary": summary, "points": totals(points), "rankings": rankings,
-            "participation": {kind: participation(assignments, rows, kind, now) for kind in kinds},
+            "participation": {kind: participation(assignments, actor, kind, now) for kind in kinds},
             "wings": [] if dashboard and zone else breakdown(rows, points, "wing"),
         }
         if scope[0] == "parent":
@@ -135,8 +142,11 @@ class Performance(APIView):
         if scope[0] == "parent" and scope[2] == "historical":
             _, _, unscoped = datasets(actor, values, limits, ("unit", None, None))
             result["unattributed_assignments"] = unscoped.filter(parent_cluster__isnull=True).count()
+        elif zone and scope[0] in {"", "unit"}:
+            result["unattributed_assignments"] = assignments.filter(unit__isnull=False, parent_cluster__isnull=True).count()
         if not dashboard or not zone:
-            result["trend"] = trend(rows, points, tz, granularity, limits, now)
+            activities = apply_scope(submissions(actor).filter(**values), scope)
+            result["trend"] = trend(rows, points, activities, tz, granularity, dates, now)
         if not dashboard:
             result.update(categories=breakdown(rows, points, "category"),
                           recent=recent_approvals(rows) if scope[1] and scope[0] != "parent" else [])
@@ -155,9 +165,11 @@ class EventPerformance(APIView):
     def get(self, request, pk):
         event = get_object_or_404(Event, pk=pk)
         result = {}
+        now = timezone.now()
         for kind in ORGS:
-            rows, points, assignments = datasets(request.user, {"event_id": event.pk}, {}, (kind, None, None))
-            result[kind] = {**participation(assignments, rows, kind, timezone.now()), **submission_stats(rows),
+            _, points, assignments = datasets(request.user, {"event_id": event.pk}, {}, (kind, None, None))
+            result[kind] = {**participation(assignments, request.user, kind, now),
+                            **event_outcomes(assignments, request.user, kind, now),
                             "points": totals(points)}
         return Response(result)
 
@@ -184,10 +196,11 @@ class Comparison(APIView):
                  rows.filter(**limit).order_by().values(owner).annotate(**submission_counts())}
         amounts = {row.pop(owner): {key: str(value) for key, value in row.items()} for row in
                    points.filter(**limit).order_by().values(owner).annotate(**total_expressions())}
-        participation_stats = participation(assignments.filter(**limit), rows, kind, timezone.now(), grouped=True)
+        now = timezone.now()
+        participation_stats = participation(assignments.filter(**limit), request.user, kind, now, grouped=True)
         empty_stats = submission_stats(rows.none())
         empty_points = totals(points.none())
-        empty_participation = participation(assignments.none(), rows, kind, timezone.now())
+        empty_participation = participation(assignments.none(), request.user, kind, now)
         result = []
         for pk in ids:
             result.append({"id": pk, "label": orgs[pk].name, **stats.get(pk, empty_stats), **amounts.get(pk, empty_points),

@@ -2,8 +2,9 @@ from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import Count, Exists, F, Func, OuterRef, Q, Sum, TextField
-from django.db.models.functions import TruncMonth, TruncYear
+from django.db.models import Case, Count, DateField as ModelDateField, Exists, F, Func, OuterRef, Q, Sum, TextField, When
+from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast, TruncMonth, TruncYear
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -11,9 +12,10 @@ from rest_framework.fields import DateField
 
 from accounts.models import AuditEvent, User
 from activities.models import Activity, SubmissionStatus as State
-from activity_config.models import EventCategory, ReportingPeriod
+from activity_config.models import ActivityType, EventCategory, ReportingPeriod
+from activity_config.services import eligible_querysets
 from committees.views import optional_id
-from organizations.models import Cluster, CommitteeTerm, OrganizationStatus, Unit, Wing
+from organizations.models import Cluster, CommitteeTerm, Unit, Wing
 from zone_events.models import Event, EventAssignment, EventStatus
 
 from .points import ledger_for
@@ -22,11 +24,7 @@ from .points import ledger_for
 ORGS = {"cluster": Cluster, "unit": Unit}
 DIMENSIONS = {"wing": Wing, "category": EventCategory, "term": CommitteeTerm, "reporting_period": ReportingPeriod}
 WINDOWS = {"months": TruncMonth, "years": TruncYear}
-
-
-def active(kind):
-    condition = Q(status=OrganizationStatus.ACTIVE)
-    return condition & Q(cluster__status=OrganizationStatus.ACTIVE) if kind == "unit" else condition
+BREAKDOWN_LIMIT = 20
 
 
 def bounds(start, end, tz):
@@ -132,20 +130,43 @@ def submission_stats(rows):
     return summarize_submissions(rows.aggregate(**submission_counts()))
 
 
-def participation(assignments, reports, kind, now, *, grouped=False):
-    # Lifecycle is evaluated per event. Prior closures keep their assigned historical cohort.
-    owner = f"{kind}_id"
-    assignments = assignments.filter(**{f"{kind}__isnull": False})
+def same_event_place(rows, kind=None):
+    rows = rows.filter(event_id=OuterRef("event_id"))
+    if kind:
+        owner = f"{kind}_id"
+        return rows.filter(**{owner: OuterRef(owner)})
+    return rows.filter(Q(cluster_id=OuterRef("cluster_id")) | Q(unit_id=OuterRef("unit_id")))
+
+
+def assigned_reports(actor):
+    return submissions(actor).filter(activity_type=ActivityType.ASSIGNED, event_id__isnull=False)
+
+
+def with_receipt(assignments, actor, kind=None):
+    # A finalized report belongs to a logical event–organization place, including after reassignment.
+    return assignments.annotate(has_report=Exists(same_event_place(assigned_reports(actor), kind)))
+
+
+def eligible_places(now):
     cancelled = AuditEvent.objects.filter(subject_type="event", subject_id=OuterRef("event_id"), event="event.cancelled")
-    reported = reports.filter(event_id=OuterRef("event_id"), **{owner: OuterRef(owner)})
-    assignments = assignments.annotate(cancelled=Exists(cancelled), has_report=Exists(reported))
-    accessible = Q(**{f"{kind}__status": OrganizationStatus.ACTIVE})
-    if kind == "unit":
-        accessible &= Q(unit__cluster__status=OrganizationStatus.ACTIVE)
-    eligible = Q(withdrawn_at__isnull=True, event__visible_at__lte=now, cancelled=False) & (
+    active = eligible_querysets("both")
+    accessible = Q(cluster_id__in=active["clusters"]) | Q(unit_id__in=active["units"])
+    # Closed events retain their historical cohort, including after archival.
+    return Q(withdrawn_at__isnull=True, event__visible_at__lte=now) & ~Exists(cancelled) & (
         Q(event__status__in=(EventStatus.CLOSED, EventStatus.ARCHIVED)) |
         (Q(event__status=EventStatus.PUBLISHED) & accessible)
     )
+
+
+def event_outcomes(assignments, actor, kind, now):
+    cohort = assignments.filter(eligible_places(now), **{f"{kind}__isnull": False})
+    return submission_stats(assigned_reports(actor).filter(Exists(same_event_place(cohort, kind))))
+
+
+def participation(assignments, actor, kind, now, *, grouped=False):
+    owner = f"{kind}_id"
+    assignments = with_receipt(assignments.filter(**{f"{kind}__isnull": False}), actor, kind)
+    eligible = eligible_places(now)
     pair = Func(F("event_id"), F(owner), function="ROW", output_field=TextField())
     metrics = dict(
         assigned=Count(pair, distinct=True), live=Count(pair, distinct=True, filter=Q(withdrawn_at__isnull=True)),
@@ -196,34 +217,55 @@ def datasets(actor, values, limits, scope):
 
 def breakdown(rows, points, field):
     # Group independently to avoid multiplying ledger rows by submitted reports.
+    identifier = f"{field}_id"
     label = f"{field}__name"
-    grouping = (f"{field}_id", label)
-    reports = rows.values(*grouping).annotate(
+    grouping = (identifier, label)
+    reports = rows.order_by().values(*grouping).annotate(
         reports=Count("pk"), approved=Count("pk", filter=Q(status=State.APPROVED)),
-    ).order_by("-reports", f"{field}_id")[:20]
-    ledger = points.values(*grouping).annotate(points=Sum("amount")).order_by("-points", f"{field}_id")[:20]
-    result = {}
-    for row in [*reports, *ledger]:
-        key = row[f"{field}_id"]
-        item = result.setdefault(key, {"label": row[label] or ("General" if field == "wing" else "Unspecified"),
-                                       "reports": 0, "approved": 0, "points": "0.00"})
-        item.update({field: str(row[field]) if field == "points" else row[field]
-                     for field in ("reports", "approved", "points") if field in row})
-    return list(result.values())
+    )
+    ledger = points.order_by().values(*grouping).annotate(points=Sum("amount"))
+    report_groups = {row[identifier]: row for row in reports.order_by("-reports", identifier)[:BREAKDOWN_LIMIT]}
+    point_groups = {row[identifier]: row for row in ledger.order_by("-points", identifier)[:BREAKDOWN_LIMIT]}
+    keys = dict.fromkeys([*report_groups, *point_groups])
+    for groups, aggregate in ((report_groups, reports), (point_groups, ledger)):
+        missing = keys.keys() - groups.keys()
+        if missing:
+            concrete = missing - {None}
+            match = Q(**{f"{identifier}__in": concrete})
+            if None in missing:
+                match |= Q(**{f"{identifier}__isnull": True})
+            groups.update((row[identifier], row) for row in aggregate.filter(match))
+    return [
+        {"id": key, "label": (report_groups.get(key) or point_groups[key])[label]
+         or ("General" if field == "wing" else "Unspecified"),
+         "reports": report_groups.get(key, {}).get("reports", 0),
+         "approved": report_groups.get(key, {}).get("approved", 0),
+         "points": str(point_groups.get(key, {}).get("points", "0.00"))}
+        for key in keys
+    ]
 
 
-def trend(reports, points, tz, granularity, limits, now):
+def trend(reports, points, activities, tz, granularity, dates, now):
     trunc = WINDOWS[granularity]
+    start, through = dates
     # Leave the filtered totals intact while bounding the chart to its latest 24 buckets.
-    end = limits.get("lt", now.astimezone(tz) + timedelta(days=1))
+    end = bounds(None, through, tz).get("lt", now.astimezone(tz) + timedelta(days=1))
     start_year = max(1, end.year - (24 if granularity == "years" else 2))
     lower = end.replace(year=start_year, day=1)
+    activity_limits = {"gte": max(start or lower.date(), lower.date())}
+    if through:
+        activity_limits["lte"] = through
+    activities = activities.alias(activity_start=Case(
+        When(current_revision__isnull=True, then=F("start_date")),
+        default=Cast(KeyTextTransform("start_date", "current_revision__content"), ModelDateField()),
+    ))
     datasets = (
         reports.filter(submitted_at__gte=lower).annotate(bucket=trunc("submitted_at", tzinfo=tz)).values("bucket").annotate(submissions=Count("pk")),
         points.filter(created_at__gte=lower).annotate(bucket=trunc("created_at", tzinfo=tz)).values("bucket").annotate(points=Sum("amount")),
         reports.filter(status=State.APPROVED, active_award__entry__created_at__gte=lower)
             .annotate(bucket=trunc("active_award__entry__created_at", tzinfo=tz)).values("bucket").annotate(approvals=Count("pk")),
-        reports.filter(start_date__gte=lower.date()).annotate(bucket=trunc("start_date")).values("bucket").annotate(activities=Count("pk")),
+        dated(activities, "activity_start", activity_limits).annotate(bucket=trunc("activity_start"))
+            .values("bucket").annotate(activities=Count("pk")),
     )
     buckets = {}
     for rows in datasets:

@@ -30,6 +30,14 @@ const metric = (key, value) => value == null ? '—' : key.endsWith('_rate') ? `
 const formValues = (form) => [...new FormData(form)].filter(([, value]) => value !== '')
 const encode = (params) => new URLSearchParams(Array.isArray(params) ? params : Object.entries(params).filter(([, value]) => value != null)).toString()
 
+function transactionWindow(scope) {
+  if (!scope) return undefined
+  if (scope.from && scope.through) return `Transactions from ${scope.from} through ${scope.through} · ${scope.timezone}`
+  if (scope.from) return `Transactions from ${scope.from} · ${scope.timezone}`
+  if (scope.through) return `Transactions through ${scope.through} · ${scope.timezone}`
+  return 'All transaction dates within the selected classifications'
+}
+
 function Choices({ options, initial = {} }) {
   const [term, setTerm] = useState(initial.term || '')
   const periods = useData(term ? endpoint + `?filter=reporting_period&term=${term}` : null)
@@ -91,17 +99,18 @@ export function RankingsPage() {
       <Button key={key} to={'/rankings?' + encode({ ...base, kind: key })} tone={kind === key ? 'primary' : 'secondary'}>{name}</Button>)}</div>}
     <Card><details className="metric-details"><summary>How the leaderboard is calculated</summary>
       <p>Ranks use signed ledger totals for one organization type. Equal totals share a rank, with the following rank skipping the tied places.
-        Search and display order leave ranks intact. The current population requires an active organization and, for Units, an active parent.
-        The historical population includes organizations that existed by the selected term, period, or calendar cutoff. Event rankings use the assignment roster,
-        including withdrawn recipients only in historical mode. Calendar filters use the transaction date. Term and reporting-period filters use the saved attribution.</p>
+        Search and display order leave ranks intact. Dates filter points by transaction date and report counts by first submission.
+        Use either a date range or a calendar year and optional month. Term and reporting-period filters use the saved attribution.</p>
     </details></Card>
     <FilterBar key={encode(base)} onSubmit={(event) => {
       event.preventDefault(); setParams([['kind', kind], ...formValues(event.currentTarget)])
     }}>
       <SearchField label="Find an organization" name="search" defaultValue={initial.search} maxLength={150} />
       <Select label="Ranking population" name="population" defaultValue={initial.population || 'current'}>
-        <option value="current">Currently eligible</option><option value="historical">Historical eligibility</option></Select>
+        <option value="current">Currently eligible</option><option value="historical">Historical creation cohort</option></Select>
       <Choices options={options.data} {...{ initial }} />
+      <DateInput label="Transaction date from" name="from" defaultValue={initial.from} />
+      <DateInput label="Transaction date through" name="through" defaultValue={initial.through} />
       <Input type="number" label="Calendar year (optional)" name="year" min="1900" max="9998" defaultValue={initial.year} />
       <Select label="Month (optional)" name="month" defaultValue={initial.month || ''}><option value="">All months</option>
         {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{monthNames.format(new Date(Date.UTC(2024, i, 1)))}</option>)}</Select>
@@ -112,6 +121,10 @@ export function RankingsPage() {
     </FilterBar>
     {options.error && <EventError error={options.error} retry={options.reload} />}
     <Load result={requests} label="Loading rankings…">{(data) => <>
+      {data.rank_scope && <Card className="stack">
+        <SectionHeader title={data.rank_scope.label} description={transactionWindow(data.rank_scope)} />
+        <p>{data.rank_scope.definition}{data.rank_scope.cutoff ? ` Cutoff ${data.rank_scope.cutoff}.` : ''}</p>
+      </Card>}
       {!zone && <Card className="stack"><SectionHeader title="Your standing" />
         {data.own ? <RankingTable rows={[data.own]} kind={kind} own={data.own.id} /> : <p>Outside the selected ranking population.</p>}</Card>}
       <Card className="directory"><RankingTable rows={data.results} {...{ kind, zone }} own={data.own?.id} />
@@ -125,7 +138,7 @@ function Participation({ groups, event = false }) {
     .map(([kind, row]) => ({ label: roles[kind], value: row.completion_rate }))
   return <section className="stack">
     <SectionHeader title={event ? 'Event participation' : 'Assigned-event participation'}
-      description="Completion divides eligible places with a submitted report by eligible event–organization places. Organization participation divides organizations with a report in an eligible place by organizations with at least one eligible place. Withdrawals and cancellations exclude places from the denominator. Published events require active organizations. Closed events retain their historical cohort." />
+      description="Event start dates select the assignments. A finalized assigned-event report counts as received regardless of its first-submission date. Completion counts eligible places with a report. Withdrawals and cancellations exclude places from the denominator. Closed events retain their historical cohort." />
     <AnalyticsChart title="Event completion rates" rows={chart} suffix="%" />
     {Object.entries(groups).map(([kind, row]) => <Card className="stack" key={kind}>
       <SectionHeader title={roles[kind]} /><Metrics items={row} labels={participation} />
@@ -140,9 +153,9 @@ function PerformanceCharts({ data }) {
     <AnalyticsChart title="Submissions over time" rows={data.trend} field="submissions" description="Grouped by first submission date." />
     <AnalyticsChart title="Approvals over time" rows={data.trend} field="approvals" description="Grouped by the award date of currently approved reports." />
     <AnalyticsChart title="Net points over time" rows={data.trend} field="points" description="Grouped by transaction date, including adjustments and reversals." />
-    <AnalyticsChart title="Activities by start date" rows={data.trend} field="activities" />
-    <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Net points by wing, including general activities." />
-    <AnalyticsChart title="Category distribution" rows={data.categories} field="reports" />
+    <AnalyticsChart title="Activities by start date" rows={data.trend} field="activities" description="Uses the start date in each current submitted revision." />
+    <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups. General activities appear when selected." />
+    <AnalyticsChart title="Category distribution" rows={data.categories} field="reports" description="Top 20 groups by reports or net points, up to 40 groups." />
     <AnalyticsChart title="Review status distribution" rows={review} />
   </div>
 }
@@ -153,8 +166,11 @@ function PerformanceBody({ data, zone, scope, params }) {
   if (scope?.kind && scope.id) pointsFilters[scope.kind] = scope.id
   return <div className="stack">
     {Object.entries(data.rankings).map(([kind, standings]) => <div className="event-metrics" key={kind}>
-      <StatCard title="Current rank" value={standings.own?.rank ?? '—'} detail="Uses the selected attribution filters across the eligible population." />
-      {zone && <StatCard title="Historical-population rank" value={standings.historical?.rank ?? '—'} />}
+      <StatCard title="Rank among currently eligible organizations" value={standings.own?.rank ?? '—'} detail={transactionWindow(standings.rank_scope)} />
+      {standings.historical_rank_scope && <>
+        <StatCard title="Historical creation-cohort rank" value={standings.historical?.rank ?? '—'} detail={transactionWindow(standings.historical_rank_scope)} />
+        <p>Cutoff {standings.historical_rank_scope.cutoff}. {standings.historical_rank_scope.definition}</p>
+      </>}
     </div>)}
     <Metrics items={data.summary} labels={counts} /><Metrics items={data.points} labels={balances} />
     <Participation groups={data.participation} />
@@ -223,9 +239,9 @@ function PerformanceWorkspace({ zone, scope }) {
         <Button tone="quiet" onClick={() => setParams({ ...params, scope: 'parent', parentage: 'current' })}>Units currently in this Cluster</Button>
         <Button tone="quiet" onClick={() => setParams({ ...params, scope: 'cluster', parentage: undefined })}>Cluster performance</Button>
       </div>}
-      <Card><p>Approval rate divides approved reports by all approved or rejected reports. Each report counts once. Date filters apply to first submissions,
-        ledger postings and event starts, respectively. Start-date and approval charts group those selected reports by their own dates.
-        Historical Unit attribution uses recorded parent assignments and transactions where available.</p></Card>
+      <Card><p>Approval rate divides approved reports by all approved or rejected reports. Each report counts once. Date filters apply to first submissions
+        for report statistics, transaction dates for points and rankings, event starts for participation, and submitted revision start dates for the activity-date chart.
+        In historical Cluster views, participation uses the saved assignment parent, while activity statistics use the saved submission parent.</p></Card>
       <Load {...{ result }} label="Loading performance…">{(data) => <>
         {data.organization && <SectionHeader title={data.organization}
           description={params.scope === 'parent' ? `Unit comparison · ${params.parentage === 'current' ? 'current membership' : 'historical attribution'}` : undefined} />}
@@ -270,7 +286,7 @@ export function EventPerformance({ id }) {
   return <Load {...{ result }} label="Loading event participation…">{(groups) => <>
     <Participation {...{ groups }} event />
     {Object.entries(groups).map(([kind, data]) => <Card className="stack" key={kind}>
-      <SectionHeader title={`${roles[kind]} report outcomes`} />
+      <SectionHeader title={`${roles[kind]} assigned-event outcomes`} description="Report outcomes reflect eligible places. Points show the event ledger." />
       <Metrics items={data} labels={{ reports: 'Reports received', on_time: 'On time', ...Object.fromEntries(
         Object.entries(counts).filter(([key]) => !['reports', 'independent'].includes(key))) }} />
       <Metrics items={data.points} labels={balances} />
@@ -310,12 +326,12 @@ export function DashboardPerformance({ zone = false }) {
       </Card>
     </> : <>
       {Object.entries(data.participation).map(([kind, row]) => <div className="event-metrics" key={kind}>
-        <StatCard title="Current rank" value={data.rankings[kind]?.own?.rank ?? '—'} />
+        <StatCard title="Current rank" value={data.rankings[kind]?.own?.rank ?? '—'} detail={transactionWindow(data.rankings[kind]?.rank_scope)} />
         <StatCard title="Assigned-event completion" value={metric('completion_rate', row.completion_rate)}
           detail={`${row.completed} completed of ${row.eligible} eligible places`} />
       </div>)}
       <div className="dashboard-grid">
-        <AnalyticsChart title="Wing performance" rows={data.wings} field="points" />
+        <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups." />
         <AnalyticsChart title="Monthly reports" rows={data.trend} field="submissions" />
         <AnalyticsChart title="Monthly net points" rows={data.trend} field="points" />
       </div>
