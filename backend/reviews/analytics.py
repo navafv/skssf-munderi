@@ -148,11 +148,13 @@ def with_receipt(assignments, actor, kind=None):
 
 
 def eligible_places(now):
-    cancelled = AuditEvent.objects.filter(subject_type="event", subject_id=OuterRef("event_id"), event="event.cancelled")
+    cancelled = AuditEvent.objects.filter(
+        subject_type="event", event="event.cancelled", subject_id__isnull=False,
+    ).order_by().values("subject_id")
     active = eligible_querysets("both")
     accessible = Q(cluster_id__in=active["clusters"]) | Q(unit_id__in=active["units"])
     # Closed events retain their historical cohort, including after archival.
-    return Q(withdrawn_at__isnull=True, event__visible_at__lte=now) & ~Exists(cancelled) & (
+    return Q(withdrawn_at__isnull=True, event__visible_at__lte=now) & ~Q(event_id__in=cancelled) & (
         Q(event__status__in=(EventStatus.CLOSED, EventStatus.ARCHIVED)) |
         (Q(event__status=EventStatus.PUBLISHED) & accessible)
     )
