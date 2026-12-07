@@ -15,7 +15,7 @@ Django 5.2 LTS, Django REST Framework and PostgreSQL power the same-origin React
    python manage.py runserver 127.0.0.1:8000
    ~~~
 
-3. From frontend/ use a maintained even-numbered Node.js LTS version 22.12 or newer. For local exploration, `npm install` resolves the manifest ranges. For a reproducible install, follow the [C7 lockfile verification procedure](CORRECTION_C7.md#dependency-reproducibility) and use `npm ci` with the approved lockfile. Run `npm run dev`. Open the loopback URL shown by Vite, sign in with the one-time password and change it immediately. Keep initial provisioning output in a private terminal. Vite forwards /api/, /admin/ and /static/ to Django, so open /admin/ from the same Vite origin if needed.
+3. From frontend/ keep the supplied `package-lock.json` and use Node.js 24.22.3 with npm 11.19.1, the [verified release toolchain](CORRECTION_C7.1.md). Run `npm ci`, then `npm run dev`. Open the loopback URL shown by Vite, sign in with the one-time password and change it immediately. Keep initial provisioning output in a private terminal. Vite forwards /api/, /admin/ and /static/ to Django, so open /admin/ from the same Vite origin if needed.
 
 ## Production
 

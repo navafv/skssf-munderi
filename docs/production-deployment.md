@@ -5,7 +5,7 @@ Target Ubuntu 24.04 LTS, Python 3.12, PostgreSQL 16, the Ubuntu Nginx package, s
 ## Prepare the host
 
 1. Point the domain's A record to the VPS. Add AAAA only when IPv6 reaches this VPS. Permit the configured SSH port before enabling the firewall, then permit TCP 80 and 443. Keep PostgreSQL and Gunicorn on loopback. Validate SSH key access in another session before disabling password login and direct root login. Enable Ubuntu security updates and monitor package updates, disk space and backup failures.
-2. Install the Ubuntu packages below. Install maintained Node.js LTS (22.12 or newer) and npm using signed distribution packages or verified official binaries. Use an administrative operator for deployment, a restricted account for the application and root for the service files and TLS key.
+2. Install the Ubuntu packages below. Install the verified frontend toolchain for C7.1, Node.js 24.22.3 and npm 11.19.1, using signed distribution packages or verified official binaries. Use an administrative operator for deployment, a restricted account for the application and root for the service files and TLS key.
 
    ~~~sh
    sudo apt update
@@ -59,7 +59,7 @@ sudo install -o root -g root -m 0600 deploy/maintenance.conf.example /etc/skssf/
 
 ## Stage a release and initialize
 
-C7 is supplied without an approved frontend lockfile. Complete the [frontend dependency verification](../CORRECTION_C7.md#dependency-reproducibility) and place the approved `package-lock.json` in the release's `frontend/` directory before running the staging commands. Use the exact Node.js and npm versions recorded during that verification.
+Keep the bundled `frontend/package-lock.json` with the release. A clean install, dependency tree check and production build succeeded in the isolated Linux workspace with Node.js 24.22.3 and npm 11.19.1. See the [C7.1 verification record](../CORRECTION_C7.1.md).
 
 In the examples, choose an ID with letters, numbers, underscores or hyphens. Keep the virtual environment at its final absolute path. Extract the source as an ordinary deployment operator and copy the contents of the project root (including example files) into the prepared release directory. Avoid copying a local .env or existing dependency or build directories.
 
@@ -78,7 +78,7 @@ python3.12 -m venv "$release/.venv"
 )
 ~~~
 
-Keep the approved frontend lockfile, Python dependency snapshot and exact release source in protected release records. Update and review the frontend lockfile in staging when changing dependencies intentionally. The frontend build uses root-relative assets and /api/ on the current origin. The Vite development proxy is for local use.
+Keep the approved frontend lockfile, Python dependency snapshot and exact release source in protected release records. For intentional dependency changes, update the manifest and regenerate the lockfile together in staging. Review the resolved changes and repeat `npm ci`, `npm ls --all` and `npm run build` before releasing. The frontend build uses root-relative assets and /api/ on the current origin. The Vite development proxy is for local use.
 
 ~~~sh
 sudo chown -R root:root "$release"
