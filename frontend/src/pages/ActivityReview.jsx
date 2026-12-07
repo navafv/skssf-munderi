@@ -181,8 +181,9 @@ export function ActivityReview({ activity, zone, timezone, onSaved }) {
           {data.correction.draft ? 'Continue correction draft' : 'Start correction'}</Button>}
       </Alert>}
       <FormError error={error} />
+      {zone && data.correction_unavailable_reason && <Alert tone="warning">{data.correction_unavailable_reason}</Alert>}
       <div className="actions">
-        {!selected && data.actions.map((action) =>
+        {!selected && (data.actions ?? []).map((action) =>
           <Button key={action} tone={action === 'approve' || action === 'start' ? 'primary' : 'secondary'}
             onClick={() => setSelected(action)}>{actions[action]}</Button>)}
         <Button tone="quiet" onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory}>Review decision history</Button>

@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
-import { FormError } from '../components/AuthForm'
+import { fieldError, FormError } from '../components/AuthForm'
 import { CommitteeError } from '../components/CommitteeFields'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
@@ -36,6 +36,8 @@ function CommitteeConfig({ mode }) {
   const terms = mode === 'terms'
   const label = terms ? 'term' : 'designation'
   const template = terms ? termDraft : designationDraft
+  const savedDesignation = !terms && editor?.id ? data?.designations.find((row) => row.id === editor.id) : null
+  const holderLimitLocked = !terms && Boolean(editor?.id) && savedDesignation?.holder_limit_locked !== false
   const update = (field, value) => setDraft((previous) => ({ ...previous, [field]: value }))
 
   function openEditor(row) {
@@ -55,10 +57,14 @@ function CommitteeConfig({ mode }) {
       try {
         const body = terms && editor.id
           ? Object.fromEntries(Object.entries(draft).filter(([field, value]) => value !== editor.initial[field]))
-          : draft
+          : { ...draft }
+        if (holderLimitLocked) delete body.single_holder
         await apiRequest(`committees/${mode}/${editor.id ? `${editor.id}/` : ''}`, { method: editor.id ? 'PATCH' : 'POST', body })
         setEditor(null); reload(); toast({ message: terms ? 'Committee term saved.' : 'Designation saved.' })
-      } catch (exception) { setFailure(exception) }
+      } catch (exception) {
+        setFailure(exception)
+        if (!terms && fieldError(exception, 'single_holder')) reload()
+      }
     })
   }
 
@@ -123,9 +129,11 @@ function CommitteeConfig({ mode }) {
           </fieldset>
           <div className="actions">
             <Checkbox label="Active designation" checked={draft.is_active} onChange={(event) => update('is_active', event.target.checked)} />
-            <Checkbox label="One holder per organization and term" checked={draft.single_holder}
+            <Checkbox label="One holder per organization and term"
+              checked={holderLimitLocked ? (savedDesignation?.single_holder ?? editor.initial.single_holder) : draft.single_holder} disabled={holderLimitLocked}
               onChange={(event) => update('single_holder', event.target.checked)} />
           </div>
+          {holderLimitLocked && <p className="muted">Holder limits are fixed after a designation has been used.</p>}
         </>}
         <div className="actions">
           <Button type="submit" busy={busy} disabled={Boolean(terms && editor.id && !dirty)}>Save {label}</Button>

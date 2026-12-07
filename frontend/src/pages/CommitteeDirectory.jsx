@@ -1,7 +1,7 @@
 import { ArrowRight, Copy, LayoutGrid, List, Plus, Settings } from 'lucide-react'
 import { useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
-import { CommitteeError, memberLink, memberStatus, OrganizationSelect, scopeLink, scopeQuery, startingScope } from '../components/CommitteeFields'
+import { CommitteeError, memberLink, memberStatus, OrganizationSelect, scopeLink, scopeQuery, startingScope, useCommitteeTransitionOptions } from '../components/CommitteeFields'
 import { Alert, Avatar, Badge, Button, Card, DataTable, EmptyState, FilterBar, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useData } from '../lib/useData'
@@ -17,8 +17,8 @@ function Directory() {
   const { user } = useAuth()
   const [params] = useSearchParams()
   const zone = user.role === 'zone'
-  const config = useData('committees/options/')
   const [scope, setScope] = useState(() => startingScope(user, params))
+  const { config, transition } = useCommitteeTransitionOptions(user, scope)
   const [mode, setMode] = useState('cards')
   const [filters, setFilters] = useState(() => ({ page: 1, sort: 'designation', term: params.get('term') || '' }))
   const termId = filters.term || config.data?.active_term
@@ -48,7 +48,7 @@ function Directory() {
     <PageHeader title={zone ? "Committees" : "My Committee"} description={term ? `${term.name} · ${term.status}` : 'View current and previous committees.'}
       actions={<>
         {term?.status === 'active' && scope.id && <Button icon={Plus} to={scopeLink('/committees/new', scope)}>Add member</Button>}
-        {options.active_term && scope.id && options.terms.some((item) => ['closed', 'archived'].includes(item.status)) &&
+        {scope.id && transition.data?.transition_source_term_ids?.length > 0 &&
           <Button icon={Copy} tone="secondary" to={scopeLink('/committees/transition', scope)}>Copy from previous term</Button>}
         {zone && <><Button icon={Settings} tone="secondary" to="/committees/terms">Terms</Button><Button tone="secondary" to="/committees/designations">Designations</Button></>}
       </>} />
@@ -56,6 +56,7 @@ function Directory() {
       setScope(next)
       setFilters((previous) => ({ ...previous, page: 1 }))
     }} /></Card>}
+    {scope.id && transition.error && <CommitteeError error={transition.error} retry={transition.reload} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })

@@ -26,6 +26,12 @@ class Designation(TimestampedRecord):
             ),
         ]
 
+    @property
+    def holder_limit_locked(self):
+        if hasattr(self, "_holder_limit_locked"):
+            return self._holder_limit_locked
+        return bool(self.pk and self.appointments.exists())
+
     def __str__(self):
         return self.name
 

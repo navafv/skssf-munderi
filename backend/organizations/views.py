@@ -15,6 +15,7 @@ from accounts.account_views import AccountListPagination, locked_zone_actor
 from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess, ZoneAccess
 from accounts.security import audit, audit_details
+from accounts.serializers import account_organization_access
 
 from .logos import logo_response
 from .models import Cluster, OrganizationStatus as Status, Unit, Zone, ZoneSettings
@@ -105,6 +106,10 @@ class OrganizationDetail(ZoneView):
         record = get_object_or_404(records(kind, request.user.zone_id), pk=pk)
         data = dict(ORGANIZATIONS[kind][1](record).data)
         data["account_count"] = record.accounts.count()
+        data["account_eligibility"] = account_organization_access(record)
+        data["lifecycle_actions"] = [action for action in TRANSITIONS if not lifecycle_unavailable(record, action)]
+        if record.status == Status.SUSPENDED:
+            data["activation_unavailable_reason"] = lifecycle_unavailable(record, "activate")
         from committees.services import committee_summary
         data["committee"] = committee_summary(kind, record)
         if kind == "cluster":
@@ -134,14 +139,21 @@ class OrganizationDetail(ZoneView):
         return Response(serializer.data)
 
 
+def lifecycle_unavailable(record, action):
+    allowed, _, _ = TRANSITIONS[action]
+    if record.status not in allowed:
+        return "This action is unavailable for the current status."
+    if isinstance(record, Unit) and action == "activate" and record.cluster.status != Status.ACTIVE:
+        return "Activate the parent Cluster before activating this Unit."
+    return ""
+
+
 def lifecycle_impact(record, action):
     if action not in TRANSITIONS:
         raise NotFound()
-    allowed, target, _ = TRANSITIONS[action]
-    if record.status not in allowed:
-        raise ValidationError({"detail": "This action is unavailable for the current status."})
-    if isinstance(record, Unit) and action == "activate" and record.cluster.status != Status.ACTIVE:
-        raise ValidationError({"detail": "Activate the parent Cluster before activating this Unit."})
+    if reason := lifecycle_unavailable(record, action):
+        raise ValidationError({"detail": reason})
+    _, target, _ = TRANSITIONS[action]
     affected = [{"id": record.pk, "name": record.name, "code": record.code,
                  "kind": record._meta.model_name, "status": record.status}]
     if isinstance(record, Cluster):
@@ -204,7 +216,13 @@ class ActivityLog(ZoneView):
         queryset = activity_queryset()
         if kind:
             get_object_or_404(records(kind, request.user.zone_id), pk=pk)
-            queryset = queryset.filter(subject_type=kind, subject_id=pk)
+            scope = Q(subject_type=kind, subject_id=pk)
+            if kind == "cluster":
+                scope |= Q(subject_type="unit", event="organization.reassigned") & (
+                    Q(details__contains={"from_cluster": {"id": pk}}) |
+                    Q(details__contains={"to_cluster": {"id": pk}})
+                )
+            queryset = queryset.filter(scope)
         search = request.query_params.get("search", "").strip()[:150]
         category = request.query_params.get("category", "")
         if category:

@@ -21,7 +21,8 @@ from .points import award_dimensions, points_audit, reversal_values
 from .revisions import asset_data, evidence_record
 from .serializers import ConfirmInput, ReviewPreviewInput
 from .services import (
-    TRANSITIONS, activity_audit, can_correct, confirmed_payload, correction_window, finalized_scope, read_finalized,
+    TRANSITIONS, activity_audit, can_correct, confirmed_payload, correction_unavailable, correction_window,
+    finalized_scope, read_finalized,
     review_entry, review_plan, signed_preview,
 )
 
@@ -52,15 +53,22 @@ class ReviewSummary(APIView):
         record = read_finalized(request.user, pk)
         zone = request.user.role == User.Role.ZONE
         active = ActiveAward.objects.filter(activity=record).select_related("entry__decision").first()
+        actions = list(TRANSITIONS.get(record.status, {})) if zone else []
+        correction_reason = ""
+        if Action.CORRECTION in actions:
+            correction_reason = correction_unavailable(record, timezone.now())
+            if correction_reason:
+                actions.remove(Action.CORRECTION)
         result = {
             "current_revision": revision_row(record.current_revision, False),
             "award": {
                 "id": active.entry_id, "scoring": active.entry.decision.scoring,
             } if active else None,
             "corrections_allowed": can_correct(record),
-            "actions": [action for action in TRANSITIONS.get(record.status, {})
-                        if action != Action.CORRECTION or can_correct(record)] if zone else [],
+            "actions": actions,
         }
+        if zone:
+            result["correction_unavailable_reason"] = correction_reason
         latest = ReviewEntry.objects.filter(revision=record.current_revision).exclude(action=Action.START).select_related(
             "points_entry", "revision", "actor",
         ).first()

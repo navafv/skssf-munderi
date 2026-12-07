@@ -2,7 +2,7 @@ import json
 from collections.abc import Mapping
 
 from django.db import transaction
-from django.db.models import F, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Prefetch, Q, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
@@ -22,9 +22,9 @@ from .serializers import (
     DesignationSerializer, MemberInput, MemberOutput, PositionInput, ScopeInput, TermSerializer, TransitionInput,
 )
 from .services import (
-    active_term, apply_positions, check_organization_active, committee_audit, end_positions, lock_actor,
-    members_for, plan_positions, remove_unreferenced_photo, require_writable, resolve_organization,
-    validate_instance, validate_membership,
+    INACTIVE_ORGANIZATION, active_term, apply_positions, check_organization_active, committee_audit, end_positions, lock_actor,
+    members_for, organization_is_active, plan_positions, remove_unreferenced_photo, require_writable, resolve_organization,
+    transition_source_terms, validate_instance, validate_membership,
 )
 
 
@@ -45,13 +45,33 @@ class Options(CommitteeView):
     def get(self, request):
         current = active_term()
         wings = Wing.objects.all()
-        if request.user.role != "zone":
+        designations = Designation.objects.all()
+        zone = request.user.role == "zone"
+        if zone:
+            designations = designations.annotate(
+                _holder_limit_locked=Exists(Appointment.objects.filter(designation_id=OuterRef("pk")))
+            )
+        else:
             wings = wings.filter(is_active=True)
+        scope = {field: request.query_params[field] for field in ("organization_type", "organization_id")
+                 if field in request.query_params}
+        _, organization = scope_params(scope, request.user)
+        allowed = organization_is_active(organization)
+        source_ids = list(transition_source_terms(current).values_list("pk", flat=True)) if allowed else []
+        reason = ""
+        if current is None:
+            reason = "Activate a committee term before copying members."
+        elif not allowed:
+            reason = INACTIVE_ORGANIZATION
+        elif not source_ids:
+            reason = "Choose a closed or archived term that began before the active term. There are currently none."
         return Response({
             "active_term": current.pk if current else None,
             "today": timezone.localdate(),
             "terms": TermSerializer(CommitteeTerm.objects.all(), many=True).data,
-            "designations": DesignationSerializer(Designation.objects.all(), many=True).data,
+            "designations": DesignationSerializer(designations, many=True, context={"show_holder_limit": zone}).data,
+            "transition_source_term_ids": source_ids,
+            "transition_unavailable_reason": reason,
             "wings": list(wings.values("id", "name", "is_active")),
         })
 
@@ -133,14 +153,15 @@ class DesignationConfiguration(ZoneCommitteeView):
         serializer = DesignationSerializer(record, data=request.data, partial=pk is not None)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
-        if pk and values.get("single_holder", record.single_holder) != record.single_holder and record.appointments.exists():
+        if pk and values.get("single_holder", record.single_holder) != record.single_holder and record.holder_limit_locked:
             raise ValidationError({"single_holder": "Holder limits can no longer change after a designation has been used."})
         for field, value in values.items():
             setattr(record, field, value)
         validate_instance(record)
         record.save()
         config_audit(actor, "designation_updated" if pk else "designation_created", record, fields=sorted(values))
-        return Response(DesignationSerializer(record).data, status=status.HTTP_200_OK if pk else status.HTTP_201_CREATED)
+        return Response(DesignationSerializer(record, context={"show_holder_limit": True}).data,
+                        status=status.HTTP_200_OK if pk else status.HTTP_201_CREATED)
 
 
 def scope_params(data, actor):
@@ -344,7 +365,7 @@ class Transition(CommitteeView):
         term = select_term(values["target_term"])
         previous = select_term(values["source_term"])
         require_writable(term)
-        if previous.start_date >= term.start_date or previous.status not in {TermStatus.CLOSED, TermStatus.ARCHIVED}:
+        if not transition_source_terms(term).filter(pk=previous.pk).exists():
             raise ValidationError({"source_term": "Select a closed or archived term that began before the active term."})
         ids = [row["member"] for row in values["members"]]
         if len(ids) != len(set(ids)):

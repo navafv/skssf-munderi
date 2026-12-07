@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useId } from 'react'
 import { roleNames } from '../lib/navigation'
+import { useData } from '../lib/useData'
 import { OrganizationPicker } from './OrganizationPicker'
 import { Alert, Badge, Button, Card, ErrorState, IconButton, Radio, SectionHeader, Select } from './ui'
 
@@ -16,6 +17,14 @@ export function startingScope(user, params) {
   const id = params?.get('organization_id')
   if (user.role === 'zone' && Object.hasOwn(roleNames, kind) && id) return { kind, id }
   return { kind: user.role, id: String(user.organization.id), name: user.organization.name }
+}
+
+export function useCommitteeTransitionOptions(user, scope) {
+  const config = useData('committees/options/')
+  const otherOrganization = user.role === 'zone' && scope.id &&
+    (scope.kind !== user.role || String(scope.id) !== String(user.organization.id))
+  const scoped = useData(otherOrganization ? 'committees/options/?' + new URLSearchParams(scopeQuery(scope)) : null)
+  return { config, transition: otherOrganization ? scoped : config }
 }
 
 export function OrganizationSelect({ scope, onChange }) {

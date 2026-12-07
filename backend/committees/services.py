@@ -36,15 +36,30 @@ def resolve_organization(actor, kind=None, pk=None):
     return kind, get_object_or_404(MODELS[kind], pk=pk)
 
 
-def check_organization_active(record):
+INACTIVE_ORGANIZATION = "Choose an active organization with an active parent."
+
+
+def organization_is_active(record):
     active = OrganizationStatus.ACTIVE
-    if (record.status != active
-            or isinstance(record, Unit) and record.cluster.status != active):
-        raise ValidationError({"organization": "Choose an active organization with an active parent."})
+    return record.status == active and (not isinstance(record, Unit) or record.cluster.status == active)
+
+
+def check_organization_active(record):
+    if not organization_is_active(record):
+        raise ValidationError({"organization": INACTIVE_ORGANIZATION})
 
 
 def active_term():
     return CommitteeTerm.objects.filter(status=CommitteeTermStatus.ACTIVE).first()
+
+
+def transition_source_terms(target):
+    if target is None or target.status != CommitteeTermStatus.ACTIVE:
+        return CommitteeTerm.objects.none()
+    return CommitteeTerm.objects.filter(
+        status__in=(CommitteeTermStatus.CLOSED, CommitteeTermStatus.ARCHIVED),
+        start_date__lt=target.start_date,
+    )
 
 
 def committee_summary(kind, record):

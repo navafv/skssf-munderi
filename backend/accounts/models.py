@@ -3,7 +3,21 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils.crypto import salted_hmac
 
-from organizations.models import OrganizationStatus
+from organizations.models import Cluster, OrganizationStatus, Unit
+
+
+def organization_access_issue(organization):
+    active = OrganizationStatus.ACTIVE
+    if organization is None or organization.status != active:
+        return "The organization must be active."
+    if isinstance(organization, Unit):
+        if organization.cluster.status != active:
+            return "The Unit’s parent Cluster must be active."
+        if organization.cluster.zone.status != active:
+            return "The parent Zone must be active."
+    if isinstance(organization, Cluster) and organization.zone.status != active:
+        return "The parent Zone must be active."
+    return ""
 
 
 class User(AbstractUser):
@@ -68,16 +82,12 @@ class User(AbstractUser):
     def organization(self):
         return getattr(self, self.role, None)
 
+    @property
+    def has_django_privileges(self):
+        return self.is_staff or self.is_superuser
+
     def has_active_organization(self):
-        organization = self.organization
-        if organization is None or organization.status != OrganizationStatus.ACTIVE:
-            return False
-        if self.role == self.Role.UNIT:
-            cluster = organization.cluster
-            return cluster.status == OrganizationStatus.ACTIVE and cluster.zone.status == OrganizationStatus.ACTIVE
-        if self.role == self.Role.CLUSTER:
-            return organization.zone.status == OrganizationStatus.ACTIVE
-        return True
+        return not organization_access_issue(self.organization)
 
     def _get_session_auth_hash(self, secret=None):
         return salted_hmac(

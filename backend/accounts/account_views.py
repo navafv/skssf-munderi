@@ -12,12 +12,13 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from organizations.models import Cluster, Unit, Zone
+from activity_config.services import eligible_querysets
+from organizations.models import Cluster, OrganizationStatus, Unit, Zone
 
-from .models import User
+from .models import User, organization_access_issue
 from .permissions import ZoneAccess
 from .security import audit
-from .serializers import AccountInput, AccountOutput, TemporaryPasswordInput
+from .serializers import AccountInput, ManagedAccountOutput, TemporaryPasswordInput, account_organization_access
 
 ORGANIZATIONS = {User.Role.ZONE: Zone, User.Role.CLUSTER: Cluster, User.Role.UNIT: Unit}
 ACCOUNT_RELATIONS = ("zone", "cluster__zone", "unit__cluster__zone")
@@ -41,9 +42,23 @@ def locked_zone_actor(user):
 
 def manageable_account(actor, pk):
     target = get_object_or_404(User.objects.select_for_update(), pk=pk)
-    if (target.is_staff or target.is_superuser) and not actor.is_superuser:
+    if target.has_django_privileges and not actor.is_superuser:
         raise PermissionDenied("Only a Django superuser can manage this account.")
     return target
+
+
+def active_administrators():
+    return User.objects.filter(role=User.Role.ZONE, is_active=True).exclude(
+        Q(password="") | Q(password__startswith=UNUSABLE_PASSWORD_PREFIX)
+    )
+
+
+def managed_accounts(instance, actor, scope, *, many=False):
+    # Two usable administrator IDs suffice to check every row on a page.
+    context = {"actor": actor, "scoped": bool(scope), "admin_ids": list(
+        active_administrators().order_by("pk").values_list("pk", flat=True)[:2]
+    )}
+    return ManagedAccountOutput(instance, many=many, context=context).data
 
 
 def organization_scope(actor, kind, pk):
@@ -82,8 +97,8 @@ def update_account(user, fields):
     user.role = role
     for field in ORGANIZATIONS:
         setattr(user, field, organization if field == role else None)
-    if user.is_active and not user.has_active_organization():
-        raise ValidationError({"organization_id": "An active account requires an active organization."})
+    if user.is_active and (reason := organization_access_issue(organization)):
+        raise ValidationError({"organization_id": reason})
 
 
 def save_account(user):
@@ -137,7 +152,7 @@ class AccountList(ZoneAccountsView):
             queryset = queryset.filter(is_active=(active == "true"))
         paginator = AccountListPagination()
         page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response(AccountOutput(page, many=True).data)
+        return paginator.get_paginated_response(managed_accounts(page, request.user, scope, many=True))
 
     @transaction.atomic
     @sensitive_variables()
@@ -156,7 +171,7 @@ class AccountList(ZoneAccountsView):
         save_account(user)
         audit("account.created", actor=actor, target=user, **account_context(user))
         return Response(
-            {"account": AccountOutput(user).data},
+            {"account": managed_accounts(user, actor, scope)},
             status=status.HTTP_201_CREATED,
         )
 
@@ -172,6 +187,8 @@ class AccountDetail(ZoneAccountsView):
         if not supplied.validated_data:
             raise ValidationError("Provide at least one account field.")
         if "role" in supplied.validated_data and supplied.validated_data["role"] != target.role:
+            if target.has_django_privileges:
+                raise ValidationError({"role": "Django staff and superuser privileges require the Zone role."})
             if "organization_id" not in supplied.validated_data:
                 raise ValidationError({"organization_id": "Select an organization for the new role."})
         before = (target.username, target.email, target.role, target.organization.pk, target.is_active)
@@ -185,9 +202,7 @@ class AccountDetail(ZoneAccountsView):
         enforce_account_scope(target, fields, scope)
         update_account(target, fields)
         if before[2] == User.Role.ZONE and before[4] and (target.role != User.Role.ZONE or not target.is_active):
-            others = User.objects.filter(role=User.Role.ZONE, is_active=True).exclude(pk=target.pk)
-            others = others.exclude(Q(password="") | Q(password__startswith=UNUSABLE_PASSWORD_PREFIX))
-            if not others.exists():
+            if not active_administrators().exclude(pk=target.pk).exists():
                 raise ValidationError({"detail": "Keep at least one active administrative Zone account."})
         after = (target.username, target.email, target.role, target.organization.pk, target.is_active)
         if before != after:
@@ -203,7 +218,7 @@ class AccountDetail(ZoneAccountsView):
         if (before[2], before[3]) != (after[2], after[3]):
             audit("account.reassigned", actor=actor, target=target, **previous_context,
                   details={"to_organization": context["subject_label"]})
-        return Response(AccountOutput(target).data)
+        return Response(managed_accounts(target, actor, scope))
 
 
 class AccountPasswordReset(ZoneAccountsView):
@@ -232,9 +247,28 @@ class AccountOrganizations(ZoneAccountsView):
         if kind not in ORGANIZATIONS:
             raise ValidationError({"role": "Choose a role."})
         search = request.query_params.get("search", "").strip()[:150]
+        assignment = request.query_params.get("account_assignment", "")
+        if assignment not in {"", "active", "inactive"}:
+            raise ValidationError({"account_assignment": "Choose active or inactive account assignment."})
         queryset = ORGANIZATIONS[kind].objects.all()
+        if assignment == "active":
+            queryset = (queryset.filter(status=OrganizationStatus.ACTIVE) if kind == User.Role.ZONE
+                        else eligible_querysets(kind)[f"{kind}s"])
         if search:
             queryset = queryset.filter(Q(name__icontains=search) | Q(code__icontains=search))
-        queryset = queryset.order_by("name", "pk").values("id", "name", "code", "status")
+        queryset = queryset.order_by("name", "pk")
         paginator = AccountListPagination()
-        return paginator.get_paginated_response(list(paginator.paginate_queryset(queryset, request, view=self)))
+        fields = ("id", "name", "code", "status")
+        if not assignment:
+            return paginator.get_paginated_response(list(
+                paginator.paginate_queryset(queryset.values(*fields), request, view=self)
+            ))
+        if kind == User.Role.UNIT:
+            queryset = queryset.select_related("cluster__zone")
+        elif kind == User.Role.CLUSTER:
+            queryset = queryset.select_related("zone")
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        return paginator.get_paginated_response([
+            {**{field: getattr(org, field) for field in fields}, "role": kind,
+             **account_organization_access(org)} for org in page
+        ])

@@ -1,7 +1,7 @@
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from rest_framework import serializers
 
-from .models import User
+from .models import User, organization_access_issue
 
 
 class LoginInput(serializers.Serializer):
@@ -27,6 +27,41 @@ class AccountOutput(serializers.ModelSerializer):
     def get_organization(self, user):
         organization = user.organization
         return {"id": organization.pk, "name": organization.name, "code": organization.code}
+
+
+def account_organization_access(organization):
+    reason = organization_access_issue(organization)
+    return {"eligible_for_active_account": not reason, "ineligibility_reason": reason}
+
+
+class ManagedAccountOutput(AccountOutput):
+    capabilities = serializers.SerializerMethodField()
+
+    class Meta(AccountOutput.Meta):
+        fields = (*AccountOutput.Meta.fields, "capabilities")
+
+    def get_organization(self, user):
+        return {**super().get_organization(user), **account_organization_access(user.organization)}
+
+    def get_capabilities(self, user):
+        actor = self.context["actor"]
+        managed = actor.is_superuser or not user.has_django_privileges
+        last_admin = user.role == User.Role.ZONE and user.is_active and not any(
+            pk != user.pk for pk in self.context["admin_ids"]
+        )
+        organization_issue = organization_access_issue(user.organization)
+        return {
+            "edit": managed,
+            "reset_password": managed and actor.pk != user.pk,
+            "activate": managed and not user.is_active and not organization_issue,
+            "suspend": managed and user.is_active and not last_admin,
+            "change_role": managed and not user.has_django_privileges and not self.context["scoped"] and not last_admin,
+            "management_reason": "Only a Django superuser can manage this account." if not managed else "",
+            "activation_reason": organization_issue if managed and not user.is_active else "",
+            "suspension_reason": "Keep at least one active administrative Zone account." if managed and last_admin else "",
+            "role_change_reason": ("Django staff and superuser privileges require the Zone role."
+                                   if managed and user.has_django_privileges else ""),
+        }
 
 
 class TemporaryPasswordInput(serializers.Serializer):

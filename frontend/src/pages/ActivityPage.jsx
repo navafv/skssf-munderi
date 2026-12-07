@@ -46,7 +46,9 @@ export function ActivityTable({ rows, onDetail }) {
       if (details.member_name) return [details.member_name, details.designation, details.term, details.source_term ? "Copied from " + details.source_term : ""].filter(Boolean).join(" · ")
       if (details.from_term) return `${details.from_term} → ${details.to_term} · ${details.member_count} members`
       if (details.version) return `Revision ${details.version}${details.to_status ? " · " + details.to_status : ""}`
-      if (details.from_cluster) return `${details.from_cluster.name} → ${details.to_cluster.name}`
+      if (details.from_cluster || details.to_cluster) {
+        return `${details.from_cluster?.name || 'Unknown Cluster'} → ${details.to_cluster?.name || 'Unknown Cluster'}`
+      }
       if (details.from_status) return <>{details.from_status} → {details.to_status}{details.affected_unit_ids?.length > 0 && <small>{details.affected_unit_ids.length} affected Units</small>}{details.reason && <small>{details.reason}</small>}</>
       if (details.to_organization) return details.to_organization
       return details.fields?.length ? details.fields.map((name) => name.replaceAll('_', ' ')).join(', ') : '—'

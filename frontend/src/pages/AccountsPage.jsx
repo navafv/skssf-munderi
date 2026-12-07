@@ -37,29 +37,47 @@ function accountDraft({ organization, ...account }) {
 
 function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, scope }) {
   const heading = useRef(null)
+  const [selectedOrganization, setSelectedOrganization] = useState(account.organization ?? null)
+  const sameOrganization = String(selectedOrganization?.id) === draft.organization_id
+  const eligibility = scope ? scope.accountEligibility : sameOrganization ? selectedOrganization : null
+  const needsEligibleOrganization = draft.is_active && eligibility?.eligible_for_active_account !== true
+  const suspensionProtected = account.is_active && account.capabilities?.suspend !== true
+  const roleProtected = account.id && account.capabilities?.change_role !== true
   useEffect(() => { heading.current?.focus() }, [account])
   function field(name, value) { setDraft((previous) => ({ ...previous, [name]: value })) }
   return <Card className="stack">
     <h2 ref={heading} tabIndex={-1}>{account.id ? 'Edit account' : 'Create account'}</h2>
     <FormError error={error} />
-    <form className="stack" onSubmit={onSave}>
+    <form className="stack" onSubmit={(event) => {
+      if (needsEligibleOrganization || !draft.organization_id) { event.preventDefault(); return }
+      onSave(event)
+    }}>
       <fieldset className="form-grid" disabled={busy}>
         {textFields.map(([name, label, type, maxLength]) => (
           <Input key={name} {...{ name, label, type, maxLength }} autoComplete="off" value={draft[name]} error={fieldError(error, name)}
             onChange={(event) => field(name, event.target.value)} required={name === 'username'} />
         ))}
-        {!scope && <Select label="Role" name="role" value={draft.role} onChange={(event) => {
-          const role = event.target.value
-          setDraft((previous) => ({ ...previous, role, organization_id: '' }))
-        }}>{roleOptions}</Select>}
-        {!scope && <OrganizationPicker key={draft.role} role={draft.role} selected={draft.organization_id}
-          label={account.organization?.name} onSelect={(value) => field('organization_id', value)} />}
+        {!scope && <Select label="Role" name="role" value={draft.role} disabled={Boolean(roleProtected)}
+          hint={roleProtected ? account.capabilities?.role_change_reason || account.capabilities?.suspension_reason || undefined : undefined}
+          onChange={(event) => {
+            const role = event.target.value
+            setSelectedOrganization(null)
+            setDraft((previous) => ({ ...previous, role, organization_id: '' }))
+          }}>{roleOptions}</Select>}
+        {!scope && <OrganizationPicker key={`${draft.role}-${draft.is_active}`} role={draft.role} selected={draft.organization_id}
+          accountAssignment={draft.is_active ? 'active' : 'inactive'}
+          selectedOption={sameOrganization ? selectedOrganization : null} onSelect={(value, organization) => {
+            setSelectedOrganization(organization ?? null)
+            field('organization_id', value)
+          }} />}
 
       </fieldset>
-      <Checkbox label="Active account" name="is_active" checked={draft.is_active} disabled={busy}
+      <Checkbox label="Active account" name="is_active" checked={draft.is_active} disabled={busy || suspensionProtected}
         onChange={(event) => field('is_active', event.target.checked)} />
+      {suspensionProtected && account.capabilities?.suspension_reason && <p className="muted">{account.capabilities.suspension_reason}</p>}
+      {draft.organization_id && eligibility?.ineligibility_reason && <Alert tone="warning">{eligibility.ineligibility_reason}</Alert>}
       <div className="actions">
-        <Button type="submit" busy={busy}>{busy ? 'Saving…' : 'Save account'}</Button>
+        <Button type="submit" busy={busy} disabled={needsEligibleOrganization || !draft.organization_id}>{busy ? 'Saving…' : 'Save account'}</Button>
         <Button tone="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
       </div>
     </form>
@@ -155,14 +173,24 @@ export function AccountsPage({ scope }) {
     { key: 'role', label: 'Role', render: (account) => roleNames[account.role] },
     { key: 'organization', label: 'Organization', render: (account) => account.organization.name },
     { key: 'status', label: 'Status', render: (account) => <Badge tone={account.is_active ? 'success' : 'warning'}>{account.is_active ? 'Active' : 'Suspended'}</Badge> },
-    { key: 'actions', label: 'Actions', render: (account) => <RowActions label={`Actions for ${account.username}`}>{(close) => <>
-      <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); openForm(account) }}><Pencil aria-hidden="true" />Edit account</button>
-      {account.id !== user.id && <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); ask(account, 'reset') }}><KeyRound aria-hidden="true" />Reset password</button>}
-      <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); ask(account, 'status') }}>
-        {account.is_active ? <ShieldOff aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
-        {account.is_active ? 'Suspend account' : 'Activate account'}
-      </button>
-    </>}</RowActions> },
+    { key: 'actions', label: 'Actions', render: (account) => {
+      const capabilities = account.capabilities
+      const statusAllowed = account.is_active ? capabilities?.suspend === true : capabilities?.activate === true
+      const reason = account.is_active ? capabilities?.suspension_reason : capabilities?.activation_reason
+      if (capabilities?.edit !== true && capabilities?.reset_password !== true && !statusAllowed) {
+        return <small>{capabilities?.management_reason || 'No management actions available.'}</small>
+      }
+      return <><RowActions label={`Actions for ${account.username}`}>{(close) => <>
+        {capabilities?.edit === true && <button type="button" className="menu-item" disabled={busy}
+          onClick={() => { close(); openForm(account) }}><Pencil aria-hidden="true" />Edit account</button>}
+        {capabilities?.reset_password === true && <button type="button" className="menu-item" disabled={busy}
+          onClick={() => { close(); ask(account, 'reset') }}><KeyRound aria-hidden="true" />Reset password</button>}
+        {statusAllowed && <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); ask(account, 'status') }}>
+          {account.is_active ? <ShieldOff aria-hidden="true" /> : <ShieldCheck aria-hidden="true" />}
+          {account.is_active ? 'Suspend account' : 'Activate account'}
+        </button>}
+      </>}</RowActions>{reason && <small>{reason}</small>}</>
+    } },
   ]
   const reset = decision?.kind === 'reset'
   const activate = decision?.kind === 'status' && !decision.account.is_active
@@ -177,7 +205,7 @@ export function AccountsPage({ scope }) {
       <p>Share it privately. It is displayed here once.</p>
       <code className="temporary-password">{password.value}</code>
     </Alert>}
-    {editing && <AccountForm account={editing} {...{ draft, setDraft, scope, busy }}
+    {editing && <AccountForm key={editing.id ?? 'new'} account={editing} {...{ draft, setDraft, scope, busy }}
       error={actionError} onSave={submitForm} onCancel={() => confirm(() => setEditing(null))} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()

@@ -198,17 +198,18 @@ function OrganizationDetail({ kind, id }) {
   if (error) return <Failure {...{ error, reload }} />
   if (!data) return <Skeleton label="Loading organization…" />
   const scope = { id, kind }
-  const actions = { active: ['suspend', 'archive'], suspended: ['activate', 'archive'], archived: ['restore'] }[data.status]
+  const actions = data.lifecycle_actions ?? []
   return <section className="stack">
     <PageHeader title={data.name} description={`${labels[kind]} · ${data.code}`}
       actions={<><Button to={base} tone="quiet" icon={ArrowLeft}>Directory</Button><Button to={`${base}/${id}/edit`} icon={Pencil}>Edit profile</Button></>} />
     <LinkTabs label="Organization details" current={tab} items={tabs.map(([id, label]) => ({ id, label, to: `?tab=${id}` }))} />
-    {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={scope} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
+    {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={{ ...scope, accountEligibility: data.account_eligibility }} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
       tab === 'units' && kind === 'cluster' ? <OrganizationDirectory kind="unit" cluster={id} clusterName={data.name} /> : <>
         <ProfileCard record={data} />
         <CommitteeSummary summary={data.committee} scope={scope} />
         <Card className="stack">
           <SectionHeader title="Lifecycle" />
+          {data.activation_unavailable_reason && <Alert tone="warning">{data.activation_unavailable_reason}</Alert>}
           <div className="actions">{actions.map((value) =>
             <Button key={value} tone={value === 'archive' ? 'danger' : 'secondary'} onClick={() => setAction(value)}>{actionLabels[value]}</Button>)}</div>
         </Card>

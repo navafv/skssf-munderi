@@ -7,6 +7,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from accounts.security import audit
 from activities.models import SubmissionStatus as State
+from activity_config.models import ActivityType
 from activities.services import DraftConflict, activity_queryset
 from zone_events.models import EventStatus
 from zone_events.services import zone_timezone
@@ -30,7 +31,7 @@ def finalized_scope(actor, *, detail=False):
 
 
 def read_finalized(actor, pk, *, lock=False, detail=False):
-    queryset = finalized_scope(actor, detail=detail)
+    queryset = finalized_scope(actor, detail=detail).select_related("assignment")
     if lock:
         queryset = queryset.select_for_update(of=("self",))
     return get_object_or_404(queryset, pk=pk)
@@ -47,18 +48,27 @@ def review_entry(record):
     return get_object_or_404(ReviewEntry.objects.filter(revision_id=record.current_revision_id, action=Action.CORRECTION))
 
 
-def correction_window(record, entry, now):
-    reason = ""
+def correction_unavailable(record, now, deadline=None):
     if not can_correct(record):
-        reason = "The frozen policy does not allow correction and resubmission."
-    elif entry.correction_deadline and now > entry.correction_deadline:
-        reason = "The correction deadline has passed."
-    elif record.event_id and (
-        getattr(record, "current_assignment_id", None) != record.assignment_id
-        or record.event.status not in {EventStatus.PUBLISHED, EventStatus.CLOSED}
-        or not record.event.visible_at or record.event.visible_at > now
-    ):
-        reason = "The original assignment is withdrawn or the event no longer accepts corrections."
+        return "The frozen submission policy must allow both corrections and resubmission."
+    if deadline and now > deadline:
+        return "The correction deadline has passed."
+    if record.activity_type == ActivityType.ASSIGNED:
+        assignment = record.assignment
+        event = record.event
+        if (
+            assignment is None or assignment.withdrawn_at is not None or event is None
+            or assignment.event_id != record.event_id
+            or (assignment.cluster_id, assignment.unit_id) != (record.cluster_id, record.unit_id)
+            or event.status not in {EventStatus.PUBLISHED, EventStatus.CLOSED}
+            or not event.visible_at or event.visible_at > now
+        ):
+            return "The original assignment is withdrawn or the event no longer accepts corrections."
+    return ""
+
+
+def correction_window(record, entry, now):
+    reason = correction_unavailable(record, now, deadline=entry.correction_deadline)
     return {"can_prepare": not reason, "can_submit": not reason, "reason": reason, "late": record.is_late}
 
 
@@ -87,11 +97,8 @@ def review_plan(record, values):
     scoring = None
     original = None
     if action == Action.CORRECTION:
-        if not can_correct(record):
-            raise ValidationError({"detail": "The frozen submission policy must allow both corrections and resubmission."})
-        if record.event_id and (record.event.status not in {EventStatus.PUBLISHED, EventStatus.CLOSED}
-                                or record.assignment.withdrawn_at):
-            raise ValidationError({"detail": "This event assignment no longer permits corrections."})
+        if reason := correction_unavailable(record, timezone.now()):
+            raise ValidationError({"detail": reason})
         if values.get("correction_date"):
             deadline = datetime.combine(values["correction_date"], time.max, tzinfo=zone_timezone())
             if deadline <= timezone.now():

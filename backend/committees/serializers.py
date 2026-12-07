@@ -31,11 +31,18 @@ class TermSerializer(StrictInput, serializers.ModelSerializer):
 class DesignationSerializer(StrictInput, serializers.ModelSerializer):
     description = serializers.CharField(max_length=6000, required=False, allow_blank=True)
     display_order = serializers.IntegerField(min_value=0, max_value=2147483647, required=False)
+    holder_limit_locked = serializers.BooleanField(read_only=True)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if not self.context.get("show_holder_limit"):
+            fields.pop("holder_limit_locked")
+        return fields
 
     class Meta:
         model = Designation
         fields = ("id", "name", "description", "display_order", "for_zone", "for_cluster", "for_unit",
-                  "is_active", "single_holder")
+                  "is_active", "single_holder", "holder_limit_locked")
         read_only_fields = ("id",)
 
 

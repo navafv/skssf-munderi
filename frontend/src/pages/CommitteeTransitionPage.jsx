@@ -2,10 +2,10 @@ import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
-import { appointmentDraft, CommitteeError, emptyPosition, OrganizationSelect, PositionFields, positionPayload, scopeLink, scopeQuery, startingScope } from '../components/CommitteeFields'
+import { appointmentDraft, CommitteeError, emptyPosition, OrganizationSelect, PositionFields, positionPayload, scopeLink, scopeQuery, startingScope, useCommitteeTransitionOptions } from '../components/CommitteeFields'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, Checkbox, EmptyState, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
+import { Badge, Button, Card, Checkbox, EmptyState, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useData } from '../lib/useData'
@@ -17,8 +17,8 @@ export function CommitteeTransitionPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const toast = useToast()
-  const config = useData('committees/options/')
   const [scope, setScope] = useState(() => startingScope(user, params))
+  const { config, transition } = useCommitteeTransitionOptions(user, scope)
   const [previous, setPrevious] = useState('')
   const [selected, setSelected] = useState({})
   const [filters, setFilters] = useState({ page: 1, search: '' })
@@ -28,10 +28,13 @@ export function CommitteeTransitionPage() {
   const { busy, submit } = useSubmission()
   const items = Object.values(selected)
   const { confirm, dialog } = useUnsaved(Boolean(items.length && !done))
-  const list = useData(scope.id && previous ? 'committees/members/?' + new URLSearchParams({
+  const sourceIds = transition.data?.transition_source_term_ids ?? []
+  const previousTerms = (transition.data?.terms ?? []).filter((term) => sourceIds.includes(term.id))
+  const active = transition.data?.terms.find((term) => term.id === transition.data.active_term)
+  const sourceValid = Boolean(scope.id && active && previousTerms.some((term) => String(term.id) === previous))
+  const list = useData(sourceValid ? 'committees/members/?' + new URLSearchParams({
     ...scopeQuery(scope), ...filters, term: previous, status: 'active', sort: 'name',
   }) : null)
-  const active = config.data?.terms.find((term) => term.id === config.data.active_term)
   const back = scopeLink('/committees', scope)
   useEffect(() => { if (done) navigate(back, { replace: true }) }, [back, done, navigate])
 
@@ -57,6 +60,7 @@ export function CommitteeTransitionPage() {
 
   function makePreview(event) {
     event.preventDefault()
+    if (!sourceValid) return
     submit(async () => {
       setFailure(null)
       const body = {
@@ -71,6 +75,7 @@ export function CommitteeTransitionPage() {
   }
 
   function commit() {
+    if (!sourceValid) return
     submit(async () => {
       setFailure(null)
       try {
@@ -85,20 +90,21 @@ export function CommitteeTransitionPage() {
 
   if (config.error) return <CommitteeError error={config.error} retry={config.reload} />
   if (!config.data) return <Skeleton label="Loading transition workspace…" />
-  if (!active) return <Alert tone="warning">Activate a committee term before copying members. <Button to={back} tone="quiet">Back to committees</Button></Alert>
-  const previousTerms = config.data.terms.filter((term) => ['closed', 'archived'].includes(term.status) && term.start_date < active.start_date)
   return <section className="stack">
-    <PageHeader title="Copy committee members" description={`Destination term: ${active.name}`}
+    <PageHeader title="Copy committee members" description={active ? `Destination term: ${active.name}` : undefined}
       actions={<Button to={back} tone="secondary" icon={ArrowLeft}>Directory</Button>} />
-    {previousTerms.length ? <Card className="stack">
-      {user.role === 'zone' && <OrganizationSelect scope={scope} onChange={(next) => changeSource(() => setScope(next))} />}
-      <Select label="Source term" value={previous} onChange={(event) => {
+    {user.role === 'zone' && <Card><OrganizationSelect scope={scope} onChange={(next) => changeSource(() => setScope(next))} /></Card>}
+    {scope.id && transition.error && <CommitteeError error={transition.error} retry={transition.reload} />}
+    {scope.id && !transition.data && !transition.error && <Skeleton label="Checking eligible terms…" />}
+    {scope.id && transition.data && (previousTerms.length ? <Card className="stack">
+      <Select label="Source term" value={sourceValid ? previous : ''} onChange={(event) => {
         const value = event.target.value
         changeSource(() => setPrevious(value))
       }}><option value="">Select a previous term</option>
         {previousTerms.map((term) => <option key={term.id} value={term.id}>{term.name} · {term.status}</option>)}</Select>
-    </Card> : <EmptyState title="No previous terms to copy from" />}
-    {scope.id && previous && <Card className="stack">
+    </Card> : <EmptyState title="Member copying is unavailable"
+      description={transition.data.transition_unavailable_reason || 'No eligible source term is available.'} />)}
+    {sourceValid && <Card className="stack">
       <SectionHeader title="Select members" description="Select up to 50 members per transition." />
       <form className="actions" onSubmit={(event) => {
         event.preventDefault()
@@ -113,7 +119,7 @@ export function CommitteeTransitionPage() {
         label={`${member.full_name} · ${member.positions.map((position) => position.designation_label).join(', ')}`} />)}
       {list.data?.count > 0 && <Pagination {...list.data} page={filters.page} onChange={(page) => setFilters({ ...filters, page })} />}
     </Card>}
-    {items.length > 0 && <form className="stack" onSubmit={makePreview}>
+    {sourceValid && items.length > 0 && <form className="stack" onSubmit={makePreview}>
       <SectionHeader title="Review selections" actions={<Badge>{items.length} selected</Badge>} />
       {!preview && <FormError error={failure} />}
       {items.map(({ member, positions }) => <Card className="stack" key={member.id}>
@@ -124,7 +130,7 @@ export function CommitteeTransitionPage() {
       </Card>)}
       <div><Button type="submit" busy={busy}>Preview transition</Button></div>
     </form>}
-    {preview && <ConfirmDialog title="Confirm committee transition"
+    {sourceValid && preview && <ConfirmDialog title="Confirm committee transition"
       description={`${preview.source} → ${preview.target} · ${preview.organization}`} confirmLabel="Copy members"
       busy={busy} onConfirm={commit} onClose={() => { setPreview(null); setFailure(null) }}>
       <FormError error={failure} />
