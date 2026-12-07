@@ -114,6 +114,10 @@ def workbook(zone, meta, columns, rows):
             cell.value = value
             cell.data_type = "s"
         else:
+            if isinstance(value, datetime):
+                # Excel readers round serial dates to milliseconds. Truncate so a value
+                # just before midnight cannot round into the following local day.
+                value = value.replace(microsecond=(value.microsecond // 1000) * 1000)
             if isinstance(value, Decimal) and len(value.as_tuple().digits) > 15:
                 raise ValidationError({"detail": "An exact points total exceeds Excel numeric precision. Narrow the report filters."})
             cell.value = value

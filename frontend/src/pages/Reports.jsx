@@ -137,7 +137,8 @@ function Report({ report, zone }) {
     </FilterBar>
     {ranking && <p className="muted">Use either a transaction date range or a calendar year and optional month.</p>}
     <FormError {...{ error }} />
-    {result.error && <EventError error={result.error} retry={result.reload} />}
+    {result.error && (result.error.status === 400 ? <FormError error={result.error} />
+      : <EventError error={result.error} retry={result.reload} />)}
     {!data && !result.error && <Skeleton label="Preparing report preview…" />}
     {data && <>
       <Card className="stack">

@@ -317,7 +317,16 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
           { method: initial ? 'PUT' : 'POST', body })
         setConfirmation(null)
         setSaved(item.id)
-      } catch (failure) { setError(failure) }
+      } catch (failure) {
+        if (!initial || failure.status !== 409) {
+          setError(failure)
+          return
+        }
+        setConfirmation(null)
+        if (await verifyDraft()) {
+          setError(new Error('The attachments changed. Review them and save the draft again. Your edits are still here.'))
+        }
+      }
     })
   }
   async function verifyDraft() {
@@ -341,8 +350,10 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
       minimumMediaVersion.current = latest.version
       setMedia(latest)
       setMediaProblem(null)
+      return true
     } catch (failure) {
       setMediaProblem({ message: failure.message || 'The draft could not be refreshed.' })
+      return false
     }
   }
 
