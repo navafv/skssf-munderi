@@ -38,6 +38,7 @@ def windows(offsets, now, tz):
 
 
 def process_reminders(now):
+    # The cron command holds the Zone lock also used by event lifecycle writes.
     tz = zone_timezone()
     config = rules()
     submitted = Activity.objects.filter(event_id=OuterRef("event_id")).exclude(status=SubmissionStatus.DRAFT)

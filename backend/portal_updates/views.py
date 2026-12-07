@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
@@ -14,6 +14,7 @@ from accounts.security import audit
 from activities.services import activity_queryset
 from organizations.views import paginate
 from reviews.points import ledger_for
+from zone_events.models import Event, EventStatus
 from zone_events.services import visible_events
 
 from .announcements import visible_announcements
@@ -27,8 +28,12 @@ CATEGORIES = ("event", "activity", "review", "points", "announcement", "committe
 
 def inbox(user):
     now = timezone.now()
+    closed_or_archived = Event.objects.filter(
+        pk=OuterRef("resource_id"), status__in=(EventStatus.CLOSED, EventStatus.ARCHIVED),
+    )
     return Notification.objects.filter(account=user, scope=scope_for(user), visible_at__lte=now).filter(
-        Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        Q(expires_at__isnull=True) | Q(expires_at__gt=now)
+    ).exclude(Exists(closed_or_archived), category="reminder", resource="event")
 
 
 def row(item):

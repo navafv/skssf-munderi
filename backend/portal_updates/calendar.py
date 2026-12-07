@@ -1,20 +1,24 @@
+from datetime import timedelta
+
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from accounts.models import User
-from activity_config.models import ReportingPeriod
+from activity_config.models import PeriodStatus, ReportingPeriod
 from organizations.models import CommitteeTerm, CommitteeTermStatus
 from organizations.views import paginate
 from reviews.models import ReviewAction, ReviewEntry
 from zone_events.models import EventStatus
 
 from .announcements import visible_announcements
+from .models import Announcement
 
 
 def entries(view, request, category, start, stop, tz):
     actor = request.user
     zone = actor.role == User.Role.ZONE
+    now = timezone.now()
     activities = "/activities" if zone else "/my-activities"
 
     def date_marker(row, label, field, link, *, dates=False):
@@ -53,19 +57,32 @@ def entries(view, request, category, start, stop, tz):
         if not zone:
             key = "term__status" if period else "status"
             rows = rows.filter(**{key: CommitteeTermStatus.ACTIVE})
-        rows = rows.filter(Q(start_date__gte=start.date(), start_date__lt=stop.date()) |
-                           Q(end_date__gte=start.date(), end_date__lt=stop.date())).order_by("start_date", "pk")
+        def date_bounds(end):
+            return Q(start_date__gte=start.date(), start_date__lt=end) | Q(end_date__gte=start.date(), end_date__lt=end)
+
+        historical_stop = min(stop.date(), timezone.localdate(now, tz) + timedelta(days=1))
+        if period:
+            rows = rows.filter(
+                (Q(status=PeriodStatus.OPEN) & date_bounds(stop.date())) |
+                (Q(status=PeriodStatus.CLOSED) & date_bounds(historical_stop))
+            )
+        else:
+            rows = rows.filter(date_bounds(stop.date()))
+        rows = rows.order_by("start_date", "pk")
         link = "/activity-configuration/periods" if zone and period else "/committees/terms" if zone else "/committees"
         label = "Reporting period" if period else "Committee term"
         return paginate(view, request, rows, lambda page: clean([
-            date_marker(row, label + name, field, link, dates=True)
+            date_marker(row, label + name + (f" · {row.get_status_display()}" if period else ""), field, link, dates=True)
             for row in page for field, name in (("start_date", " starts"), ("end_date", " ends"))
+            if not period or row.status != PeriodStatus.CLOSED or getattr(row, field) < historical_stop
         ]))
 
     if category == "announcements":
-        rows = visible_announcements(actor).filter(visible_at__gte=start, visible_at__lt=stop).order_by("visible_at", "pk")
+        rows = visible_announcements(actor, now=now).filter(
+            status=Announcement.Status.PUBLISHED, visible_at__gte=start, visible_at__lt=stop,
+        ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).order_by("visible_at", "pk")
         return paginate(view, request, rows, lambda page: clean([
-            date_marker(row, "Announcement scheduled" if row.visible_at > timezone.now() else "Announcement",
+            date_marker(row, "Announcement scheduled" if row.visible_at > now else "Announcement",
                         "visible_at", f"/announcements/{row.pk}") for row in page
         ]))
 

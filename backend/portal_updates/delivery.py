@@ -45,6 +45,7 @@ TRACKED = {
     "event.edited": "Assigned event updated", "event.deadline_extended": "Submission deadline extended",
     "event.cancelled": "Event cancelled", "event.recipient_withdrawn": "Event assignment withdrawn",
     "activity.submitted": "Activity submitted", "review.resubmitted": "Activity resubmitted",
+    "review.start": "Activity review started",
     "review.correction": "Corrections requested", "review.approve": "Activity approved",
     "review.reject": "Activity rejected", "review.reverse": "Approval reversed",
     "points.award": "Points awarded", "points.add": "Points added", "points.deduct": "Points deducted",
@@ -54,9 +55,19 @@ TRACKED = {
 }
 
 
+def expire_submission_reminders(event_id, now, *, accounts=None):
+    rows = Notification.objects.filter(resource="event", resource_id=event_id, category="reminder")
+    if accounts is not None:
+        rows = rows.filter(account_id__in=accounts)
+    rows.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).update(expires_at=now)
+
+
 def deliver_audit(entry):
     # The caller owns the business transaction. Delivery rows roll back with that transaction.
     event = entry.event
+    if event == "event.closed":
+        expire_submission_reminders(entry.subject_id, timezone.now())
+        return
     if event not in TRACKED:
         return
     title, key = TRACKED[event], f"audit:{entry.pk}"
@@ -79,10 +90,8 @@ def deliver_audit(entry):
         elif event == "event.recipients_added":
             rows = rows.filter(Q(cluster_id__in=entry.details["cluster_ids"]) | Q(unit_id__in=entry.details["unit_ids"]))
         if event in {"event.cancelled", "event.deadline_extended", "event.recipient_withdrawn"}:
-            reminders = Notification.objects.filter(resource="event", resource_id=pk, category="reminder")
-            if event == "event.recipient_withdrawn":
-                reminders = reminders.filter(account_id__in=for_assignments(rows).values("pk"))
-            reminders.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).update(expires_at=now)
+            accounts = for_assignments(rows).values("pk") if event == "event.recipient_withdrawn" else None
+            expire_submission_reminders(pk, now, accounts=accounts)
         if terminal:
             from activities.models import Activity
             reports = Activity.objects.filter(event=record)
@@ -107,7 +116,8 @@ def deliver_audit(entry):
             if row.event_id:
                 Notification.objects.filter(resource="event", resource_id=row.event_id, category="reminder",
                     account_id__in=users.values("pk"), expires_at__gt=now).update(expires_at=now)
-        send(users, key, title, row.reference_code, "review" if event.startswith("review.") else "activity",
+        message = f"{row.reference_code} · Under review" if event == "review.start" else row.reference_code
+        send(users, key, title, message, "review" if event.startswith("review.") else "activity",
              "activity", pk, priority="high" if event == "review.correction" else "normal")
     elif event.startswith("points."):
         from reviews.models import PointsTransaction

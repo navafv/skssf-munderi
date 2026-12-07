@@ -33,7 +33,11 @@ function useRead(onSaved) {
         else if (open) setError(new Error('The related record is no longer available.'))
         return !open || destination
       } catch (failure) {
-        if (failure.name !== 'AbortError') setError(failure)
+        if (item && failure.status === 404) {
+          window.dispatchEvent(new Event(refresh))
+          onSaved?.()
+          setError(new Error('This notification is no longer available.'))
+        } else if (failure.name !== 'AbortError') setError(failure)
         return false
       }
     })
