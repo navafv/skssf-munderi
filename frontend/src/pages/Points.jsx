@@ -10,6 +10,7 @@ import { Button, Card, DataTable, DateRange, EmptyState, FilterBar, OptionList, 
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { ledgerRoot, organizationKinds, queryValues, transactionKinds, transactionLink } from '../lib/points'
+import { useListOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 
 export { PointsAdjustmentPage } from './PointsAdjustment'
@@ -53,7 +54,7 @@ function LedgerTable({ data, zone, timezone, overview, filtered, page, changePag
       {zone && <small className="muted">{organizationKinds[row.organization_type]} · <TransactionType {...{ row }} /></small>}
       {!zone && row.reversed && <small className="muted">Reversed</small>}
     </div> },
-    { key: 'amount', label: 'Points', render: (row) => <strong><PointsAmount value={row.amount} signed /></strong> },
+    { key: 'amount', label: 'Points', numeric: true, render: (row) => <strong><PointsAmount value={row.amount} signed /></strong> },
     { key: 'created_at', label: 'Posted', render: (row) => <TransactionDate value={row.created_at} {...{ timezone }} /> },
     { key: 'reason', label: 'Reason', render: (row) => <div className="ledger-reason">
       {row.reason || '—'}{row.activity && <small><TextLink to={activityLink(row.activity, zone)}>{row.event_title || 'View activity'}</TextLink></small>}
@@ -70,6 +71,7 @@ function LedgerTable({ data, zone, timezone, overview, filtered, page, changePag
 }
 
 export function PointsPage({ zone = false }) {
+  const origin = useListOrigin()
   const { timezone } = useBranding()
   const { user } = useAuth()
   const root = ledgerRoot(zone)
@@ -100,7 +102,7 @@ export function PointsPage({ zone = false }) {
     : zone ? overview ? 'Points overview' : 'Points transactions' : overview ? 'My points' : 'My transactions'
   return <section className="stack points-workspace">
     <PageHeader title={pageTitle} description={!zone && !transaction ? user.organization.name : undefined}
-      actions={transaction ? undefined : zone ? <Button to={adjust} state={orgId ? { owner: selectedOwner.name } : undefined} icon={Plus}>Post adjustment</Button>
+      actions={transaction ? undefined : zone ? <Button to={adjust} state={origin} state={orgId ? { owner: selectedOwner.name } : undefined} icon={Plus}>Post adjustment</Button>
         : <Button tone="outline" to="/rankings">View ranking</Button>} />
     {!transaction && <div className="stack">
       {!overview && <DirectorySearch label="Search transactions" placeholder="Organization, activity or reason" value={values.search}

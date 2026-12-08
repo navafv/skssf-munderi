@@ -1,4 +1,3 @@
-.activity-workspace > .link-tabs { flex-wrap: wrap; }
 .activity-record-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .activity-record { align-content: start; }
 .activity-record-head, .activity-revision-row {

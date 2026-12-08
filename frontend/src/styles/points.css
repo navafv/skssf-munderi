@@ -1,5 +1,4 @@
 .points-section-tabs { margin-block-end: var(--space-4); }
-.points-section-tabs .link-tabs, .points-workspace > .link-tabs { flex-wrap: wrap; }
 .points-workspace { min-width: 0; }
 .points-amount { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .points-amount[data-sign="positive"] { color: var(--primary); }
@@ -23,8 +22,6 @@
 .ledger-facts, .performance-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .ledger-facts dd, .ledger-reason, .points-workspace .metric-details { overflow-wrap: anywhere; }
 .ledger-facts dd small { display: block; }
-.ledger-directory th:nth-child(2), .ledger-directory td:nth-child(2),
-.leaderboard-table th:nth-child(3), .leaderboard-table td:nth-child(3) { text-align: end; }
 .ledger-directory .stack, .leaderboard-name { min-width: 0; }
 .ledger-directory .table-record-title a { display: inline-flex; align-items: center; min-height: var(--control); }
 .ledger-directory .table-wrap tbody .dropdown-panel { min-width: min(12rem, 100%); }
@@ -52,7 +49,7 @@
 
 @container (width < 37.5rem) {
   .ledger-directory .table-wrap--records td:nth-child(2) > .table-cell-value { text-align: end; }
-  .leaderboard-table .table-wrap--records tbody tr { grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-1) var(--space-2); }
+  .leaderboard-table .table-wrap--records tbody tr { grid-template-columns: 2.5rem minmax(0, 1fr) minmax(0, max-content); align-items: baseline; gap: var(--space-1) var(--space-2); }
   .leaderboard-table .table-wrap--records tbody :is(th, td) { display: block; }
   .leaderboard-table .table-cell-label { text-align: inherit; }
   .leaderboard-table .table-wrap--records tbody td:nth-child(3) { min-width: 0; max-width: 7rem; }

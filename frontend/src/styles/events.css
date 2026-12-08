@@ -1,4 +1,3 @@
-.event-workspace > .link-tabs { flex-wrap: wrap; }
 .event-record-list {
   display: grid;
   gap: var(--space-4);

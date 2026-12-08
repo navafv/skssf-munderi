@@ -127,3 +127,11 @@ The old repeated totals, duplicated standing table, raw related-transaction ID i
 | NotificationRecord, NotificationState | `frontend/src/pages/Notifications.jsx` | Compact inbox rows and shared unread label for inbox and bell. Replaces the retired generic RecordCard and RecordList module. |
 | SettingsWorkspace, AccountSettingsPage | `frontend/src/pages/Workspaces.jsx`, `frontend/src/pages/AuthPages.jsx` | Role-aware settings directory, existing M6 profile and account workspace, and account security actions. |
 | ConfigList, ConfigForm, ActivityTable, AuditDetail | `frontend/src/pages/ActivityConfigPage.jsx`, `frontend/src/pages/ActivityConfigForm.jsx`, `frontend/src/pages/ActivityPage.jsx` | Shared Wing and reporting-year forms plus responsive append-only audit records also used by event and organization history. |
+
+## M11 final frontend inventory
+
+The current layout uses `PageContainer`, `PageHeader`, `SectionHeader`, the shared `.form-grid` class and `FormActions`. `RowActions` uses the same viewport threshold as mobile `FilterBar` sheets. `PasswordInput` serves sign-in and password changes. `DataTable` uses explicit numeric column metadata and a keyboard-focusable region for overflow.
+
+The reference inventory above records historical adoption. M11 retires Drawer, Tabs, Tooltip, NavigationGroup, ContentSection, Grid, SectionDivider, Stack, StatCard, SummaryCard and the page-local PasswordEntry. Existing feature-specific record components remain in use.
+
+See the `M11 components` tab in FEATURE_INVENTORY.xlsx for comparable counts and M11_UI_UX_CONSISTENCY_MATRIX.md for current consumers and pending checks.

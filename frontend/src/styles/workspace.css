@@ -1,8 +1,8 @@
 /* Layout compatibility for existing page-level components. */
-.dashboard-grid, .detail-grid { display: grid; gap: var(--space-4); min-width: 0; }
+.detail-grid { display: grid; gap: var(--space-4); min-width: 0; }
 .profile-card { display: flex; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; }
 @media (min-width: 37.5rem) {
-  .dashboard-grid, .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 64rem) {
   .detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -11,22 +11,10 @@
 /* Domain layout retained by current route consumers. */
 .affected-list { max-height: 14rem; overflow: auto; overscroll-behavior: contain; margin-top: var(--space-2); }
 .affected-list li { padding-block: var(--space-1); border-bottom: 1px solid var(--line); }
-.status-metrics, .role-metrics { display: grid; gap: var(--space-3); }
-.status-metrics { grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr)); }
-.status-metrics dt { text-transform: capitalize; color: var(--muted); font-size: var(--text-sm); }
-.status-metrics dd { font-weight: var(--weight-bold); font-size: var(--text-heading); }
-.role-metrics > section { padding: var(--space-3); border-radius: var(--radius); background: var(--subtle); }
-.role-metrics h3 { margin-bottom: var(--space-2); }
-@media (min-width: 54rem) { .role-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-
-
-
 .config-revision { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3); }
 .config-revision summary { cursor: pointer; font-weight: var(--weight-semibold); }
 .config-revision .detail-grid { margin-top: var(--space-3); }
 
-.event-metrics { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
-.event-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
 .event-text { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
 .event-text ul { list-style: disc; padding-left: var(--space-5); }
 .event-audit { width: min(28rem, 100%); overflow-wrap: anywhere; }
@@ -36,10 +24,6 @@
 .event-update-list { display: grid; gap: var(--space-2); }
 .event-update-list li { border-bottom: 1px solid var(--line); padding-bottom: var(--space-2); }
 .event-update-list li:last-child { border-bottom: 0; }
-.event-metric-link { display: block; border-radius: var(--radius-lg); }
-.event-metric-link > .card { height: 100%; }
-.event-metric-link:hover > .card { border-color: var(--input-line); }
-.organization-dashboard-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); }
 
 .activity-checks { display: grid; gap: var(--space-2); }
 .activity-checks li { border-bottom: 1px solid var(--line); padding-block: var(--space-2); }
@@ -61,16 +45,15 @@
 .analytics-values li { display: flex; gap: var(--space-3); justify-content: space-between; }
 
 :root[data-session-restore="pending"] #root { visibility: hidden; }
-.portal-status, .portal-install { margin: var(--space-2) var(--gutter) 0; }
+.portal-banners {
+  width: min(100%, var(--content-width)); margin-inline: auto;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
+}
+.portal-status, .portal-install { margin-block-start: var(--space-2); }
 .portal-install { color: var(--muted); font-size: var(--text-sm); }
 .portal-install summary { width: fit-content; padding: var(--space-2) 0; }
-.portal-status svg { display: inline-block; vertical-align: text-bottom; width: var(--icon-small); height: var(--icon-small); }
 .temporary-password { display: block; user-select: all; margin-top: var(--space-1); overflow-wrap: anywhere; }
 .notice-menu { display: grid; gap: var(--space-2); padding: var(--space-2); width: min(19rem, 74vw); }
 .notice-menu time { color: var(--muted); font-size: var(--text-xs); }
 .notice-item { display: flex; gap: var(--space-2); align-items: start; }
-.metric-sections { display: grid; gap: var(--space-4); align-items: start; }
 .metric-details > summary { color: var(--primary); margin-bottom: var(--space-3); font-weight: var(--weight-semibold); }
-@media (min-width: 37.5rem) {
-  .metric-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}

@@ -71,7 +71,7 @@ export function ActivityPage({ scope }) {
   const filtered = Boolean(values.search || values.category)
   const groups = scope ? { organization: auditGroups.organization, account: auditGroups.account } : auditGroups
   return <section className="stack office-workspace">
-    {scope ? <SectionHeader title="Administrative history" /> : <PageHeader title="Audit history" actions={<BackLink to="/settings">Settings</BackLink>} />}
+    {scope ? <SectionHeader title="Administrative history" /> : <PageHeader title="Audit history" actions={<BackLink to="/settings" className="desktop-back-action">Settings</BackLink>} />}
     <DirectorySearch label="Search audit history" placeholder="Action, record or account" value={values.search}
       onSearch={(search) => update({ search, page: 1 })} />
     <FilterBar label="Audit filters" mobileSheet collapsible

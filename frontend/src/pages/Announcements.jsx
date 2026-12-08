@@ -1,6 +1,6 @@
 import { Megaphone, Plus } from 'lucide-react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { RichTextField } from '../components/RichTextField'
 import { fieldError, FormError } from '../components/AuthForm'
 import { EventError, EventText, ReferenceCards } from '../components/EventParts'
@@ -14,6 +14,7 @@ import { apiRequest, apiUpload } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { localDateTime } from '../lib/events'
+import { editorReturn, useEditorOrigin, useListOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -86,6 +87,7 @@ const announcementStatus = (row) => row.status === 'published' && Date.parse(row
 export function AnnouncementPage() {
   const zone = useAuth().user.role === 'zone'
   const [expanded, setExpanded] = useState(null)
+  const origin = useListOrigin()
   const { values, update, clear } = useDirectoryQuery({ page: 1, search: '', ...(zone && { status: '' }) })
   const request = values.status === 'scheduled' ? 'published' : values.status || ''
   const phase = zone && ['scheduled', 'published'].includes(values.status) ? values.status : ''
@@ -93,7 +95,7 @@ export function AnnouncementPage() {
     { delay: values.search.trim() ? 250 : 0 })
   const rows = result.data?.results.filter((row) => !phase || announcementStatus(row) === phase)
   return <section className="stack office-workspace">
-    <PageHeader title="Announcements" actions={zone && <Button to="/announcements/new" icon={Plus}>New announcement</Button>} />
+    <PageHeader title="Announcements" actions={zone && <Button to="/announcements/new" state={origin} icon={Plus}>New announcement</Button>} />
     {zone && <LinkTabs label="Announcement status" current={values.status || 'all'} items={Object.entries(announcementViews).map(([id, label]) => ({
       id, label, to: '/announcements?' + new URLSearchParams({ ...(id !== 'all' && { status: id }), ...(values.search && { search: values.search }) }),
     }))} />}
@@ -105,13 +107,13 @@ export function AnnouncementPage() {
       values.search ? 'No announcements match your search' : 'No announcements'}
       action={values.search && <Button tone="outline" onClick={clear}>Clear search</Button>} />}
     {rows?.length > 0 && <ul className="office-notice-list">{rows.map((item) =>
-      <li key={item.id}><AnnouncementCard {...{ item, zone }} open={expanded === item.id}
+      <li key={item.id}><AnnouncementCard {...{ item, zone, origin }} open={expanded === item.id}
         onToggle={() => setExpanded(expanded === item.id ? null : item.id)} /></li>)}</ul>}
     {result.data?.count > 0 && <Pagination {...result.data} page={values.page} onChange={(page) => update({ page })} />}
   </section>
 }
 
-function AnnouncementCard({ item, zone, open, onToggle }) {
+function AnnouncementCard({ item, zone, origin, open, onToggle }) {
   const { timezone } = useBranding()
   const status = announcementStatus(item)
   const date = item.visible_at || item.scheduled_at || item.created_at
@@ -119,21 +121,21 @@ function AnnouncementCard({ item, zone, open, onToggle }) {
   return <Card as="article" className="office-notice-row">
     <Megaphone aria-hidden="true" className="office-notice-icon" />
     <div className="stack compact-stack">
-      <h2><TextLink to={link(item.id)}>{item.title}</TextLink></h2>
+      <h2><TextLink to={link(item.id)} state={origin}>{item.title}</TextLink></h2>
       <p className="muted"><time dateTime={date}>{formatActivityTime(date, timezone)}</time></p>
       {zone && <StatusIndicator {...{ status }} />}
       <div><Button tone="ghost" onClick={onToggle} aria-expanded={open} aria-controls={previewId}>
         {open ? 'Hide preview' : 'Quick preview'}</Button></div>
-      <div id={previewId}>{open && <AnnouncementExcerpt id={item.id} {...{ zone }} />}</div>
+      <div id={previewId}>{open && <AnnouncementExcerpt id={item.id} {...{ zone, origin }} />}</div>
     </div>
     {zone && <RowActions label="Announcement actions">{(close) => <>
-      <TextLink className="menu-item" to={link(item.id)} onClick={close}>Open announcement</TextLink>
-      {item.status === 'draft' && <TextLink className="menu-item" to={link(item.id, '/edit')} onClick={close}>Edit draft</TextLink>}
+      <TextLink className="menu-item" to={link(item.id)} state={origin} onClick={close}>Open announcement</TextLink>
+      {item.status === 'draft' && <TextLink className="menu-item" to={link(item.id, '/edit')} state={origin} onClick={close}>Edit draft</TextLink>}
     </>}</RowActions>}
   </Card>
 }
 
-function AnnouncementExcerpt({ id, zone }) {
+function AnnouncementExcerpt({ id, zone, origin }) {
   const { data, error, reload } = useData(path + id + '/')
   if (error) return <EventError {...{ error }} retry={reload} />
   if (!data) return <Skeleton label="Loading announcement preview…" lines={2} />
@@ -144,7 +146,7 @@ function AnnouncementExcerpt({ id, zone }) {
     <p className="office-notice-excerpt">{message}</p>
     {audience && <small>{audience.target_mode === 'all' ? 'All eligible' : 'Selected'} {typeLabels[audience.target_type]}</small>}
     {attachments > 0 && <small>{attachments} {attachments === 1 ? 'attachment' : 'attachments'}</small>}
-    <TextLink to={link(id)}>Read full announcement</TextLink>
+    <TextLink to={link(id)} state={origin}>Read full announcement</TextLink>
   </div>
 }
 
@@ -154,6 +156,7 @@ export function AnnouncementDetailPage() {
 }
 
 function AnnouncementDetail({ id }) {
+  const editorOrigin = useEditorOrigin()
   const zone = useAuth().user.role === 'zone'
   const { timezone } = useBranding()
   const result = useData(path + id + '/', { keepOnReload: true })
@@ -194,8 +197,8 @@ function AnnouncementDetail({ id }) {
   const cover = row.assets.find((item) => item.kind === 'cover')
   return <PageContainer as="section" width="form" className="stack office-workspace">
     <PageHeader title={row.title} description={row.visible_at ? formatActivityTime(row.visible_at, timezone) : 'Announcement draft'} actions={<>
-      <BackLink to="/announcements">Announcements</BackLink>
-      {isZoneDraft && draftAudience && !result.refreshing && <><Button to={link(id, '/edit')} tone="secondary">Edit draft</Button>
+      <BackLink to="/announcements" className="desktop-back-action">Announcements</BackLink>
+      {isZoneDraft && draftAudience && !result.refreshing && <><Button to={link(id, '/edit')} state={editorOrigin} tone="secondary">Edit draft</Button>
         <Button onClick={() => { setFailure(null); setAction('publish') }}>Preview publication</Button></>}
       {zone && row.status === 'published' && !result.refreshing && <Button tone="danger" onClick={() => { setFailure(null); setAction('archive') }}>Archive</Button>}
     </>} />
@@ -276,6 +279,7 @@ function validDraftMedia(media, id) {
 function AnnouncementForm({ initial, initialAudience, refresh }) {
   const { timezone } = useBranding()
   const navigate = useNavigate()
+  const { state } = useLocation()
   const toast = useToast()
   const [progress, setProgress] = useState(null)
   const [queued, setQueued] = useState(null)
@@ -299,7 +303,11 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
   }
   const dirty = !saved && JSON.stringify({ ...form, ...proposed }) !== JSON.stringify(baseline)
   const guard = useUnsaved(dirty)
-  useEffect(() => { if (saved) navigate(link(saved), { replace: true }) }, [saved, navigate])
+  useEffect(() => {
+    if (!saved) return
+    if (editorReturn(state, link(saved))) navigate(-1)
+    else navigate(link(saved), { replace: true, state })
+  }, [saved, navigate, state])
   useLayoutEffect(() => {
     const previous = mediaFocus.current
     if (busy || !previous) return
@@ -434,10 +442,11 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
     upload(item, control)
   }
 
+  const cancel = initial && !state?.directlyFromList ? link(initial.id) : '/announcements'
   const mediaDisabled = busy || dirty || Boolean(confirmation || saved || mediaProblem)
   return <PageContainer as="section" width="form" className="stack office-workspace">
     <PageHeader title={initial ? 'Edit announcement' : 'New announcement'}
-      actions={<BackLink to={initial ? link(initial.id) : '/announcements'}>Announcements</BackLink>} />
+      actions={<BackLink to={cancel} className="desktop-back-action">Back</BackLink>} />
     {!confirmation && !queued && !remove && <FormError {...{ error }} />}
     <form onSubmit={save} className="stack">
       <fieldset disabled={busy || Boolean(confirmation || saved || mediaProblem)} className="stack">
@@ -470,7 +479,7 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
         <ReferenceFields references={form.references} onChange={(value) => change('references', value)} />
       </fieldset>
       <FormActions sticky><Button type="submit" busy={busy} disabled={Boolean(confirmation || saved || mediaProblem || (initial && !dirty))}>Save draft</Button>
-        <Button tone="outline" to={initial ? link(initial.id) : '/announcements'} disabled={busy}>Cancel</Button>
+        <BackLink tone="outline" to={cancel} disabled={busy}>Cancel</BackLink>
       </FormActions>
     </form>
     {!initial ? <p className="muted">Save the draft before adding attachments or previewing publication.</p> : <Card className="stack">

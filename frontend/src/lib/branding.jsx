@@ -24,6 +24,14 @@ export function BrandingProvider({ children }) {
 
 export function useBranding() { return useContext(BrandingContext) }
 
+const portalDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' })
+
+export function formatPortalDate(value) {
+  if (!value) return '—'
+  const day = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(day.getTime()) ? portalDate.format(day) : 'Invalid date'
+}
+
 export function formatActivityTime(value, timezone = defaults.timezone) {
   const options = { dateStyle: 'medium', timeStyle: 'short' }
   if (!value) return '—'

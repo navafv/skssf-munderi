@@ -1,8 +1,8 @@
-import { ArrowRight, Eye, EyeOff, KeyRound, LogOut } from 'lucide-react'
+import { ArrowRight, KeyRound, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { fieldError, FormError } from '../components/AuthForm'
-import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, FormField, IconButton, Input, NetworkError, PageContainer, PageHeader, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
+import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, Input, NetworkError, PageContainer, PageHeader, PasswordInput, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { resumeWorkspace } from '../lib/routeAccess'
 import { profileName, roleNames } from '../lib/navigation'
@@ -23,17 +23,8 @@ export function ProtectedRoute({ allowTemporary = false, zoneOnly = false, organ
 
 export function SessionStatus({ loading, error, restore }) {
   if (loading) return <Skeleton label="Checking your session…" />
-  return navigator.onLine ? <ErrorState title="Unable to check your session" description={error} retry={() => restore()} />
+  return navigator.onLine ? <ErrorState title="Unable to check your session" description={error.message || error} retry={() => restore()} />
     : <NetworkError retry={() => restore()} />
-}
-
-function PasswordEntry({ label, error, required = true, disabled, ...props }) {
-  const [visible, setVisible] = useState(false)
-  return <FormField {...{ label, error, required }}>{(attributes) => <div className="password-control">
-    <input {...props} {...attributes} className="input" type={visible ? 'text' : 'password'} {...{ required, disabled }} />
-    <IconButton label={`Show ${label.toLowerCase()}`} icon={visible ? EyeOff : Eye} aria-pressed={visible}
-      disabled={disabled} onClick={() => setVisible((value) => !value)} />
-  </div>}</FormField>
 }
 
 export function LoginPage() {
@@ -68,7 +59,7 @@ export function LoginPage() {
     <form className="form-stack" onSubmit={onSubmit}>
       <FormError error={error} />
       <Input label="Username" name="username" autoComplete="username" maxLength={150} error={fieldError(error, 'username')} disabled={busy} required />
-      <PasswordEntry label="Password" name="password" autoComplete="current-password" maxLength={1024}
+      <PasswordInput label="Password" name="password" autoComplete="current-password" maxLength={1024}
         error={fieldError(error, 'password')} disabled={busy} />
       <Button type="submit" busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
     </form>
@@ -124,7 +115,7 @@ export function PasswordPage() {
     setError(null)
     setDone(false)
     if (new_password !== confirmation) {
-      setError(new Error('The new passwords do not match.'))
+      setError({ details: { confirmation: ['The new passwords do not match.'] } })
       return
     }
     submit(async () => {
@@ -147,11 +138,11 @@ export function PasswordPage() {
         <form className="form-stack" onSubmit={onSubmit}
           onChange={(event) => setDirty(Array.from(new FormData(event.currentTarget).values()).some(Boolean))}>
           <FormError error={error} />
-          <PasswordEntry label="Current password" name="current_password" autoComplete="current-password" maxLength={1024}
+          <PasswordInput label="Current password" name="current_password" autoComplete="current-password" maxLength={1024}
             error={fieldError(error, 'current_password')} disabled={busy} required />
-          <PasswordEntry label="New password" name="new_password" autoComplete="new-password" maxLength={1024}
+          <PasswordInput label="New password" name="new_password" autoComplete="new-password" maxLength={1024}
             error={fieldError(error, 'new_password')} disabled={busy} required />
-          <PasswordEntry label="Confirm new password" name="confirmation" autoComplete="new-password" maxLength={1024} disabled={busy} required />
+          <PasswordInput label="Confirm new password" name="confirmation" autoComplete="new-password" maxLength={1024} error={fieldError(error, 'confirmation')} disabled={busy} required />
           <Button type="submit" icon={KeyRound} busy={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
         </form>
       </Card>

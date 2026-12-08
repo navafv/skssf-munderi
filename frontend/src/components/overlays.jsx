@@ -1,5 +1,6 @@
 import { MoreHorizontal, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useNarrowViewport } from '../lib/useNarrowViewport'
 import { Button, IconButton } from './ui/actions'
 
 let dialogCount = 0
@@ -14,16 +15,22 @@ function Overlay({ title, description, children, actions, onClose, busy, placeme
     const trigger = document.activeElement
     const viewport = window.visualViewport
     function fitViewport() {
+      const height = viewport && viewport.scale === 1 ? viewport.height : window.innerHeight
+      if (height < 400) dialog.dataset.short = ''
+      else delete dialog.dataset.short
       if (!viewport || viewport.scale !== 1) {
+        dialog.style.removeProperty('--overlay-viewport-top')
         dialog.style.removeProperty('--overlay-viewport-height')
         dialog.style.removeProperty('--overlay-viewport-bottom')
         return
       }
+      dialog.style.setProperty('--overlay-viewport-top', Math.max(0, viewport.offsetTop) + 'px')
       dialog.style.setProperty('--overlay-viewport-height', viewport.height + 'px')
       dialog.style.setProperty('--overlay-viewport-bottom', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px')
     }
     fitViewport()
     dialog.showModal()
+    window.addEventListener('resize', fitViewport)
     viewport?.addEventListener('resize', fitViewport)
     viewport?.addEventListener('scroll', fitViewport)
     if (dialogCount++ === 0) {
@@ -31,6 +38,7 @@ function Overlay({ title, description, children, actions, onClose, busy, placeme
       document.body.style.overflow = 'hidden'
     }
     return () => {
+      window.removeEventListener('resize', fitViewport)
       viewport?.removeEventListener('resize', fitViewport)
       viewport?.removeEventListener('scroll', fitViewport)
       dialog.close()
@@ -39,7 +47,7 @@ function Overlay({ title, description, children, actions, onClose, busy, placeme
     }
   }, [])
   return (
-    <dialog ref={ref} className={`overlay overlay--${placement} ${placement === 'drawer' ? 'drawer' : ''} ${wide ? 'overlay--wide' : ''}`}
+    <dialog ref={ref} className={`overlay overlay--${placement} ${wide ? 'overlay--wide' : ''}`}
       aria-labelledby={titleId} aria-modal="true"
       aria-describedby={description ? detailId : undefined}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
@@ -47,14 +55,13 @@ function Overlay({ title, description, children, actions, onClose, busy, placeme
         <div><h2 id={titleId}>{title}</h2>{description && <p id={detailId} className="muted">{description}</p>}</div>
         <IconButton label="Close" icon={X} onClick={onClose} disabled={busy} autoFocus />
       </header>
-      {children && <div className="overlay-content">{children}</div>}
+      {children && <div className="overlay-content" tabIndex={0} role="region" aria-labelledby={titleId}>{children}</div>}
       {actions && <footer className="overlay-actions actions">{actions}</footer>}
     </dialog>
   )
 }
 
 export function Modal(props) { return <Overlay {...props} /> }
-export function Drawer(props) { return <Overlay {...props} placement="drawer" /> }
 
 export function BottomSheet(props) { return <Overlay {...props} placement="sheet" /> }
 
@@ -66,26 +73,24 @@ export function ConfirmDialog({ confirmLabel = 'Confirm', destructive = false, b
 }
 
 // Uses native button/link keyboard behavior without imposing an ARIA menu key model.
-export function Dropdown({ label, trigger, children, align = 'end', onOpenChange }) {
+export function Dropdown({ label, trigger, children, align = 'end' }) {
   const [open, setOpen] = useState(false)
   const container = useRef(null)
   const button = useRef(null)
   const id = useId()
   function change(next) {
     setOpen(next)
-    onOpenChange?.(next)
   }
   useEffect(() => {
     if (!open) return
     function outside(event) {
       if (!container.current?.contains(event.target)) {
         setOpen(false)
-        onOpenChange?.(false)
       }
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
-  }, [open, onOpenChange])
+  }, [open])
   function close() {
     change(false)
     button.current?.focus()
@@ -109,38 +114,14 @@ export function Dropdown({ label, trigger, children, align = 'end', onOpenChange
 
 export function AccountMenu(props) { return <Dropdown {...props} label="Account menu" /> }
 
-export function RowActions({ label, children, onOpenChange }) {
-  return <Dropdown label={label} trigger={<MoreHorizontal aria-hidden="true" />} onOpenChange={onOpenChange}>{children}</Dropdown>
-}
-
-export function Tooltip({ label, children }) {
-  const id = useId()
-  return <span className="tooltip-anchor">{children(id)}<span className="tooltip" role="tooltip" id={id}>{label}</span></span>
-}
-
-export function Tabs({ items, value, onChange, label }) {
-  const id = useId()
-  const tabs = useRef([])
-  const current = Math.max(0, items.findIndex((item) => item.id === value))
-  return (
-    <div>
-      <div className="tabs" role="tablist" aria-label={label}>
-        {items.map((item, index) => (
-          <button key={item.id} ref={(element) => { tabs.current[index] = element }} type="button"
-            id={`${id}-tab-${index}`} role="tab" aria-selected={index === current} tabIndex={index === current ? 0 : -1}
-            aria-controls={`${id}-panel-${index}`} onClick={() => onChange(item.id)}
-            onKeyDown={(event) => {
-              const target = { ArrowLeft: (index - 1 + items.length) % items.length,
-                ArrowRight: (index + 1) % items.length, Home: 0, End: items.length - 1 }[event.key]
-              if (target === undefined) return
-              event.preventDefault()
-              onChange(items[target].id)
-              tabs.current[target]?.focus()
-            }}>{item.label}</button>
-        ))}
-      </div>
-      {items.map((item, index) => <div key={item.id} id={`${id}-panel-${index}`} role="tabpanel"
-        hidden={index !== current} aria-labelledby={`${id}-tab-${index}`} tabIndex={0}>{index === current && item.content}</div>)}
-    </div>
-  )
+export function RowActions({ label, children }) {
+  const narrow = useNarrowViewport()
+  const [open, setOpen] = useState(false)
+  useEffect(() => { if (!narrow) setOpen(false) }, [narrow])
+  if (!narrow) return <Dropdown label={label} trigger={<MoreHorizontal aria-hidden="true" />}>{children}</Dropdown>
+  const close = () => setOpen(false)
+  return <>
+    <IconButton label={label} icon={MoreHorizontal} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)} />
+    {open && <BottomSheet title={label} onClose={close}><div className="sheet-menu">{children(close)}</div></BottomSheet>}
+  </>
 }

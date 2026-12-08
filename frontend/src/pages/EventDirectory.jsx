@@ -5,6 +5,7 @@ import { EventError } from '../components/EventParts'
 import { EventRecord } from '../components/events/EventRecord'
 import { Button, EmptyState, FilterBar, LinkTabs, OptionList, PageHeader, Pagination, Select, Skeleton, TextLink } from '../components/ui'
 import { assignedViews, deadlineStates, eventRoot, eventStates, targetTypes } from '../lib/events'
+import { useListOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 
 const zoneViews = { all: 'All events', upcoming: 'Upcoming', ongoing: 'Ongoing' }
@@ -47,6 +48,7 @@ function EventDirectory({ assigned }) {
   const { values, update, clear } = useDirectoryQuery({
     search: '', view: '', status: '', wing: '', reporting_year: '', deadline_status: '', ...(!assigned && { target_type: '' }), sort: '', page: 1,
   })
+  const origin = useListOrigin()
   const root = eventRoot(assigned)
   const views = assigned ? assignedViews : zoneViews
   const primary = assigned ? primaryAssigned : zoneViews
@@ -64,18 +66,19 @@ function EventDirectory({ assigned }) {
     else if (id !== 'all') params.set('view', id)
     return root + (params.size ? '?' + params : '')
   }
+  const filterKey = JSON.stringify(Object.entries(values).filter(([key]) => !['search', 'page'].includes(key)))
   const featured = assigned ? primary : { all: primary.all, draft: 'Drafts', upcoming: primary.upcoming, ongoing: primary.ongoing }
   const more = Object.fromEntries(Object.entries(views).filter(([value]) => !Object.hasOwn(primary, value)))
 
   return <section className="stack event-workspace">
     <PageHeader title={assigned ? 'Assigned events' : 'Events'} actions={<>
-      <Button to={root + '/calendar'} tone="secondary" icon={CalendarDays}>Calendar</Button>
-      {!assigned && <Button to="/events/new" icon={Plus}>New event</Button>}
+      <Button to={root + '/calendar'} state={origin} tone="secondary" icon={CalendarDays}>Calendar</Button>
+      {!assigned && <Button to="/events/new" state={origin} icon={Plus}>New event</Button>}
     </>} />
     <LinkTabs label="Event views" current={tab} items={Object.entries(featured).map(([id, label]) => ({ id, label, to: switchView(id) }))} />
     <DirectorySearch label="Search events" placeholder="Event title or description" value={values.search} onSearch={(search) => update({ search, page: 1 })} />
     <div className={assigned ? "event-directory-tools event-directory-tools--assigned" : "event-directory-tools"}>
-      <EventFilters
+      <EventFilters key={filterKey}
         {...{ assigned, values, update }} clear={() => update({ status: '', wing: '', reporting_year: '', deadline_status: '', target_type: '', sort: '', page: 1 })} />
       {assigned && <Select label="More event views" value={Object.hasOwn(more, view) ? view : ''} onChange={(event) =>
         update({ view: event.target.value, status: '', sort: '', page: 1 })}>
@@ -91,7 +94,7 @@ function EventDirectory({ assigned }) {
       action={filtered ? <Button tone="secondary" onClick={clear}>Show all events</Button>
         : !assigned && <Button to="/events/new">New event</Button>} />}
     {data?.results.length > 0 && <>
-      <div className="event-record-list">{data.results.map((event) => <EventRecord key={event.id} {...{ event, assigned }} />)}</div>
+      <div className="event-record-list">{data.results.map((event) => <EventRecord key={event.id} {...{ event, assigned, origin }} />)}</div>
       <Pagination {...data} page={values.page} onChange={(page) => update({ page })} />
     </>}
   </section>

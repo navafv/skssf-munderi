@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { fieldError, FormError } from '../components/AuthForm'
 import { BackLink, Button, Card, DateInput, FormActions, FormSection, Input, PageContainer, PageHeader, Skeleton } from '../components/ui'
 import { configApi, configLink, sections } from '../lib/activityConfiguration'
 import { useToast } from '../components/Toast'
 import { apiRequest } from '../lib/api'
+import { editorReturn } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -21,6 +22,7 @@ export function ActivityConfigFormPage() {
 function ConfigForm({ section, id, data }) {
   const wing = section === 'wings'
   const navigate = useNavigate()
+  const { state } = useLocation()
   const toast = useToast()
   const [form, setForm] = useState(() => ({
     name: data?.name ?? '',
@@ -33,7 +35,12 @@ function ConfigForm({ section, id, data }) {
   const { submit, busy } = useSubmission()
   const dirty = JSON.stringify(initial) !== JSON.stringify(form)
   useUnsaved(dirty && !saved)
-  useEffect(() => { if (saved) navigate(configLink(section, `/${saved}`), { replace: true }) }, [navigate, saved, section])
+  useEffect(() => {
+    if (!saved) return
+    const detail = configLink(section, `/${saved}`)
+    if (editorReturn(state, detail)) navigate(-1)
+    else navigate(detail, { replace: true, state })
+  }, [navigate, saved, section, state])
   const change = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }))
   function save(event) {
     event.preventDefault()
@@ -46,7 +53,7 @@ function ConfigForm({ section, id, data }) {
       } catch (failure) { setError(failure) }
     })
   }
-  const cancel = configLink(section, id ? `/${id}` : '')
+  const cancel = configLink(section, id && !state?.directlyFromList ? `/${id}` : '')
   if (data?.status === 'archived') return <PageContainer width="form" className="stack">
     <PageHeader title={data.name} actions={<BackLink to={cancel}>Wing details</BackLink>} />
     <p role="status">This archived Wing is read-only.</p>
@@ -69,7 +76,7 @@ function ConfigForm({ section, id, data }) {
           </FormSection>}
       </fieldset>
       <FormActions><Button type="submit" busy={busy} disabled={Boolean(saved || id && !dirty)}>Save {sections[section].noun}</Button>
-        <Button to={cancel} tone="outline">Cancel</Button></FormActions>
+        <BackLink to={cancel} tone="outline" disabled={busy}>Cancel</BackLink></FormActions>
     </form></Card>
   </PageContainer>
 }

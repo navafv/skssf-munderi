@@ -45,7 +45,8 @@ export function SessionExpired() {
 
 export function UploadProgress({ label = 'File upload progress', value, children }) {
   return <div className="upload-progress">
-    {children && <p aria-live="polite">{children}</p>}
+    {children && <p>{children}</p>}
+    <span className="sr-only" role="status">{value === 100 ? 'File sent. Waiting for verification.' : 'Uploading file.'}</span>
     <progress max={100} value={value ?? undefined} aria-label={label} />
   </div>
 }

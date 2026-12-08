@@ -1,8 +1,7 @@
-import { ArrowLeft, ChevronDown, Ellipsis, LogOut, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react'
+import { ChevronDown, Ellipsis, LogOut, PanelLeftClose, PanelLeftOpen, UserRound } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigationType } from 'react-router'
 import { useAuth } from '../lib/auth'
-import { useBranding } from '../lib/branding'
 import { navigationFor, profileName, roleNames, workspaceContext } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
 import { NavigationGuard, useNavigationGuard } from '../lib/useUnsaved'
@@ -10,12 +9,12 @@ import { AccountMenu, BottomSheet } from './overlays'
 import { PortalStatus } from './PortalStatus'
 import { useToast } from './Toast'
 import { WorkspaceSections } from './WorkspaceSections'
-import { Avatar, BrandMark, Breadcrumbs, Button, IconButton, MobileNavItem, PageContainer, SidebarItem, Skeleton } from './ui'
+import { Avatar, BackLink, BrandMark, Breadcrumbs, Button, IconButton, MobileNavItem, PageContainer, SidebarItem, Skeleton } from './ui'
 
 const NotificationBell = lazy(() => import('../pages/Notifications').then((module) => ({ default: module.NotificationBell })))
 
-function Identity({ compact = false }) {
-  return <Link className="shell-brand" to="/" aria-label="SKSSF Munderi home" title={compact ? 'SKSSF Munderi' : undefined}>
+function Identity({ compact = false, to = '/' }) {
+  return <Link className="shell-brand" to={to} aria-label="SKSSF Munderi home" title={compact ? 'SKSSF Munderi' : undefined}>
     <BrandMark />{!compact && <span>SKSSF Munderi<small>Zone portal</small></span>}
   </Link>
 }
@@ -38,7 +37,7 @@ function ContentOutlet({ authorization = false }) {
   </PageContainer>
 }
 
-function AuthenticationLayout() {
+function AuthenticationLayout({ status }) {
   const { user } = useAuth()
   const { logout, busy } = useSignOut()
   return <div className="auth-shell">
@@ -46,7 +45,7 @@ function AuthenticationLayout() {
     <header className="auth-brand"><Identity />
       {user && <Button icon={LogOut} tone="ghost" disabled={busy} onClick={logout}>Sign out</Button>}
     </header>
-    <PortalStatus />
+    {status}
     <ContentOutlet authorization />
   </div>
 }
@@ -70,7 +69,7 @@ function AccountActions({ close, logout, busy, mobile = false }) {
 
 function Sidebar({ items, current, compact, user }) {
   return <aside className="shell-sidebar" id="desktop-sidebar">
-    <Identity compact={compact} />
+    <Identity compact={compact} to="/dashboard" />
     <nav className="shell-primary" aria-label="Desktop navigation">
       {items.map((item) => <SidebarItem key={item.id} to={item.path} label={item.label} icon={item.icon}
         compact={compact} current={current?.id === item.id} />)}
@@ -92,7 +91,7 @@ function WorkspaceToolbar({ context, compact, toggle, user, logout, busy }) {
         <Breadcrumbs items={context.crumbs} />
       </div>
       <div className="mobile-header">
-        {context.back && <IconButton to={context.back} label="Back to section" icon={ArrowLeft} />}
+        {context.back && <BackLink to={context.back} iconOnly aria-label="Back to section" />}
         {!context.back && <BrandMark />}
         <span className="mobile-title">{context.title}</span>
       </div>
@@ -144,26 +143,35 @@ function useKeyboardOpen() {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const viewport = window.visualViewport
-    if (!viewport) return
+    const narrow = window.matchMedia('(width < 64rem)')
     let width = window.innerWidth
-    let unitHeight = window.innerHeight
+    let baseline = window.innerHeight
+    let frame
     function measure() {
-      if (window.innerWidth !== width) {
-        width = window.innerWidth
-        unitHeight = window.innerHeight
-      }
-      unitHeight = Math.max(unitHeight, window.innerHeight)
+      const resized = window.innerWidth !== width
+      width = window.innerWidth
       const field = document.activeElement
       const editable = field?.matches('textarea, [contenteditable="true"], input:not([type]), input:is([type="text"], [type="search"], [type="password"], [type="email"], [type="tel"], [type="url"], [type="number"])')
-      setOpen(Boolean(editable && viewport.scale === 1 && unitHeight - viewport.height > 120))
+      const visible = viewport?.height ?? window.innerHeight
+      if (resized || !editable) baseline = window.innerHeight
+      else baseline = Math.max(baseline, window.innerHeight)
+      setOpen(Boolean(narrow.matches && editable && (viewport?.scale ?? 1) === 1 && baseline - visible > 120))
     }
-    viewport.addEventListener('resize', measure)
-    document.addEventListener('focusin', measure)
-    document.addEventListener('focusout', measure)
+    function schedule() {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(measure)
+    }
+    schedule()
+    viewport?.addEventListener('resize', schedule)
+    window.addEventListener('resize', schedule)
+    document.addEventListener('focusin', schedule)
+    document.addEventListener('focusout', schedule)
     return () => {
-      viewport.removeEventListener('resize', measure)
-      document.removeEventListener('focusin', measure)
-      document.removeEventListener('focusout', measure)
+      cancelAnimationFrame(frame)
+      viewport?.removeEventListener('resize', schedule)
+      window.removeEventListener('resize', schedule)
+      document.removeEventListener('focusin', schedule)
+      document.removeEventListener('focusout', schedule)
     }
   }, [])
   return open
@@ -182,7 +190,7 @@ function useSignOut() {
   return { logout, busy }
 }
 
-function WorkspaceLayout({ user }) {
+function WorkspaceLayout({ user, status }) {
   const location = useLocation()
   const [compact, setCompact] = useState(false)
   const { logout, busy } = useSignOut()
@@ -194,7 +202,7 @@ function WorkspaceLayout({ user }) {
     <Sidebar items={nav.primary} current={context.current} {...{ compact, user }} />
     <div className="workspace-frame">
       <WorkspaceToolbar {...{ compact, user, context, logout, busy }} toggle={() => setCompact((value) => !value)} />
-      <PortalStatus />
+      {status}
       <ContentOutlet />
     </div>
     <MobileNavigation items={nav.mobile} more={nav.more} current={context.current} {...{ user, logout, busy }} />
@@ -206,5 +214,7 @@ export function AppShell() {
   const { pathname } = useLocation()
   const key = user ? `${user.id}:${user.role}:${user.organization.id}` : 'guest'
   const workspace = user && !user.must_change_password && !['/', '/login', '/account/password'].includes(pathname.replace(/\/+$/, '').toLowerCase() || '/')
-  return <NavigationGuard key={key}>{workspace ? <WorkspaceLayout user={user} /> : <AuthenticationLayout />}</NavigationGuard>
+  return <NavigationGuard key={key}><PortalStatus>{(status) => workspace
+    ? <WorkspaceLayout {...{ user, status }} /> : <AuthenticationLayout status={status} />}
+  </PortalStatus></NavigationGuard>
 }

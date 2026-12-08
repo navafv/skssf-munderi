@@ -94,7 +94,7 @@ function TemporaryPassword({ password, close }) {
   return <BottomSheet title="Temporary password" description={`Share this password privately with ${password.username}. It is available until you close this sheet.`}
     onClose={close} actions={<Button onClick={close}>Done</Button>}>
     <div className="stack compact-stack">
-      <Button tone="outline" icon={shown ? EyeOff : Eye} aria-pressed={shown} onClick={() => setShown((value) => !value)}>Show temporary password</Button>
+      <Button tone="outline" icon={shown ? EyeOff : Eye} aria-label="Toggle temporary password visibility" aria-pressed={shown} onClick={() => setShown((value) => !value)}>{shown ? 'Hide temporary password' : 'Show temporary password'}</Button>
       {shown && <code className="temporary-password" aria-label="Temporary password">{password.value}</code>}
     </div>
   </BottomSheet>

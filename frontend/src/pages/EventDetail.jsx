@@ -11,6 +11,7 @@ import { useToast } from '../components/Toast'
 import { BackLink, Button, Card, DateTimeInput, EmptyState, Input, LinkTabs, PageHeader, Pagination, SectionHeader, Skeleton, Textarea, TextLink } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { eventCalendarBack, eventLink, eventPath, eventRoot, localDateTime } from '../lib/events'
+import { carriedListOrigin, useEditorOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useUnsaved } from '../lib/useUnsaved'
 import { useSubmission } from '../lib/useSubmission'
@@ -35,7 +36,7 @@ function lifecycleActions(event) {
   return [...(['closed', 'cancelled'].includes(event.status) ? ['archive'] : []), 'duplicate']
 }
 
-function EventOverview({ event, assigned, tabLink }) {
+function EventOverview({ event, assigned, tabLink, origin }) {
   const details = [
     ['Event schedule', <EventSchedule {...{ event }} includeTime />],
     ['Submissions open', event.submission_opens_at && <DeadlineTime value={event.submission_opens_at} timezone={event.timezone} />],
@@ -55,7 +56,7 @@ function EventOverview({ event, assigned, tabLink }) {
         <SectionHeader title="Links" as="h3" /><ReferenceCards references={event.references} />
       </section>}
       {assigned && otherAssets.length > 0 && <EventMediaGallery assets={otherAssets} />}
-      {!assigned && <TextLink to={tabLink('media')}>Manage event media and attachments</TextLink>}
+      {!assigned && <TextLink to={tabLink('media')} state={origin}>Manage event media and attachments</TextLink>}
     </Card>
     <div className="stack">
       <Card className="stack">
@@ -106,6 +107,9 @@ export function EventDetailPage({ assigned = false }) {
 
 function EventDetail({ id, assigned, review }) {
   const [params] = useSearchParams()
+  const { state, search, pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  const editorOrigin = useEditorOrigin()
   const selected = params.get('tab')
   const tabs = assigned ? localTabs : adminTabs
   const legacy = ['media', 'references', 'rules'].includes(selected) ? selected : null
@@ -121,14 +125,20 @@ function EventDetail({ id, assigned, review }) {
   const editable = !assigned && ['draft', 'published'].includes(event.status) && !refreshing
   const draft = editable && event.status === 'draft'
   const active = action || (draft && review && review !== reviewed ? 'publish' : null)
-  const closeAction = () => { setAction(null); setReviewed(review) }
+  const closeAction = () => {
+    setAction(null)
+    setReviewed(review)
+    if (review && state?.reviewPublication) navigate({ pathname, search, hash }, {
+      replace: true, state: { ...state, reviewPublication: false }, preventScrollReset: true,
+    })
+  }
   const calendarBack = eventCalendarBack(params, assigned)
   const tabLink = (value) => '?' + new URLSearchParams({ ...Object.fromEntries(params), tab: value })
   const manage = !assigned && !refreshing
   const showOverview = tab === 'overview' && !legacy
   return <section className="stack event-workspace">
     <PageHeader title={event.title} description={event.wing_name || 'General activity'} secondaryActions={manage ? (close) => <>
-      {event.status === 'published' && <TextLink to={tabLink('recipients')} onClick={close} className="menu-item"><Users aria-hidden="true" />Manage recipients</TextLink>}
+      {event.status === 'published' && <TextLink to={tabLink('recipients')} state={carriedListOrigin(state)} onClick={close} className="menu-item"><Users aria-hidden="true" />Manage recipients</TextLink>}
       {lifecycleActions(event).map((value) => {
         const [label, , Icon] = actions[value]
         return <button type="button" className="menu-item" key={value} onClick={() => { close(); setAction(value) }}>
@@ -137,7 +147,7 @@ function EventDetail({ id, assigned, review }) {
       })}
     </> : undefined} actions={<>
       <BackLink to={calendarBack || eventRoot(assigned)} className="desktop-back-action">{calendarBack ? 'Calendar' : 'Events'}</BackLink>
-      {editable && <Button to={eventLink(id, '/edit')} tone="secondary" icon={Pencil}>Edit</Button>}
+      {editable && <Button to={eventLink(id, '/edit') + search} state={editorOrigin} tone="secondary" icon={Pencil}>Edit</Button>}
       {draft && <Button icon={Send} onClick={() => setAction('publish')}>Review & publish</Button>}
     </>} />
     <div className="actions"><EventStatus {...{ event }} /></div>
@@ -146,7 +156,7 @@ function EventDetail({ id, assigned, review }) {
     </Card>}
     <LinkTabs label="Event details" current={tab}
       items={Object.entries(tabs).map(([id, label]) => ({ id, label, to: tabLink(id) }))} />
-    {showOverview && <EventOverview {...{ event, assigned, tabLink }} />}
+    {showOverview && <EventOverview {...{ event, assigned, tabLink }} origin={carriedListOrigin(state)} />}
     {legacy === 'media' && (assigned ? <EventMediaGallery assets={event.assets} /> : <EventMedia {...{ event }} onChange={reload} />)}
     {legacy === 'references' && <ReferenceCards references={event.references} />}
     {legacy === 'rules' && ((event.scoring_policy || event.submission_policy)

@@ -1,11 +1,12 @@
 import { CalendarDays, ChevronLeft, ChevronRight, List } from 'lucide-react'
 import { useRef } from 'react'
-import { useSearchParams } from 'react-router'
+import { useLocation, useSearchParams } from 'react-router'
 import { EventError } from '../components/EventParts'
 import { DeadlineTime } from '../components/events/EventRecord'
-import { Badge, Button, Card, EmptyState, IconButton, Input, OptionList, PageHeader, Pagination, SectionHeader, Select, Skeleton, TextLink, ViewSwitch } from '../components/ui'
+import { Badge, BackLink, Button, Card, EmptyState, IconButton, Input, OptionList, PageHeader, Pagination, SectionHeader, Select, Skeleton, TextLink, ViewSwitch } from '../components/ui'
 import { useBranding } from '../lib/branding'
 import { calendarMonth, eventLink, eventRoot, localDate } from '../lib/events'
+import { carriedListOrigin, useListOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -13,7 +14,8 @@ const calendars = { events: 'Events and deadlines', corrections: 'Correction dea
 const labels = { event: 'Event', opens: 'Submissions open', due: 'Submission deadline' }
 const layouts = [{ value: 'month', label: 'Month', icon: CalendarDays }, { value: 'agenda', label: 'Agenda', icon: List }]
 const asDate = (value) => new Date(value + 'T00:00:00Z')
-const dateLabel = (day) => new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: 'UTC' }).format(asDate(day))
+const longDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: 'UTC' })
+const dateLabel = (day) => longDate.format(asDate(day))
 const validMonth = (value) => calendarMonth.test(value) && value <= '9998-12'
 
 function monthDays(month) {
@@ -116,12 +118,12 @@ function MonthCalendar({ days, index, selected, today, chooseDay }) {
   </div>
 }
 
-function AgendaList({ entries, timezone }) {
+function AgendaList({ entries, timezone, origin }) {
   return <ul className="calendar-agenda-list">{entries.map((item) => <li key={item.id}>
     <div className="stack compact-stack">
       <div className="actions"><Badge tone={item.kind === 'due' ? 'warning' : item.kind === 'event' ? 'success' : 'info'}>{item.label}</Badge>
         {item.state && <small className="muted">{item.state}</small>}</div>
-      <TextLink to={item.href}>{item.title}</TextLink>
+      <TextLink to={item.href} state={origin}>{item.title}</TextLink>
     </div>
     {item.instant && <div className="muted"><DeadlineTime value={item.instant} {...{ timezone }} /></div>}
   </li>)}</ul>
@@ -130,6 +132,8 @@ function AgendaList({ entries, timezone }) {
 export function EventCalendarPage({ assigned = false }) {
   const { timezone } = useBranding()
   const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const origin = useListOrigin()
   const requestedMonth = params.get('month') || ''
   const month = validMonth(requestedMonth) ? requestedMonth : ''
   const selectedCategory = params.get('category')
@@ -149,11 +153,12 @@ export function EventCalendarPage({ assigned = false }) {
   const selectedEntries = index.get(selected)
   function update(next) {
     const current = { ...(month && { month }), layout, category, page, day: selected, ...next }
-    setParams(Object.entries(current).filter(([, value]) => value))
+    const query = new URLSearchParams(Object.entries(current).filter(([, value]) => value))
+    if (query.toString() !== params.toString()) setParams(query, { state: carriedListOrigin(state) })
   }
   const paginated = Boolean(data?.previous || data?.next)
   return <section className="stack">
-    <PageHeader title="Calendar" actions={<Button to={eventRoot(assigned)} tone="secondary" icon={List}>{assigned ? 'Assigned events' : 'Events'}</Button>} />
+    <PageHeader title="Calendar" actions={<BackLink to={eventRoot(assigned)} className="desktop-back-action">{assigned ? 'Assigned events' : 'Events'}</BackLink>} />
     <Card className="stack">
       <CalendarToolbar month={displayed} today={now} {...{ category, layout, update }}
         onMonth={(value, day) => update({ month: value, day: day || `${value}-01`, page: 1 })} />
@@ -164,9 +169,9 @@ export function EventCalendarPage({ assigned = false }) {
         {layout === 'month' && <div className="calendar-layout">
           <MonthCalendar {...{ days, index, selected }} today={now} chooseDay={(day) => update({ day })} />
           <section className="calendar-selected stack compact-stack" aria-live="polite">
-            <SectionHeader title={dateLabel(selected)} />
+            <SectionHeader title={formatPortalDate(selected)} />
             {selectedEntries.length > 0
-              ? <AgendaList entries={selectedEntries} timezone={data.timezone} />
+              ? <AgendaList entries={selectedEntries} timezone={data.timezone} {...{ origin }} />
               : <p className="muted">{paginated ? 'No entries for this date on this page.' : 'Nothing scheduled for this date.'}</p>}
             {populated.some((day) => day > selected) && <Button tone="ghost" onClick={() => update({ day: populated.find((day) => day > selected) })}>
               Next date with entries
@@ -176,7 +181,7 @@ export function EventCalendarPage({ assigned = false }) {
         </div>}
         {layout === 'agenda' && (populated.length ? <div className="stack">
           {populated.map((day) => <section className="calendar-agenda-day stack compact-stack" key={day}>
-            <SectionHeader title={dateLabel(day)} /><AgendaList entries={index.get(day)} timezone={data.timezone} />
+            <SectionHeader title={formatPortalDate(day)} /><AgendaList entries={index.get(day)} timezone={data.timezone} {...{ origin }} />
           </section>)}
         </div> : <EmptyState title="No calendar entries this month" />)}
         <Pagination {...data} {...{ page }} onChange={(value) => update({ page: value })} />

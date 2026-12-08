@@ -1,6 +1,6 @@
 import { Eye, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { activityLink, activityPath, activityRoot, activityTypes } from '../components/ActivityParts'
 import { ActivityHistory } from '../components/activities/ActivityHistory'
 import { ActivityContent } from '../components/activities/ActivityReport'
@@ -12,6 +12,7 @@ import { useToast } from '../components/Toast'
 import { Alert, BackLink, Button, Card, EmptyState, PageHeader, Skeleton, StatusIndicator } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { formatActivityTime, useBranding } from '../lib/branding'
+import { returnToList, useEditorOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { ActivityReview } from './ActivityReview'
@@ -24,6 +25,8 @@ export function ActivityDetailPage({ zone = false }) {
 function ActivityDetail({ id, zone }) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
+  const editorOrigin = useEditorOrigin()
   const toast = useToast()
   const { timezone } = useBranding()
   const [deleteDraft, setDeleteDraft] = useState(false)
@@ -46,7 +49,7 @@ function ActivityDetail({ id, zone }) {
     const next = new URLSearchParams(previous)
     next.delete('preview')
     return next
-  }, { replace: true })
+  }, { replace: true, state: location.state })
   const localZone = activity.timezone || timezone
   const ownedTitle = zone && activity.organization
     ? `${activity.organization.name} · ${activity.organization.kind === 'unit' ? 'Unit' : 'Cluster'}`
@@ -64,7 +67,9 @@ function ActivityDetail({ id, zone }) {
       try {
         await apiRequest(path, { method: 'DELETE', body: { version: activity.version } })
         toast({ message: 'Draft and its uploads removed.' })
-        navigate(activityRoot(), { replace: true })
+        const back = returnToList(location, activityRoot())
+        if (location.state?.directlyFromList && back === location.state.portalList?.pathname + location.state.portalList?.search) navigate(-1)
+        else navigate(back, { replace: true })
       } catch (exception) { setFailure(exception) }
     })
   }
@@ -85,8 +90,12 @@ function ActivityDetail({ id, zone }) {
   return <section className="stack activity-workspace">
     <PageHeader title={activity.title || 'Untitled activity'} description={ownedTitle}
       actions={<><BackLink to={activityRoot(zone)} className="desktop-back-action">Activities</BackLink>
-        {canPrepare && <Button to={editUrl} icon={Pencil}>Continue draft</Button>}
-        {canPrepare && <Button tone="secondary" icon={Eye} onClick={() => setParams({ preview: '1' })}>Review submission</Button>}
+        {canPrepare && <Button to={editUrl} state={editorOrigin} icon={Pencil}>Continue draft</Button>}
+        {canPrepare && <Button tone="secondary" icon={Eye} onClick={() => {
+          const query = new URLSearchParams(params)
+          query.set('preview', '1')
+          setParams(query, { replace: true, state: location.state })
+        }}>Review submission</Button>}
       </>}
       secondaryActions={draft ? (close) => <button type="button" className="menu-item"
         onClick={() => { close(); setDeleteDraft(true); setFailure(null) }}><Trash2 aria-hidden="true" />Delete draft</button> : undefined} />

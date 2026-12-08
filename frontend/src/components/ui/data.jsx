@@ -29,8 +29,7 @@ export function DataTable({ columns, rows = [], label, rowKey = (row) => row.id,
       </Select>
     </div>}
     <div className={`table-wrap ${mobile === 'records' ? 'table-wrap--records' : ''}`}
-      tabIndex={mobile === 'scroll' ? 0 : undefined} role={mobile === 'scroll' ? 'region' : undefined}
-      aria-label={mobile === 'scroll' ? label : undefined}>
+      tabIndex={0} role="region" aria-label={label}>
       <table role="table">
         <caption className="sr-only">{label}</caption>
         <thead role="rowgroup"><tr role="row">{columns.map((column, index) => {
@@ -39,17 +38,17 @@ export function DataTable({ columns, rows = [], label, rowKey = (row) => row.id,
           const direction = active && sort.direction === 'asc' ? 'desc' : 'asc'
           const Icon = active ? sort.direction === 'asc' ? ArrowUp : ArrowDown : ArrowDownUp
           return <th scope="col" role="columnheader" key={column.key} id={`${id}-${index}`}
-            aria-sort={sortable ? active ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none' : undefined}>
+            data-numeric={column.numeric || undefined} aria-sort={sortable ? active ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none' : undefined}>
             {sortable ? <>
               <Button tone="ghost" icon={Icon} onClick={() => onSort(column.key, direction)}>{column.label}</Button>
-              {mobile === 'records' && <span className="table-cell-label">{column.label}</span>}
+              {mobile === 'records' && <span className="table-sort-label">{column.label}</span>}
             </> : column.label}
           </th>
         })}</tr></thead>
         <tbody role="rowgroup">{rows.map((row) => <tr role="row" key={rowKey(row)}>{columns.map((column, index) => {
           const Cell = column.rowHeader ? 'th' : 'td'
           return <Cell headers={`${id}-${index}`} scope={column.rowHeader ? 'row' : undefined}
-            role={column.rowHeader ? 'rowheader' : 'cell'} className={column.rowHeader ? 'table-record-title' : undefined} key={column.key}>
+            role={column.rowHeader ? 'rowheader' : 'cell'} className={column.rowHeader ? 'table-record-title' : undefined} data-numeric={column.numeric || undefined} key={column.key}>
             {mobile === 'records' && !column.rowHeader && <span className="table-cell-label" aria-hidden="true">{column.label}</span>}
             <div className="table-cell-value">{column.render ? column.render(row) : row[column.key]}</div>
           </Cell>

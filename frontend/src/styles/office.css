@@ -1,4 +1,3 @@
-.office-workspace > .link-tabs { flex-wrap: wrap; }
 .office-family-grid {
   display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr);
   list-style: none; margin: 0; padding: 0;
@@ -45,10 +44,6 @@
   overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere;
 }
 .office-report-table .table-cell-value { overflow-wrap: anywhere; }
-.office-report-table .points-amount { font-variant-numeric: tabular-nums; }
 @media (min-width: 37.5rem) {
   .office-family-grid, .office-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (min-width: 64rem) {
-  .office-report-table td:has(.points-amount) { text-align: end; }
 }

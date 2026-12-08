@@ -64,7 +64,7 @@ function RankedRows({ data, kind, zone, page, changePage, filtered, clear }) {
       {zone ? <TextLink to={`/${kind}s/${row.id}?tab=performance`}>{row.name}</TextLink> : row.name}
       {row.id === own?.id && <small className="leaderboard-own-label">Your organization</small>}
     </div> },
-    { key: 'points', label: 'Net points', render: (row) => <strong><PointsAmount value={row.points} /></strong> },
+    { key: 'points', label: 'Net points', numeric: true, render: (row) => <strong><PointsAmount value={row.points} /></strong> },
     { key: 'reports', label: 'Reports', render: (row) => <span>{row.reports} submitted · {row.approved} approved</span> },
   ]
   return <>

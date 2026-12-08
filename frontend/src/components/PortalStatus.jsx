@@ -1,9 +1,9 @@
-import { Download, WifiOff, RefreshCw } from 'lucide-react'
+import { Download, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button } from './ui'
 import { useNavigationGuard } from '../lib/useUnsaved'
 
-export function PortalStatus() {
+export function PortalStatus({ children }) {
   const [offline, setOffline] = useState(!navigator.onLine)
   const [install, setInstall] = useState(null)
   const [waiting, setWaiting] = useState(null)
@@ -86,8 +86,8 @@ export function PortalStatus() {
     finally { setInstall(null) }
   }
 
-  return <>
-    {offline && <div className="portal-status"><Alert tone="warning" role="status"><WifiOff aria-hidden="true" /> You’re offline. Reconnect to load records or save changes.</Alert></div>}
+  return children(<div className="portal-banners">
+    {offline && <div className="portal-status"><Alert tone="warning" role="status">You’re offline. Reconnect to load records or save changes.</Alert></div>}
     {waiting && <div className="portal-status"><Alert tone="info" action={<Button tone="secondary" icon={RefreshCw} disabled={offline || applying} onClick={apply}>Reload with update</Button>}>
       An updated portal is ready.
     </Alert></div>}
@@ -97,5 +97,5 @@ export function PortalStatus() {
       <p>Use your browser’s Install or Add to Home Screen option. On iPhone or iPad, open Safari’s Share menu.</p>
       {install && <Button icon={Download} tone="secondary" onClick={promptInstall}>Install app</Button>}
     </details>}
-  </>
+  </div>)
 }

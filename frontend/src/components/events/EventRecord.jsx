@@ -1,5 +1,5 @@
 import { CalendarDays, Clock } from 'lucide-react'
-import { formatActivityTime } from '../../lib/branding'
+import { formatActivityTime, formatPortalDate } from '../../lib/branding'
 import { availabilityLabels, eventLink, localDate, phaseStates, targetTypes } from '../../lib/events'
 import { EventSubmissionAction } from '../ActivityParts'
 import { RowActions } from '../overlays'
@@ -17,9 +17,8 @@ export function EventSchedule({ event, includeTime = false }) {
   const endDate = localDate(end, timezone)
   if (includeTime) return <><time dateTime={start}>{formatActivityTime(start, timezone)}</time>
     {end && end !== start && <> – <time dateTime={end}>{formatActivityTime(end, timezone)}</time></>}</>
-  const format = new Intl.DateTimeFormat('en-IN', { timeZone: timezone, day: 'numeric', month: 'short', year: 'numeric' })
-  return <time dateTime={startDate}>{endDate && startDate !== endDate
-    ? format.formatRange(new Date(start), new Date(end)) : format.format(new Date(start))}</time>
+  return <><time dateTime={startDate}>{formatPortalDate(startDate)}</time>
+    {endDate && startDate !== endDate && <> – <time dateTime={endDate}>{formatPortalDate(endDate)}</time></>}</>
 }
 
 export function DeadlineTime({ value, timezone }) {
@@ -52,14 +51,14 @@ export function EventCover({ event, thumbnail = false }) {
   </div>
 }
 
-export function EventRecord({ event, assigned }) {
+export function EventRecord({ event, assigned, origin }) {
   const href = eventLink(event.id, '', assigned)
   const editable = ['draft', 'published'].includes(event.status)
   return <Card as="article" className="event-record">
     <div className="event-record-head">
       <div className="event-record-title">
         <EventStatus {...{ event }} />
-        <h2><TextLink to={href}>{event.title}</TextLink></h2>
+        <h2><TextLink to={href} state={origin}>{event.title}</TextLink></h2>
         <p className="muted">{event.wing_name || 'General activity'}</p>
       </div>
       <EventCover {...{ event }} thumbnail />
@@ -71,10 +70,10 @@ export function EventRecord({ event, assigned }) {
     {assigned ? <EventSubmissionAction {...{ event }} /> : <div className="event-record-foot">
       <small className="muted"><RecipientScope {...{ event }} /></small>
       <RowActions label={`Actions for ${event.title}`}>{(close) => <>
-        <TextLink to={href} className="menu-item" onClick={close}>Open event</TextLink>
-        {editable && <TextLink to={eventLink(event.id, '/edit')} className="menu-item" onClick={close}>Edit event</TextLink>}
-        {event.status === 'draft' && <TextLink to={href} state={{ reviewPublication: true }} className="menu-item" onClick={close}>Review publication</TextLink>}
-        {event.status === 'published' && <TextLink to={href + '?tab=recipients'} className="menu-item" onClick={close}>Manage recipients</TextLink>}
+        <TextLink to={href} state={origin} className="menu-item" onClick={close}>Open event</TextLink>
+        {editable && <TextLink to={eventLink(event.id, '/edit')} state={origin} className="menu-item" onClick={close}>Edit event</TextLink>}
+        {event.status === 'draft' && <TextLink to={href} state={{ ...origin, reviewPublication: true }} className="menu-item" onClick={close}>Review publication</TextLink>}
+        {event.status === 'published' && <TextLink to={href + '?tab=recipients'} state={origin} className="menu-item" onClick={close}>Manage recipients</TextLink>}
       </>}</RowActions>
     </div>}
   </Card>

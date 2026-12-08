@@ -5,6 +5,7 @@ import { ActivityChoice } from '../components/ActivityChoice'
 import { activityStates, activityTypes } from '../components/ActivityParts'
 import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
+import { useToast } from '../components/Toast'
 import { LeaderboardScope } from '../components/points/Leaderboard'
 import { PointsAmount } from '../components/points/LedgerPresentation'
 import { PointsChoice } from '../components/points/PointsChoices'
@@ -12,7 +13,7 @@ import { AdvancedFilters, Alert, BackLink, Button, Card, DataTable, DateRange, E
   PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, TextLink } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
-import { formatActivityTime } from '../lib/branding'
+import { formatActivityTime, formatPortalDate } from '../lib/branding'
 import { transactionKinds } from '../lib/points'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
@@ -57,7 +58,7 @@ export function ReportsPage() {
   if (catalog.error) return <EventError error={catalog.error} retry={catalog.reload} />
   if (!catalog.data) return <Skeleton label="Loading report catalog…" />
   return <section className="stack office-workspace">
-    <PageHeader title={zone ? 'Reports' : 'My reports'} actions={family && <BackLink to={report ? familyPath(family) : '/reports'}>
+    <PageHeader title={zone ? 'Reports' : 'My reports'} actions={family && <BackLink to={report ? familyPath(family) : '/reports'} className={params.has('family') ? 'desktop-back-action' : undefined}>
       {report ? family.name : 'Report families'}
     </BackLink>} />
     {requested && !report && <Alert tone="warning">This report is unavailable for your account.</Alert>}
@@ -136,7 +137,7 @@ function ReportFilters({ report, zone, options, applied, busy, onApply, onReset,
           </Select>
         </>}
         {calendar ? <>
-          <Input name="year" label="Calendar year" type="number" min="1900" max="9998" required defaultValue={applied?.year} />
+          <Input name="year" label="Calendar year" type="number" min="1900" max="9998" defaultValue={applied?.year} />
           <Input name="month" label="Month (optional)" type="number" min="1" max="12" defaultValue={applied?.month} />
         </> : <DateRange label={dateBasis} from={{ name: 'from', defaultValue: applied?.from }}
           through={{ name: 'through', defaultValue: applied?.through }} />}
@@ -156,6 +157,7 @@ function Report({ report, zone, options }) {
   const [formatInProgress, setFormat] = useState(null)
   const [unapplied, setUnapplied] = useState(false)
   const { submit, busy } = useSubmission()
+  const toast = useToast()
   const path = endpoint + report.key + '/?'
   const result = useData(query ? path + new URLSearchParams({ ...query, page }) : null)
   const data = result.data
@@ -175,6 +177,7 @@ function Report({ report, zone, options }) {
         document.body.append(anchor)
         anchor.click()
         anchor.remove()
+        toast({ message: format === 'pdf' ? 'PDF report ready.' : 'Excel report ready.' })
         window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       } catch (failure) { if (failure.name !== 'AbortError') setError(failure) }
       finally { setFormat(null) }
@@ -200,23 +203,25 @@ function ReportValue({ label, value, timezone }) {
   if ((label === 'Type' || label === 'Organization type' || label === 'Status') && typeof value === 'string') {
     return transactionKinds[value] || activityTypes[value] || activityStates[value] || title(value)
   }
-  if (dateFields.test(label) && typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/u.test(value)) {
+  if (typeof value === 'string' && (dateFields.test(label) || ['from', 'through'].includes(label))) {
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(value)) return <time dateTime={value}>{formatPortalDate(value)}</time>
+    if (!/^\d{4}-\d{2}-\d{2}T/u.test(value)) return value
     // Preview timestamps are serialized as zone-local wall times.
     const hasOffset = /(?:Z|[+-]\d{2}:\d{2})$/u.test(value)
-    return formatActivityTime(hasOffset ? value : value + 'Z', hasOffset ? timezone : 'UTC')
+    return <time dateTime={value}>{formatActivityTime(hasOffset ? value : value + 'Z', hasOffset ? timezone : 'UTC')}</time>
   }
   return value
 }
 
 function ReportPreview({ data, page, onPage, busy, error, formatInProgress, download }) {
   const columns = data.columns.map((label, index) => ({
-    key: String(index), label, render: ({ cells }) => <ReportValue {...{ label }} value={cells[index]} timezone={data.timezone} />,
+    key: String(index), label, numeric: pointFields.test(label) || /^(?:Rank|Reports|Approved|Rejected|Late|Net points|.*(?: %| count| places))$/iu.test(label), render: ({ cells }) => <ReportValue {...{ label }} value={cells[index]} timezone={data.timezone} />,
   })).filter(({ label }) => !['Code', 'Reference'].includes(label))
   const rowHeader = columns.find((column) => ['Organization', 'Title', 'Event', 'Wing', 'Status'].includes(column.label)) || columns[0]
   if (rowHeader) rowHeader.rowHeader = true
   return <section className="stack">
     <Card className="stack compact-stack">
-      <SectionHeader title="Report preview" description={`${data.count} results · ${data.timezone}`} />
+      <SectionHeader title="Report preview" description={`${data.count.toLocaleString('en-IN')} results · ${data.timezone}`} />
       <p className="muted">{data.count ? `Showing ${data.results.length} rows on page ${page}. Downloads include all matching rows within the export limit.` : 'No rows match the applied filters.'}</p>
       <dl className="detail-grid">{Object.entries(data.filters).map(([key, value]) =>
         <div key={key}><dt>{title(key)}</dt><dd><ReportValue label={key} value={value} /></dd></div>)}</dl>

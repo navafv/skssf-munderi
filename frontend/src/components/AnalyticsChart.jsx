@@ -1,4 +1,4 @@
-import { Card, EmptyState, SectionHeader } from './ui'
+import { Card, SectionHeader } from './ui'
 
 function BarSeries({ title, rows, field, suffix, min, max, zero }) {
   const span = max - min || 1
@@ -58,7 +58,7 @@ export function AnalyticsChart({ title, description, rows, field = 'value', suff
   }), { min: 0, max: 0 })
   return <Card className="stack">
     <SectionHeader {...{ title, description }} />
-    {!measured.length ? <EmptyState title="No data for these filters" /> : <figure className="analytics-chart" aria-label={title}>
+    {!measured.length ? <p className="muted" role="status">No data for these filters.</p> : <figure className="analytics-chart" aria-label={title}>
       {variant === 'line' ? <LineSeries rows={measured} count={rows.length} {...{ field, suffix, min, max }} />
         : <BarSeries rows={measured} {...{ title, field, suffix, min, max }} zero={100 * -min / (max - min || 1)} />}
       {min < 0 && variant === 'bar' && <figcaption className="muted">Negative values extend left from zero.</figcaption>}

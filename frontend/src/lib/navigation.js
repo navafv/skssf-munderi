@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router'
 import { eventCalendarBack } from './events'
 import { Building2, CalendarDays, ClipboardList, FileText, House, LayoutDashboard, Megaphone, Settings, Trophy, Wallet } from 'lucide-react'
 
@@ -60,6 +61,35 @@ export function navigationFor(role) {
 
 const within = (pathname, base) => pathname === base || pathname.startsWith(base + '/')
 
+// Route entry state only. The visible URL and server authorization remain authoritative.
+export function useListOrigin() {
+  const { pathname, search } = useLocation()
+  return { portalList: { pathname, search }, directlyFromList: true }
+}
+
+export function carriedListOrigin(state) {
+  return state?.portalList ? { portalList: state.portalList } : undefined
+}
+
+function matchingOrigin(origin, fallback) {
+  if (!origin || typeof origin.pathname !== 'string' || typeof origin.search !== 'string' ||
+    origin.pathname !== fallback.split('?')[0] || (origin.search && !/^\?[^#\\]*$/u.test(origin.search))) return null
+  return origin.pathname + origin.search
+}
+
+export function returnToList(location, fallback) {
+  return matchingOrigin(location.state?.portalList, fallback) || fallback
+}
+
+export function useEditorOrigin() {
+  const { pathname, search, state } = useLocation()
+  return { ...carriedListOrigin(state), portalEditor: { pathname, search } }
+}
+
+export function editorReturn(state, fallback) {
+  return matchingOrigin(state?.portalEditor, fallback)
+}
+
 const labels = {
   '/clusters': 'Clusters', '/units': 'Units', '/events/calendar': 'Calendar', '/assigned-events/calendar': 'Calendar',
   '/points': 'Points history', '/points/adjust': 'Post adjustment', '/my-points': 'My points history',
@@ -77,6 +107,11 @@ export function workspaceContext(location, role) {
   let parent = current?.path
   let label = labels[pathname]
   let back
+  if (pathname === '/reports' && search.get('family')) {
+    parent = search.get('report') ? '/reports?' + new URLSearchParams({ family: search.get('family') }) : '/reports'
+    back = parent
+    label = search.get('report') ? 'Report preview' : 'Report family'
+  }
   if (pathname === '/settings') label = settingsTabs(role === 'zone').find((tab) => tab.id === section)?.label
   if (current?.id === 'organizations' && /^\/(clusters|units)\//.test(pathname)) {
     const group = pathname.split('/')[1]
@@ -88,27 +123,31 @@ export function workspaceContext(location, role) {
     label = pathname.endsWith('/edit') ? 'Edit record' : pathname.endsWith('/new') ? 'Create record'
       : pathname.endsWith('/reverse') ? 'Reverse transaction' : pathname.endsWith('/correction') ? 'Correction draft' : 'Details'
   }
+  const recordRoute = /^\/(?:events|assigned-events|my-activities|activities|announcements|clusters|units|activity-configuration\/(?:wings|years))\/(?:\d+|new|calendar)(?:\/|$)/u
+  if (current && recordRoute.test(pathname)) parent = returnToList(location, parent)
   if (current && (pathname !== current.path || label)) back = parent
-  if (current && /\/(edit|correction)$/.test(pathname)) back = pathname.replace(/\/(edit|correction)$/, '')
+  if (current && /\/(edit|correction)$/.test(pathname) && !location.state?.directlyFromList) back = pathname.replace(/\/(edit|correction)$/, '') + (pathname.startsWith('/events/') ? location.search : '')
   if ((role === 'zone' ? /^\/events\/\d+$/u : /^\/assigned-events\/\d+$/u).test(pathname)) {
     back = eventCalendarBack(search, role !== 'zone') || back
   }
+  const calendar = role === 'zone' ? '/events/calendar' : '/assigned-events/calendar'
+  if (/^\/(?:announcements|activities|my-activities)\/\d+$/u.test(pathname) &&
+    location.state?.portalList?.pathname === calendar) back = returnToList(location, calendar)
   if (pathname === '/notifications') back = '/dashboard'
-  if (pathname === '/points/adjust') back = '/points'
+  if (pathname === '/points/adjust') back = returnToList(location, '/points')
   const reversal = pathname.match(/^\/points\/([^/]+)\/reverse$/u)
   if (reversal && current?.id === 'rankings') back = '/points?' + new URLSearchParams({ transaction: reversal[1] })
-  if (label && [current?.label, 'Account and security'].includes(label) && pathname === '/settings') back = undefined
   const crumbs = []
   if (pathname !== '/dashboard') crumbs.push({ path: '/dashboard', label: primary[0].label })
   if (current && current.id !== 'home' && current.path !== pathname) crumbs.push({ path: current.path, label: current.label })
-  if (parent && parent !== current?.path && parent !== pathname) {
+  if (parent && parent.split('?')[0] !== current?.path && parent !== pathname) {
     const parentPath = parent.split('?')[0]
     crumbs.push({ path: parent, label: labels[parentPath] ||
       organizationTabs.find((tab) => tab.to === parent)?.label || 'Directory' })
   }
-  if (pathname === '/settings' && label) crumbs.push({ path: '/settings', label: 'Settings' })
+  if (['/settings', '/reports'].includes(pathname) && label) crumbs.push({ path: pathname, label: current?.label || 'Settings' })
   const title = label || current?.label || 'Page not found'
-  const path = pathname === '/settings' && label ? pathname + location.search : pathname
+  const path = pathname + location.search
   crumbs.push({ path, label: title })
   return { current, title, back, crumbs }
 }

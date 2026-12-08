@@ -2,17 +2,14 @@ import { Alert, AttachmentList, Badge, ImagePreview, PhotoGallery, SectionHeader
 import { EventText, ReferenceCards } from '../EventParts'
 import { activityLink, activityTypes } from '../ActivityParts'
 import { eventLink } from '../../lib/events'
-import { formatActivityTime } from '../../lib/branding'
-
-const dateFormat = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' })
-const day = (value) => dateFormat.format(new Date(value + 'T00:00:00Z'))
+import { formatActivityTime, formatPortalDate } from '../../lib/branding'
 
 export function ActivityDate({ start, end }) {
   if (!start) return 'Date not set'
-  return <><time dateTime={start}>{day(start)}</time>{end && end !== start && <> – <time dateTime={end}>{day(end)}</time></>}</>
+  return <><time dateTime={start}>{formatPortalDate(start)}</time>{end && end !== start && <> – <time dateTime={end}>{formatPortalDate(end)}</time></>}</>
 }
 
-export function ActivityRecord({ activity, zone, timezone }) {
+export function ActivityRecord({ activity, zone, timezone, origin }) {
   const title = activity.title || 'Untitled activity'
   const path = activityLink(activity.id, zone)
   const pending = ['submitted', 'under_review', 'resubmitted'].includes(activity.status)
@@ -24,7 +21,7 @@ export function ActivityRecord({ activity, zone, timezone }) {
       <div className="stack compact-stack">
         <div className="actions"><StatusIndicator status={activity.status} />
           {activity.is_late && <small className="activity-warning-text">Submitted late</small>}</div>
-        <h2><TextLink to={path}>{title}</TextLink></h2>
+        <h2><TextLink to={path} state={origin}>{title}</TextLink></h2>
         {zone && activity.organization && <p>{activity.organization.name} · {activity.organization.kind === 'unit' ? 'Unit' : 'Cluster'}</p>}
       </div>
       {activity.cover && <div className="activity-thumb"><ImagePreview src={activity.cover.thumbnail || activity.cover.url}
@@ -35,7 +32,7 @@ export function ActivityRecord({ activity, zone, timezone }) {
     {zone && activity.submitted_at && <small className="muted">
       Submitted <time dateTime={activity.submitted_at}>{formatActivityTime(activity.submitted_at, activity.timezone || timezone)}</time>
     </small>}
-    {action && <TextLink className="activity-record-action" to={edit ? path + '/edit' : path}>{action}</TextLink>}
+    {action && <TextLink className="activity-record-action" to={edit ? path + '/edit' : path} state={origin}>{action}</TextLink>}
   </Card>
 }
 

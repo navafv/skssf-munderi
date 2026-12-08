@@ -1,5 +1,6 @@
-import { Search } from 'lucide-react'
-import { useId } from 'react'
+import { Eye, EyeOff, Search } from 'lucide-react'
+import { useId, useState } from 'react'
+import { IconButton } from './actions'
 import { ActionGroup } from './layout'
 
 export function FormField({ id: suppliedId, label, hint, error, required, children }) {
@@ -25,7 +26,14 @@ function Control({ as: Tag = 'input', label, hint, error, id, required, children
 }
 
 export function Input(props) { return <Control {...props} /> }
-export function PasswordInput(props) { return <Control {...props} type="password" /> }
+export function PasswordInput({ label, error, required = true, disabled, ...props }) {
+  const [visible, setVisible] = useState(false)
+  return <FormField {...{ label, error, required }}>{(attrs) => <div className="password-control">
+    <input {...props} {...attrs} className="input" type={visible ? 'text' : 'password'} {...{ required, disabled }} />
+    <IconButton label={`Toggle visibility for ${label.toLowerCase()}`} icon={visible ? EyeOff : Eye} aria-pressed={visible}
+      aria-controls={attrs.id} {...{ disabled }} onClick={() => setVisible((value) => !value)} />
+  </div>}</FormField>
+}
 export function DateInput(props) { return <Control {...props} type="date" /> }
 export function DateTimeInput(props) { return <Control {...props} type="datetime-local" /> }
 export function Textarea(props) { return <Control as="textarea" rows={4} {...props} /> }

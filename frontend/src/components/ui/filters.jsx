@@ -1,34 +1,25 @@
 import { SlidersHorizontal } from 'lucide-react'
-import { useEffect, useId, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { useNarrowViewport } from '../../lib/useNarrowViewport'
 import { BottomSheet } from '../overlays'
 import { Button } from './actions'
-import { ActionGroup, Grid } from './layout'
+import { ActionGroup } from './layout'
 
-const mobileFilterQuery = '(width < 37.5rem)'
-
-function subscribe(listener) {
-  const query = window.matchMedia(mobileFilterQuery)
-  query.addEventListener('change', listener)
-  return () => query.removeEventListener('change', listener)
-}
-
-function mobile() { return window.matchMedia(mobileFilterQuery).matches }
-
-export function AdvancedFilters({ children, label = 'Advanced filters' }) {
-  return <details className="advanced-filters">
+export function AdvancedFilters({ children, label = 'Advanced filters', open }) {
+  return <details className="advanced-filters" open={open}>
     <summary>{label}</summary>
-    <Grid variant="form">{children}</Grid>
+    <div className="form-grid">{children}</div>
   </details>
 }
 
 export function FilterBar({ children, label = 'Filters', activeFilters = [], onClear, onSubmit, mobileSheet = false, collapsible = false, ...props }) {
   const [open, setOpen] = useState(false)
-  const narrow = useSyncExternalStore(subscribe, mobile, () => false)
+  const narrow = useNarrowViewport()
   const id = useId()
   const sheet = mobileSheet && narrow
   useEffect(() => { setOpen(false) }, [sheet])
   const active = activeFilters.length > 0
-  const form = <form {...props} className="filter-bar" role="search" aria-label={label} onSubmit={(event) => {
+  const form = <form {...props} id={id + '-form'} className="filter-bar" role="search" aria-label={label} onSubmit={(event) => {
     const applied = onSubmit?.(event)
     if (applied !== false && (sheet || collapsible)) setOpen(false)
   }}>{children}</form>
@@ -37,7 +28,7 @@ export function FilterBar({ children, label = 'Filters', activeFilters = [], onC
     <div className="filter-top">
       <div className="filter-panel-label" id={id}>
         {sheet || collapsible ? <Button icon={SlidersHorizontal} tone="outline" onClick={() => setOpen((value) => !value)}
-          aria-expanded={open} aria-haspopup={sheet ? "dialog" : undefined}>
+          aria-expanded={open} aria-controls={open || !sheet && !collapsible ? id + '-form' : undefined} aria-haspopup={sheet ? "dialog" : undefined}>
           {label}{active ? ` (${activeFilters.length})` : ''}
         </Button> : <><SlidersHorizontal aria-hidden="true" /><span>{label}</span></>}
       </div>

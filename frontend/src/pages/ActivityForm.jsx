@@ -1,6 +1,6 @@
 import { Eye } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ActivityChoice } from '../components/ActivityChoice'
 import { activityLink, activityPath } from '../components/ActivityParts'
 import { CorrectionNotice } from '../components/activities/ActivityReport'
@@ -15,6 +15,7 @@ import { Alert, BackLink, Button, Card, DateInput, FormActions, Input, PageConta
 import { apiRequest } from '../lib/api'
 import { useBranding } from '../lib/branding'
 import { eventLink, eventPath, localDate } from '../lib/events'
+import { editorReturn } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -104,6 +105,7 @@ function ActivityForm({ initial, event, correction }) {
   const uploadController = useRef(null)
   const { timezone } = useBranding()
   const navigate = useNavigate()
+  const { state } = useLocation()
   const toast = useToast()
   const { busy, submit } = useSubmission()
   const [record, setRecord] = useState(initial)
@@ -135,7 +137,11 @@ function ActivityForm({ initial, event, correction }) {
     uploadController.current = controller
     return () => controller.abort()
   }, [])
-  useEffect(() => { if (destination) navigate(destination, { replace: true }) }, [destination, navigate])
+  useEffect(() => {
+    if (!destination) return
+    if (editorReturn(state, destination)) navigate(-1)
+    else navigate(destination, { replace: true, state })
+  }, [destination, navigate, state])
   useEffect(() => { if (error && !conflict) errorRef.current?.focus() }, [error, conflict])
 
   async function upload(current, files) {

@@ -41,7 +41,7 @@
 .more-links [aria-current="page"] { background: var(--tint); color: var(--primary); }
 .more-account { border-block-start: 1px solid var(--line); margin-block-start: var(--space-2); padding-block-start: var(--space-2); }
 .skip-link {
-  position: fixed; top: var(--space-2); inset-inline-start: var(--space-2); z-index: var(--layer-skip);
+  position: fixed; top: var(--space-2); inset-inline-start: max(var(--space-2), env(safe-area-inset-left)); z-index: var(--layer-skip);
   transform: translateY(-200%); background: var(--surface); padding: var(--space-2) var(--space-4); border-radius: var(--radius-sm);
 }
 .skip-link:focus { transform: none; }
@@ -67,7 +67,10 @@
 
 @media (width < 64rem) {
   .desktop-back-action { display: none; }
-  body:has(.workspace-shell:not([data-keyboard])) { --bottom-nav-offset: var(--bottom-nav); }
+  :root:has(.workspace-shell:not([data-keyboard])) {
+    --bottom-nav-offset: var(--bottom-nav);
+    scroll-padding-block-end: calc(var(--bottom-nav) + env(safe-area-inset-bottom) + var(--space-3));
+  }
   .workspace-shell[data-keyboard] .shell-bottom-nav { display: none; }
   .workspace-shell .sticky-actions { inset-block-end: calc(var(--bottom-nav-offset, 0px) + env(safe-area-inset-bottom)); }
   .workspace-shell[data-keyboard] .sticky-actions { position: static; }

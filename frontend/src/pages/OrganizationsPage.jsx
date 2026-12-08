@@ -6,11 +6,12 @@ import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearc
 import { ConfirmDialog, RowActions } from '../components/overlays'
 import { OrganizationPicker } from '../components/OrganizationPicker'
 import { useToast } from '../components/Toast'
-import { AccessDenied, Alert, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, FormActions, Input, LinkTabs, Loading,
+import { AccessDenied, Alert, BackLink, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, FormActions, Input, LinkTabs, Loading,
   NetworkError, PageContainer, PageHeader, Pagination, SectionHeader, Select, Skeleton, StatusIndicator, Textarea, TextLink } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
+import { editorReturn, useEditorOrigin, useListOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -58,6 +59,7 @@ function OrganizationFilters({ values, update, clear, showParent }) {
 
 function OrganizationDirectory({ kind, linkedCluster, embedded }) {
   const label = labels[kind]
+  const origin = useListOrigin()
   const base = routeRoot(kind)
   const showParent = kind === 'unit' && !linkedCluster
   const { values, update, clear } = useDirectoryQuery({
@@ -67,18 +69,18 @@ function OrganizationDirectory({ kind, linkedCluster, embedded }) {
   const { data, error, reload, refreshing } = useData(apiRoot(kind) + '?' + new URLSearchParams(requestParams),
     { delay: values.search.trim() ? 260 : 0, keepOnReload: true })
   const columns = [
-    { key: 'name', label, rowHeader: true, sortable: true, render: (item) => <TextLink to={`${base}/${item.id}`}>{item.name}</TextLink> },
+    { key: 'name', label, rowHeader: true, sortable: true, render: (item) => <TextLink to={`${base}/${item.id}`} state={origin}>{item.name}</TextLink> },
     ...(showParent ? [{ key: 'cluster_name', label: 'Parent Cluster' }] : []),
     { key: 'status', label: 'Status', render: (item) => <><StatusIndicator status={item.status} />
       {item.status === 'active' && item.cluster_status && item.cluster_status !== 'active' && <small>Blocked by parent Cluster</small>}</> },
     { key: 'actions', label: 'Actions', render: (item) => <RowActions label={`Actions for ${item.name}`}>{(close) => <>
-      <TextLink className="menu-item" onClick={close} to={`${base}/${item.id}`}>View details and status</TextLink>
-      <TextLink className="menu-item" onClick={close} to={`${base}/${item.id}/edit`}>Edit {label}</TextLink>
+      <TextLink className="menu-item" onClick={close} to={`${base}/${item.id}`} state={origin}>View details and status</TextLink>
+      <TextLink className="menu-item" onClick={close} to={`${base}/${item.id}/edit`} state={origin}>Edit {label}</TextLink>
     </>}</RowActions> },
   ]
   const create = !linkedCluster || linkedCluster.status === 'active'
     ? <Button to={`${base}/new${linkedCluster ? '?cluster=' + linkedCluster.id : ''}`} icon={Plus}
-      state={linkedCluster ? { parent: { id: linkedCluster.id, name: linkedCluster.name } } : undefined}>Create {label}</Button> : undefined
+      state={linkedCluster ? { ...origin, parent: { id: linkedCluster.id, name: linkedCluster.name } } : origin}>Create {label}</Button> : undefined
   const heading = linkedCluster ? 'Associated Units' : label + 's'
   const filtered = values.search || values.status || values.cluster
   return <section className="stack compact-stack">
@@ -191,6 +193,7 @@ export function OrganizationDetailPage({ kind }) {
 
 function OrganizationDetail({ kind, id }) {
   const [params] = useSearchParams()
+  const editorOrigin = useEditorOrigin()
   const [action, setAction] = useState(null)
   const toast = useToast()
   const path = `${apiRoot(kind)}${id}/`
@@ -206,8 +209,8 @@ function OrganizationDetail({ kind, id }) {
   const actions = (data.lifecycle_actions ?? []).filter((value) => Object.hasOwn(actionLabels, value))
   return <section className="stack">
     <PageHeader title={data.name} description={labels[kind]}
-      actions={<><Button to={directory(kind)} className="desktop-back-action" tone="ghost" icon={ArrowLeft}>Directory</Button>
-        <Button to={`${base}/${id}/edit`} tone="secondary" icon={Pencil}>Edit</Button></>}
+      actions={<><BackLink to={directory(kind)} className="desktop-back-action">Directory</BackLink>
+        <Button to={`${base}/${id}/edit`} state={editorOrigin} tone="secondary" icon={Pencil}>Edit</Button></>}
       secondaryActions={actions.length && !refreshing ? (close) => actions.map((value) => <button key={value}
         type="button" className="menu-item" onClick={() => { close(); setAction(value) }}>{actionLabels[value]}</button>) : undefined} />
     <LinkTabs label="Organization details" current={tab} items={tabs.map(([id, label]) => ({ id, label, to: `?tab=${id}` }))} />
@@ -229,6 +232,7 @@ function ProfileForm({ timezone, kind, record = {}, path, initialCluster = '', i
   const label = zone ? 'Zone profile' : labels[kind]
   const toast = useToast()
   const navigate = useNavigate()
+  const { state } = useLocation()
   const { updateBrand } = useBranding()
   const { restore } = useAuth()
   const [error, setError] = useState(null)
@@ -242,7 +246,7 @@ function ProfileForm({ timezone, kind, record = {}, path, initialCluster = '', i
   const [draft, setDraft] = useState(baseline)
   const dirty = JSON.stringify(baseline) !== JSON.stringify(draft)
   const { dialog } = useUnsaved(dirty)
-  const cancelUrl = zone ? '/dashboard' : record.id ? `${routeRoot(kind)}/${record.id}` : directory(kind)
+  const cancelUrl = zone ? '/dashboard' : record.id && !state?.directlyFromList ? `${routeRoot(kind)}/${record.id}` : directory(kind)
   const editing = zone || Boolean(record.id)
   const update = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }))
 
@@ -266,7 +270,11 @@ function ProfileForm({ timezone, kind, record = {}, path, initialCluster = '', i
       } catch (exception) { setError(exception) }
     })
   }
-  useEffect(() => { if (proposal) navigate(proposal, { replace: true }) }, [navigate, proposal])
+  useEffect(() => {
+    if (!proposal) return
+    if (editorReturn(state, proposal)) navigate(-1)
+    else navigate(proposal, { replace: true, state })
+  }, [navigate, proposal, state])
 
   function submitForm(event) {
     event.preventDefault()
@@ -297,7 +305,7 @@ function ProfileForm({ timezone, kind, record = {}, path, initialCluster = '', i
         </fieldset>
         <FormActions sticky={!embedded}>
           <Button type="submit" busy={busy} disabled={editing && !dirty}>Save {zone ? 'profile' : label}</Button>
-          {!embedded && <Button to={cancelUrl} tone="outline">Cancel</Button>}
+          {!embedded && <BackLink to={cancelUrl} tone="outline" disabled={busy}>Cancel</BackLink>}
         </FormActions>
       </form>
     </Card>

@@ -7,6 +7,7 @@ import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearc
 import { EventError } from '../components/EventParts'
 import { Button, DateRange, EmptyState, FilterBar, LinkTabs, OptionList, PageHeader, Pagination, Select, Skeleton } from '../components/ui'
 import { useBranding } from '../lib/branding'
+import { useListOrigin } from '../lib/navigation'
 import { useData } from '../lib/useData'
 
 const localViews = { all: 'All', draft: 'Drafts', correction_requested: 'Corrections', submitted: 'Submitted' }
@@ -63,6 +64,7 @@ export function ActivityDirectoryPage({ zone = false }) {
 
 function ActivityDirectory({ zone }) {
   const { timezone } = useBranding()
+  const origin = useListOrigin()
   const main = zone ? zoneViews : localViews
   const statuses = { all: 'All statuses', ...(zone && { pending: 'Needs review' }),
     ...Object.fromEntries(Object.entries(activityStates).filter(([key]) => !zone || key !== 'draft')) }
@@ -92,6 +94,7 @@ function ActivityDirectory({ zone }) {
     ['late', 'Timeliness', { yes: 'Late', no: 'On time' }[filters.late]], ['sort', 'Sort', sorts[filters.sort]],
   ].filter(([, , value]) => value).map(([key, label, value]) => ({ key, label, value }))
   const hasFilters = filters.search || chips.length > 0
+  const filterKey = JSON.stringify(Object.entries(filters).filter(([name]) => name !== 'search' && name !== 'page'))
 
   function apply(event) {
     event.preventDefault()
@@ -102,13 +105,13 @@ function ActivityDirectory({ zone }) {
   return <section className="stack activity-workspace">
     <PageHeader title={zone ? 'Activity review' : 'My activities'} actions={zone ? filters.event && <Button
       to={`/events/${filters.event}?tab=performance`} tone="secondary">Event participation</Button> :
-      <Button to="/my-activities/new" icon={Plus}>New activity</Button>} />
+      <Button to="/my-activities/new" state={origin} icon={Plus}>New activity</Button>} />
     <LinkTabs label="Activity status views" current={current}
       items={Object.entries(main).map(([id, label]) => ({ id, label, to: tabHref(id) }))} />
     <DirectorySearch label="Search activities" placeholder={zone ? 'Activity, event or organization' : 'Activity title or event'}
       value={filters.search} onSearch={(search) => update({ search, page: 1 })} />
     <FilterBar label="Activity filters" mobileSheet collapsible activeFilters={chips} onClear={clear} onSubmit={apply}>
-      <FilterFields {...{ zone, filters, states: statuses }} />
+      <FilterFields key={filterKey} {...{ zone, filters, states: statuses }} />
     </FilterBar>
     {error && <EventError error={error} retry={() => values.page === 1 ? reload() : update({ page: 1 })} />}
     {!data && !error && <Skeleton label={zone ? 'Loading review queue…' : 'Loading your activities…'} />}
@@ -116,7 +119,7 @@ function ActivityDirectory({ zone }) {
       action={hasFilters ? <Button tone="outline" onClick={clear}>Clear filters</Button> :
         !zone && <Button to="/my-activities/new">New activity</Button>} />}
     {data?.results.length > 0 && <>
-      <div className="activity-record-grid">{data.results.map((activity) => <ActivityRecord key={activity.id} {...{ activity, timezone, zone }} />)}</div>
+      <div className="activity-record-grid">{data.results.map((activity) => <ActivityRecord key={activity.id} {...{ activity, timezone, zone, origin }} />)}</div>
       <Pagination {...data} page={values.page} onChange={(page) => update({ page })} />
     </>}
   </section>

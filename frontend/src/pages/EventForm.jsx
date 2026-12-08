@@ -1,6 +1,6 @@
 import { Send } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { ActivityChoice } from '../components/ActivityChoice'
 import { fieldError, FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
@@ -10,10 +10,11 @@ import { RecipientSelector } from '../components/events/RecipientSelector'
 import { ReferenceFields } from '../components/ReferenceFields'
 import { RichTextField } from '../components/RichTextField'
 import { useToast } from '../components/Toast'
-import { Alert, Button, Card, DateTimeInput, FormActions, FormSection, Input, PageContainer, PageHeader, Radio, SectionHeader, Skeleton } from '../components/ui'
+import { Alert, BackLink, Button, Card, DateTimeInput, FormActions, FormSection, Input, PageContainer, PageHeader, Radio, SectionHeader, Skeleton } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { useBranding } from '../lib/branding'
 import { eventLink, eventPath, localDateTime, targetTypes } from '../lib/events'
+import { editorReturn, returnToList } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
@@ -38,10 +39,11 @@ function eventPayload(draft, baseline, existing, frozen) {
   const changed = (key) => !existing || JSON.stringify(draft[key]) !== JSON.stringify(baseline[key])
   const body = Object.fromEntries(fields.filter(changed).map((key) => [key, basicFields.includes(key) && key !== 'title' ? draft[key] || null : draft[key]]))
   if (!frozen) {
+    const ordered = (ids) => [...new Set(ids)].sort((left, right) => left - right)
     const audience = (source) => ({
       target_type: source.target_type, target_mode: source.target_mode,
-      cluster_ids: source.target_mode === 'selected' && source.target_type !== 'unit' ? source.cluster_ids : [],
-      unit_ids: source.target_mode === 'selected' && source.target_type !== 'cluster' ? source.unit_ids : [],
+      cluster_ids: source.target_mode === 'selected' && source.target_type !== 'unit' ? ordered(source.cluster_ids) : [],
+      unit_ids: source.target_mode === 'selected' && source.target_type !== 'cluster' ? ordered(source.unit_ids) : [],
     })
     const scope = audience(draft)
     if (!existing || JSON.stringify(scope) !== JSON.stringify(audience(baseline))) Object.assign(body, scope)
@@ -106,6 +108,8 @@ function EventAudience({ draft, update, setDraft, failure, busy }) {
 function EventForm({ event, timezone }) {
   const toast = useToast()
   const navigate = useNavigate()
+  const location = useLocation()
+  const { state, search } = location
   const { busy, submit } = useSubmission()
   const [record, setRecord] = useState(event)
   const [baseline, setBaseline] = useState(() => initialDraft(event, timezone))
@@ -121,11 +125,14 @@ function EventForm({ event, timezone }) {
   const dirty = !destination && Boolean(file || remove || Object.keys(eventPayload(draft, baseline, true, frozen)).length)
   useUnsaved(dirty)
   const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }))
-  const cancel = record ? eventLink(record.id) : '/events'
+  const cancel = event && !state?.directlyFromList ? eventLink(event.id) + search : returnToList(location, '/events')
   const readyToSave = !record || dirty
   useEffect(() => {
-    if (destination) navigate(eventLink(destination.id), { replace: true, state: { reviewPublication: destination.preview } })
-  }, [destination, navigate])
+    if (!destination) return
+    const detail = eventLink(destination.id)
+    if (!destination.preview && editorReturn(state, detail)) navigate(-1)
+    else navigate(detail + search, { replace: true, state: { ...state, portalEditor: undefined, reviewPublication: destination.preview } })
+  }, [destination, navigate, search, state])
 
   function save(eventSubmit) {
     eventSubmit.preventDefault()
@@ -202,7 +209,7 @@ function EventForm({ event, timezone }) {
       <FormActions sticky>
         <Button type="submit" name="intent" value="save" busy={busy} disabled={!readyToSave || Boolean(destination)}>{frozen ? 'Save changes' : 'Save draft'}</Button>
         {!frozen && <Button type="submit" name="intent" value="publish" tone="secondary" icon={Send} disabled={busy || Boolean(destination)}>Review & publish</Button>}
-        <Button to={cancel} tone="ghost" disabled={busy || Boolean(destination)}>Cancel</Button>
+        <BackLink to={cancel} disabled={busy || Boolean(destination)}>Cancel</BackLink>
       </FormActions>
     </form>
   </PageContainer>

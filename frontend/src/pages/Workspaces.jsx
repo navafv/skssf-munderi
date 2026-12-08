@@ -32,7 +32,7 @@ export function SettingsWorkspace() {
   }
   return <PageContainer as="section" width="form" className="stack office-workspace">
     <PageHeader title={selected ? entries.find(({ id }) => id === section)?.label : 'Settings'}
-      actions={selected && <BackLink to="/settings">Settings</BackLink>} />
+      actions={selected && <BackLink to="/settings" className="desktop-back-action">Settings</BackLink>} />
     {!selected ? <ul className="office-family-grid">{entries.map(({ id, label, to }) => <li key={id}>
       <TextLink className="office-directory-link" {...{ to }}>
         <span><strong>{label}</strong><small>{descriptions[id]}</small></span><ArrowRight aria-hidden="true" />
