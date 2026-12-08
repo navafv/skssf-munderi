@@ -33,9 +33,9 @@ export const organizationTabs = [
 
 export function settingsTabs(isZone) {
   return [
-    { id: 'account', label: 'My account', to: '/settings?section=account' },
+    { id: 'account', label: 'Account and security', to: '/settings?section=account' },
     ...(isZone ? [
-      { id: 'zone', label: 'Zone profile', to: '/settings' },
+      { id: 'zone', label: 'Portal profile', to: '/settings?section=zone' },
       { id: 'wings', label: 'Wings', to: '/activity-configuration/wings' },
       { id: 'years', label: 'Reporting years', to: '/activity-configuration/years' },
       { id: 'audit', label: 'Audit history', to: '/activity' },
@@ -97,7 +97,7 @@ export function workspaceContext(location, role) {
   if (pathname === '/points/adjust') back = '/points'
   const reversal = pathname.match(/^\/points\/([^/]+)\/reverse$/u)
   if (reversal && current?.id === 'rankings') back = '/points?' + new URLSearchParams({ transaction: reversal[1] })
-  if (label && [current?.label, 'My account'].includes(label) && pathname === '/settings') back = undefined
+  if (label && [current?.label, 'Account and security'].includes(label) && pathname === '/settings') back = undefined
   const crumbs = []
   if (pathname !== '/dashboard') crumbs.push({ path: '/dashboard', label: primary[0].label })
   if (current && current.id !== 'home' && current.path !== pathname) crumbs.push({ path: current.path, label: current.label })

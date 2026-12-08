@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { FormError } from '../components/AuthForm'
-import { Button, Card, DateInput, Input, PageHeader, Skeleton } from '../components/ui'
+import { fieldError, FormError } from '../components/AuthForm'
+import { BackLink, Button, Card, DateInput, FormActions, FormSection, Input, PageContainer, PageHeader, Skeleton } from '../components/ui'
 import { configApi, configLink, sections } from '../lib/activityConfiguration'
+import { useToast } from '../components/Toast'
 import { apiRequest } from '../lib/api'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
@@ -20,9 +21,10 @@ export function ActivityConfigFormPage() {
 function ConfigForm({ section, id, data }) {
   const wing = section === 'wings'
   const navigate = useNavigate()
+  const toast = useToast()
   const [form, setForm] = useState(() => ({
     name: data?.name ?? '',
-    ...(wing ? { display_order: data?.display_order ?? 0 }
+    ...(wing ? { display_order: String(data?.display_order ?? 0) }
       : { start_date: data?.start_date ?? '', end_date: data?.end_date ?? '' }),
   }))
   const [initial] = useState(form)
@@ -40,21 +42,34 @@ function ConfigForm({ section, id, data }) {
       try {
         const result = await apiRequest(configApi(section, id), { method: id ? 'PATCH' : 'POST', body: form })
         setSaved(result.id)
+        toast({ message: wing ? 'Wing saved.' : 'Reporting year saved.' })
       } catch (failure) { setError(failure) }
     })
   }
-  return <section className="stack">
-    <PageHeader title={`${id ? 'Edit' : 'Create'} ${sections[section].noun}`} />
+  const cancel = configLink(section, id ? `/${id}` : '')
+  if (data?.status === 'archived') return <PageContainer width="form" className="stack">
+    <PageHeader title={data.name} actions={<BackLink to={cancel}>Wing details</BackLink>} />
+    <p role="status">This archived Wing is read-only.</p>
+  </PageContainer>
+  return <PageContainer as="section" width="form" className="stack office-workspace">
+    <PageHeader title={`${id ? 'Edit' : 'New'} ${sections[section].noun}`} actions={<BackLink to={cancel}>Back</BackLink>} />
     <Card><form className="stack" onSubmit={save}>
       <FormError error={error} />
-      <Input label="Name" value={form.name} required maxLength={150} onChange={change('name')} />
-      {wing ? <Input label="Display order" type="number" min="0" max="2147483647" value={form.display_order} onChange={change('display_order')} />
-        : <div className="form-grid">
-          <DateInput label="Start date" value={form.start_date} required onChange={change('start_date')} />
-          <DateInput label="End date" value={form.end_date} min={form.start_date || undefined} required onChange={change('end_date')} />
-        </div>}
-      <div className="actions"><Button type="submit" busy={busy} disabled={Boolean(saved || id && !dirty)}>Save</Button>
-        <Button to={configLink(section, id ? `/${id}` : '')} tone="secondary">Cancel</Button></div>
+      <fieldset className="stack" disabled={busy}>
+        <Input label={wing ? 'Wing name' : 'Reporting-year name'} value={form.name} required maxLength={150}
+          error={fieldError(error, 'name')} onChange={change('name')} />
+        {wing ? <Input label="Display order" type="number" min="0" max="2147483647" required value={form.display_order}
+          error={fieldError(error, 'display_order')} onChange={change('display_order')} />
+          : <FormSection legend="Reporting dates">
+            <div className="form-grid">
+              <DateInput label="Start date" value={form.start_date} required error={fieldError(error, 'start_date')} onChange={change('start_date')} />
+              <DateInput label="End date" value={form.end_date} min={form.start_date || undefined} required
+                error={fieldError(error, 'end_date')} onChange={change('end_date')} />
+            </div>
+          </FormSection>}
+      </fieldset>
+      <FormActions><Button type="submit" busy={busy} disabled={Boolean(saved || id && !dirty)}>Save {sections[section].noun}</Button>
+        <Button to={cancel} tone="outline">Cancel</Button></FormActions>
     </form></Card>
-  </section>
+  </PageContainer>
 }

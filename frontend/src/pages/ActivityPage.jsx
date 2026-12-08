@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
 import { Modal } from '../components/overlays'
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
+import { BackLink, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, OptionList, PageHeader, Pagination, SectionHeader, Select, Skeleton } from '../components/ui'
 import { formatActivityTime, useBranding } from '../lib/branding'
+import { pointText } from '../lib/points'
 import { useData } from '../lib/useData'
 
 function EventAuditDetails({ details, timezone }) {
@@ -28,60 +30,66 @@ function EventAuditDetails({ details, timezone }) {
   </>
 }
 
-export function ActivityTable({ rows, onDetail }) {
+const auditGroups = {
+  organization: 'Organizations', account: 'Accounts', committee: 'Historical committee records',
+  activity_config: 'Wings and reporting years', event: 'Events', submission: 'Activity submissions',
+  review: 'Activity reviews', points: 'Points ledger', announcement: 'Announcements',
+  report: 'Report exports', security: 'Account security', zone: 'Portal profile',
+}
+
+function actionLabel(event) { return event.replace(/[._]/gu, ' ').replace(/^./u, (letter) => letter.toUpperCase()) }
+
+function activityReason(item) {
+  const { reason, remarks, from_status: from, to_status: to, from_cluster: fromCluster, to_cluster: toCluster } = item.details
+  if (reason || remarks) return reason || remarks
+  if (fromCluster || toCluster) return `${fromCluster?.name || '—'} → ${toCluster?.name || '—'}`
+  return from && to ? `${from} → ${to}` : '—'
+}
+
+export function ActivityTable({ rows, loading = false }) {
+  const [selected, setSelected] = useState(null)
   const { timezone } = useBranding()
   const columns = [
-    { key: 'event', label: 'Event', rowHeader: true, render: (item) => <Badge>{item.event.replace(/[._]/g, ' ')}</Badge> },
-    { key: 'subject', label: 'Record', render: (item) => <>{item.subject || '—'}{item.account && item.account !== item.subject && <small>{item.account}</small>}</> },
-    { key: 'actor', label: 'By', render: (item) => item.actor || 'System' },
-    { key: 'details', label: 'Details', render: ({ details, event }) => {
-      if (event.startsWith('review.')) return <>Revision {details.revision}
-        {details.remarks && <small className="preserve-lines">{details.remarks}</small>}</>
-      if (event.startsWith('points.')) return <>{details.organization} · {details.amount} points
-        <small className="preserve-lines">{details.reason}</small></>
-      if (event.startsWith('event.')) return <EventAuditDetails {...{ details, timezone }} />
-      if (event === 'activity.submitted') return <>{details.organization}
-        <small>{details.activity_type === 'assigned' ? 'Assigned event report' : 'Independent activity'}{details.is_late ? ' · Late' : ''}</small>
-      </>
-      if (details.member_name) return [details.member_name, details.designation, details.term, details.source_term ? "Copied from " + details.source_term : ""].filter(Boolean).join(" · ")
-      if (details.from_term) return `${details.from_term} → ${details.to_term} · ${details.member_count} members`
-      if (details.version) return `Revision ${details.version}${details.to_status ? " · " + details.to_status : ""}`
-      if (details.from_cluster || details.to_cluster) {
-        return `${details.from_cluster?.name || 'Unknown Cluster'} → ${details.to_cluster?.name || 'Unknown Cluster'}`
-      }
-      if (details.from_status) return <>{details.from_status} → {details.to_status}{details.affected_unit_ids?.length > 0 && <small>{details.affected_unit_ids.length} affected Units</small>}{details.reason && <small>{details.reason}</small>}</>
-      if (details.to_organization) return details.to_organization
-      return details.fields?.length ? details.fields.map((name) => name.replaceAll('_', ' ')).join(', ') : '—'
-    } },
-    ...(onDetail ? [{ key: 'open', label: 'Record details', render: (item) =>
-      <Button tone="quiet" onClick={() => onDetail(item.id)}>Open details</Button> }] : []),
+    { key: 'event', label: 'Action', rowHeader: true, render: (item) => actionLabel(item.event) },
+    { key: 'subject', label: 'Record', render: (item) => item.subject || item.account || '—' },
+    { key: 'actor', label: 'Actor', render: (item) => item.actor || 'System' },
     { key: 'created_at', label: 'Date and time', render: (item) => <time dateTime={item.created_at}>{formatActivityTime(item.created_at, timezone)}</time> },
+    { key: 'reason', label: 'Reason', render: (item) => <p className="office-audit-reason">{activityReason(item)}</p> },
+    { key: 'open', label: 'Details', render: (item) => <Button tone="quiet" onClick={() => setSelected(item.id)}
+      aria-label={`View audit details for ${actionLabel(item.event)}`}>View details</Button> },
   ]
-  return <DataTable columns={columns} rows={rows} label="Administrative activity" />
+  return <>
+    <DataTable {...{ columns, rows, loading }} label="Administrative audit history" />
+    {selected && <AuditDetail id={selected} onClose={() => setSelected(null)} />}
+  </>
 }
 
 export function ActivityPage({ scope }) {
-  const [selected, setSelected] = useState(null)
-  const [filters, setFilters] = useState({ search: '', category: '', page: 1 })
-  const query = new URLSearchParams({ ...filters, ...(scope ? { subject_type: scope.kind, subject: scope.id } : {}) })
-  const { data, error, reload } = useData('audit/?' + query)
-  return <section className="stack">
-    {scope ? <SectionHeader title="Administrative history" /> : <PageHeader title="Activity log" description="Review organization and account administration." />}
-    {selected && <AuditDetail id={selected} onClose={() => setSelected(null)} />}
-    <FilterBar onSubmit={(event) => {
-      event.preventDefault()
-      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
-    }}>
-      <SearchField name="search" placeholder="Event, organization or account" maxLength={150} />
-      <Select label="Category" name="category"><option value="">All events</option><option value="organization">Organization</option><option value="account">Account</option><option value="committee">Committee</option>{!scope && <><option value="activity_config">Activity configuration</option><option value="event">Events</option><option value="submission">Activity submissions</option><option value="review">Activity reviews</option><option value="points">Points ledger</option><option value="announcement">Announcements</option><option value="report">Report exports</option><option value="security">Sign-in and password security</option></>}{!scope && <option value="zone">Zone settings</option>}</Select>
-      <Button tone="secondary" type="submit">Apply filters</Button>
+  const { values, update, clear } = useDirectoryQuery({ search: '', category: '', page: 1 })
+  const query = new URLSearchParams({ ...values, ...(scope ? { subject_type: scope.kind, subject: scope.id } : {}) })
+  const { data, error, reload, refreshing } = useData('audit/?' + query, { delay: values.search ? 300 : 0, keepOnReload: true })
+  const filtered = Boolean(values.search || values.category)
+  const groups = scope ? { organization: auditGroups.organization, account: auditGroups.account } : auditGroups
+  return <section className="stack office-workspace">
+    {scope ? <SectionHeader title="Administrative history" /> : <PageHeader title="Audit history" actions={<BackLink to="/settings">Settings</BackLink>} />}
+    <DirectorySearch label="Search audit history" placeholder="Action, record or account" value={values.search}
+      onSearch={(search) => update({ search, page: 1 })} />
+    <FilterBar label="Audit filters" mobileSheet collapsible
+      activeFilters={values.category ? [{ key: 'category', label: 'Category', value: groups[values.category] || values.category }] : []}
+      onClear={() => update({ category: '', page: 1 })} onSubmit={(event) => {
+        event.preventDefault()
+        update({ category: new FormData(event.currentTarget).get('category'), page: 1 })
+      }}>
+      <Select label="Category" name="category" defaultValue={values.category}><option value="">All categories</option><OptionList entries={groups} /></Select>
+      <Button type="submit">Apply filter</Button>
     </FilterBar>
-    {error && <ErrorState description={error.message} action={<Button onClick={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))}>Reload activity</Button>} />}
-    {!data && !error && <Skeleton label="Loading administrative activity…" />}
-    {data?.results.length === 0 && <EmptyState title="No activity found" />}
+    {error && <ErrorState description={error.message} action={<Button onClick={() => values.page === 1 ? reload() : update({ page: 1 })}>Retry</Button>} />}
+    {!data && !error && <Skeleton label="Loading audit history…" />}
+    {data?.results.length === 0 && <EmptyState title={filtered ? 'No matching audit records' : 'No audit records'}
+      action={filtered && <Button tone="outline" onClick={clear}>Clear filters</Button>} />}
     {data?.results.length > 0 && <Card className="directory">
-      <ActivityTable rows={data.results} onDetail={setSelected} />
-      <Pagination {...data} page={filters.page} onChange={(page) => setFilters((previous) => ({ ...previous, page }))} />
+      <ActivityTable rows={data.results} loading={refreshing} />
+      <Pagination {...data} page={values.page} onChange={(page) => update({ page })} />
     </Card>}
   </section>
 }
@@ -89,17 +97,30 @@ export function ActivityPage({ scope }) {
 function AuditDetail({ id, onClose }) {
   const { timezone } = useBranding()
   const result = useData(`audit/${id}/`)
+  const row = result.data
+  const details = row?.details
+  const event = row?.event.startsWith('event.')
   return <Modal title="Audit record" onClose={onClose}>
     {result.error && <ErrorState description={result.error.message} action={<Button onClick={result.reload}>Retry</Button>} />}
-    {!result.error && !result.data && <Skeleton label="Loading audit record…" />}
-    {result.data && <div className="stack">
-      <p>{result.data.event.replace(/[._]/g, ' ')} · {formatActivityTime(result.data.created_at, timezone)}</p>
-      <p>{[result.data.actor || 'System', result.data.subject, result.data.account].filter(Boolean).join(' · ')}</p>
-      {Object.entries(result.data.details).length > 0 && <dl className="detail-grid">
-        {Object.entries(result.data.details).map(([key, value]) => <div key={key}>
-          <dt>{key.replaceAll('_', ' ')}</dt><dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
-        </div>)}
-      </dl>}
+    {!result.error && !row && <Skeleton label="Loading audit record…" />}
+    {row && <div className="stack">
+      <SectionHeader title={actionLabel(row.event)} />
+      <dl className="detail-grid">
+        <div><dt>Record</dt><dd>{row.subject || '—'}</dd></div>
+        <div><dt>Actor</dt><dd>{row.actor || 'System'}</dd></div>
+        {row.account && row.account !== row.subject && <div><dt>Account</dt><dd>{row.account}</dd></div>}
+        <div><dt>Date and time</dt><dd><time dateTime={row.created_at}>{formatActivityTime(row.created_at, timezone)}</time></dd></div>
+      </dl>
+      {event ? <EventAuditDetails {...{ details, timezone }} /> : <>
+        {activityReason(row) !== '—' && <p className="preserve-lines">{activityReason(row)}</p>}
+        {details.amount != null && <p>{pointText(details.amount, true)} points</p>}
+        {Object.keys(details).length > 0 && <details className="advanced-filters">
+          <summary>Additional record details</summary>
+          <dl className="detail-grid">{Object.entries(details).map(([key, value]) => <div key={key}>
+            <dt>{key.replaceAll('_', ' ')}</dt><dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
+          </div>)}</dl>
+        </details>}
+      </>}
     </div>}
   </Modal>
 }

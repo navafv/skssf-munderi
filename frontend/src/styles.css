@@ -8,6 +8,7 @@
 @import "./styles/events.css";
 @import "./styles/activities.css";
 @import "./styles/points.css";
+@import "./styles/office.css";
 
 @theme inline {
   --color-canvas: var(--canvas);

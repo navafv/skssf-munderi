@@ -7,15 +7,16 @@ import { useData } from '../../lib/useData'
 const kinds = { cluster: 'Clusters', unit: 'Units' }
 const recipientLimit = 2000
 
-export function RecipientSelector({ type, selection, onChange, disabled = false }) {
+export function RecipientSelector({ type, selection, onChange, disabled = false, limitPerKind = recipientLimit, labels, onLoaded }) {
   const [preferred, setPreferred] = useState('cluster')
   const [known, setKnown] = useState({})
   const kind = type === 'both' ? preferred : type
   const groups = type === 'both' ? Object.keys(kinds) : [kind]
   const selectedCount = groups.reduce((count, group) => count + selection[group + '_ids'].length, 0)
   const remember = useCallback((rows) => {
+    onLoaded?.(kind, rows)
     setKnown((current) => ({ ...current, ...Object.fromEntries(rows.map((row) => [`${kind}-${row.id}`, row.name])) }))
-  }, [kind])
+  }, [kind, onLoaded])
   return <section className="stack compact-stack" aria-label="Selected recipients">
     <div className="event-recipient-heading">
       {type === 'both' && <div className="actions" role="group" aria-label="Organization type">
@@ -26,7 +27,7 @@ export function RecipientSelector({ type, selection, onChange, disabled = false 
       </div>}
       <p aria-live="polite">{selectedCount} selected</p>
     </div>
-    <EligibleRecipients key={kind} picked={selection[kind + '_ids']} {...{ kind, disabled, remember }}
+    <EligibleRecipients key={kind} picked={selection[kind + '_ids']} {...{ kind, disabled, remember, limitPerKind }}
       onPick={(ids) => onChange({ ...selection, [kind + '_ids']: ids })} />
     {groups.map((group) => {
       const key = group + '_ids'
@@ -34,7 +35,7 @@ export function RecipientSelector({ type, selection, onChange, disabled = false 
       return <details key={group} className="event-selected-recipients">
         <summary>{kinds[group]} selected ({selection[key].length})</summary>
         <ul>{selection[key].map((id) => {
-          const label = known[`${group}-${id}`] || `${group === 'cluster' ? 'Cluster' : 'Unit'} #${id}`
+          const label = known[`${group}-${id}`] || labels?.[group]?.[id]?.name || `${group === 'cluster' ? 'Cluster' : 'Unit'} #${id}`
           return <li key={id}><span>{label}</span>
             <Button tone="ghost" disabled={disabled} aria-label={`Remove ${label}`}
               onClick={() => onChange({ ...selection, [key]: selection[key].filter((value) => value !== id) })}>Remove</Button>
@@ -45,7 +46,7 @@ export function RecipientSelector({ type, selection, onChange, disabled = false 
   </section>
 }
 
-function EligibleRecipients({ kind, picked, onPick, remember, disabled }) {
+function EligibleRecipients({ kind, picked, onPick, remember, disabled, limitPerKind }) {
   const [search, setSearch] = useState('')
   const [parentOpen, setParentOpen] = useState(false)
   const [parent, setParent] = useState(null)
@@ -56,7 +57,7 @@ function EligibleRecipients({ kind, picked, onPick, remember, disabled }) {
   const chosen = new Set(picked)
   const pageSelected = rows.length > 0 && rows.every(({ id }) => chosen.has(id))
   const toAdd = rows.filter(({ id }) => !chosen.has(id))
-  const limit = picked.length >= recipientLimit
+  const limit = picked.length >= limitPerKind
 
   useEffect(() => { if (data?.results.length) remember(data.results) }, [data, remember])
 
@@ -86,13 +87,13 @@ function EligibleRecipients({ kind, picked, onPick, remember, disabled }) {
     {!data && !error && <Skeleton label="Loading eligible organizations…" lines={2} />}
     {data?.count === 0 && <EmptyState title="No eligible organizations match" />}
     {rows.length > 0 && <FormSection legend={`Eligible ${kinds[kind]}`} className="event-recipient-options">
-      <Button tone="outline" disabled={disabled || (!pageSelected && picked.length + toAdd.length > recipientLimit)} onClick={pageToggle}>
+      <Button tone="outline" disabled={disabled || (!pageSelected && picked.length + toAdd.length > limitPerKind)} onClick={pageToggle}>
         {pageSelected ? 'Clear selections on this page' : `Select all on this page (${rows.length})`}
       </Button>
       {rows.map((row) => <Checkbox key={row.id} label={row.name + (row.cluster__name ? ` · ${row.cluster__name}` : '')}
         checked={chosen.has(row.id)} disabled={disabled || limit && !chosen.has(row.id)} onChange={(event) => toggle(row, event.target.checked)} />)}
       <Pagination {...data} {...{ page }} onChange={setPage} />
     </FormSection>}
-    {limit && <p className="muted">The selection limit is {recipientLimit} {kinds[kind].toLowerCase()}.</p>}
+    {limit && <p className="muted">The selection limit is {limitPerKind} {kinds[kind].toLowerCase()}.</p>}
   </div>
 }

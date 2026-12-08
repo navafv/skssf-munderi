@@ -1,8 +1,8 @@
-import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, KeyRound, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { fieldError, FormError } from '../components/AuthForm'
-import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, FormField, IconButton, Input, NetworkError, PageContainer, PageHeader, SectionDivider, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
+import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, FormField, IconButton, Input, NetworkError, PageContainer, PageHeader, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { resumeWorkspace } from '../lib/routeAccess'
 import { profileName, roleNames } from '../lib/navigation'
@@ -76,25 +76,35 @@ export function LoginPage() {
 }
 
 export function AccountSettingsPage({ embedded = false }) {
-  const { user } = useAuth()
-  return (
-    <section className="stack">
-      {!embedded && <PageHeader title="Account settings" />}
-      <Card className="stack">
-        <SectionHeader title="Profile" actions={<small className="muted">{roleNames[user.role]}</small>} />
-        <div className="profile-card"><Avatar name={profileName(user)} /><div><strong>{profileName(user)}</strong><p className="muted">{user.organization.name}</p></div></div>
-        <SectionDivider />
-        <dl className="detail-grid">
-          <div><dt>Username</dt><dd>{user.username}</dd></div>
-          <div><dt>Email</dt><dd>{user.email || 'Unspecified'}</dd></div>
-          <div><dt>Organization</dt><dd>{user.organization.name}</dd></div>
-        </dl>
-      </Card>
-      <Card>
-        <SectionHeader title="Security" actions={<Button to="/account/password" tone="secondary" icon={KeyRound}>Change password</Button>} />
-      </Card>
+  const { user, signOut } = useAuth()
+  const [error, setError] = useState(null)
+  const { busy, submit } = useSubmission()
+  function logout() {
+    submit(async () => {
+      setError(null)
+      try { await signOut() } catch (failure) { setError(failure) }
+    })
+  }
+  return <section className="stack">
+    {!embedded && <PageHeader title="Account and security" />}
+    <Card className="stack">
+      <div className="profile-card"><Avatar name={profileName(user)} /><div><strong>{profileName(user)}</strong>
+        <p className="muted">{roleNames[user.role]}</p></div></div>
+      <dl className="detail-grid">
+        <div><dt>Username</dt><dd>{user.username}</dd></div>
+        {user.email && <div><dt>Email</dt><dd>{user.email}</dd></div>}
+        <div><dt>Organization</dt><dd>{user.organization.name}</dd></div>
+      </dl>
+    </Card>
+    <section className="stack compact-stack">
+      <SectionHeader title="Security" />
+      <FormError {...{ error }} />
+      <div className="actions">
+        <Button to="/account/password" tone="secondary" icon={KeyRound} disabled={busy}>Change password</Button>
+        <Button tone="outline" icon={LogOut} busy={busy} onClick={logout}>Sign out</Button>
+      </div>
     </section>
-  )
+  </section>
 }
 
 export function PasswordPage() {

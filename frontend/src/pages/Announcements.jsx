@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Megaphone, Plus } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { RichTextField } from '../components/RichTextField'
-import { FormError } from '../components/AuthForm'
+import { fieldError, FormError } from '../components/AuthForm'
 import { EventError, EventText, ReferenceCards } from '../components/EventParts'
-import { ConfirmDialog } from '../components/overlays'
-import { StatusIndicator, Alert, Button, Card, Checkbox, DateTimeInput, DataTable, EmptyState, FileUpload, FilterBar, ImagePreview, Input,
-  PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
+import { RecipientSelector } from '../components/events/RecipientSelector'
+import { useToast } from '../components/Toast'
+import { ConfirmDialog, RowActions } from '../components/overlays'
+import { AdvancedFilters, Alert, AttachmentList, BackLink, Button, Card, DateTimeInput, DataTable, EmptyState, FileUpload, FormActions,
+  ImagePreview, Input, LinkTabs, PageContainer, PageHeader, Pagination, SectionHeader, Select, Skeleton, StatusIndicator, TextLink, UploadProgress } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { formatActivityTime, useBranding } from '../lib/branding'
@@ -47,7 +51,7 @@ function expandsAudience(previous, proposed) {
 
 function targetLabel(kind, id, labels) {
   const item = labels?.[kind]?.[id]
-  return item ? `${item.name} · ${item.code}` : `Organization #${id}`
+  return item ? [item.name, item.code].filter(Boolean).join(' · ') : `Organization #${id}`
 }
 
 function savedLabels(targets) {
@@ -76,37 +80,72 @@ function AudienceLoadError({ retry }) {
   return <EventError error={new Error('The saved announcement audience is missing or invalid. Reload the draft before editing or publishing.')} {...{ retry }} />
 }
 
+const announcementViews = { all: 'All', draft: 'Drafts', scheduled: 'Scheduled', published: 'Published', archived: 'Archived' }
+const announcementStatus = (row) => row.status === 'published' && Date.parse(row.visible_at) > Date.now() ? 'scheduled' : row.status
+
 export function AnnouncementPage() {
   const zone = useAuth().user.role === 'zone'
-  const [query, setQuery] = useState({ page: 1 })
-  const result = useData(path + '?' + new URLSearchParams(query))
-  return <section className="stack">
-    <PageHeader title="Announcements" actions={zone && <Button to="/announcements/new">Create announcement</Button>} />
-    <FilterBar onSubmit={(event) => {
-      event.preventDefault(); setQuery({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
-    }}>
-      <SearchField label="Search announcements" name="search" maxLength={150} />
-      {zone && <Select label="Status" name="status"><option value="">All statuses</option>
-        {['draft', 'published', 'archived'].map((key) => <option key={key}>{key}</option>)}</Select>}
-      <Button type="submit">Apply filters</Button>
-    </FilterBar>
-    <AnnouncementRows {...{ result, zone }} />
-    {result.data?.count > 0 && <Pagination {...result.data} page={query.page} onChange={(page) => setQuery({ ...query, page })} />}
+  const [expanded, setExpanded] = useState(null)
+  const { values, update, clear } = useDirectoryQuery({ page: 1, search: '', ...(zone && { status: '' }) })
+  const request = values.status === 'scheduled' ? 'published' : values.status || ''
+  const phase = zone && ['scheduled', 'published'].includes(values.status) ? values.status : ''
+  const result = useData(path + '?' + new URLSearchParams({ page: values.page, search: values.search, status: request }),
+    { delay: values.search.trim() ? 250 : 0 })
+  const rows = result.data?.results.filter((row) => !phase || announcementStatus(row) === phase)
+  return <section className="stack office-workspace">
+    <PageHeader title="Announcements" actions={zone && <Button to="/announcements/new" icon={Plus}>New announcement</Button>} />
+    {zone && <LinkTabs label="Announcement status" current={values.status || 'all'} items={Object.entries(announcementViews).map(([id, label]) => ({
+      id, label, to: '/announcements?' + new URLSearchParams({ ...(id !== 'all' && { status: id }), ...(values.search && { search: values.search }) }),
+    }))} />}
+    <DirectorySearch label="Search announcements" placeholder="Title or message" value={values.search} onSearch={(search) => update({ search, page: 1 })} />
+    {phase && <p className="muted">Visibility status applies to each page of published records. Use pagination to see more.</p>}
+    {result.error && <EventError error={result.error} retry={() => values.page === 1 ? result.reload() : update({ page: 1 })} />}
+    {!result.data && !result.error && <Skeleton label="Loading announcements…" />}
+    {rows?.length === 0 && <EmptyState title={phase ? `No ${phase} announcements on this page` :
+      values.search ? 'No announcements match your search' : 'No announcements'}
+      action={values.search && <Button tone="outline" onClick={clear}>Clear search</Button>} />}
+    {rows?.length > 0 && <ul className="office-notice-list">{rows.map((item) =>
+      <li key={item.id}><AnnouncementCard {...{ item, zone }} open={expanded === item.id}
+        onToggle={() => setExpanded(expanded === item.id ? null : item.id)} /></li>)}</ul>}
+    {result.data?.count > 0 && <Pagination {...result.data} page={values.page} onChange={(page) => update({ page })} />}
   </section>
 }
 
-function AnnouncementRows({ result, zone = false }) {
+function AnnouncementCard({ item, zone, open, onToggle }) {
   const { timezone } = useBranding()
-  if (result.error) return <EventError error={result.error} retry={result.reload} />
-  if (!result.data) return <Skeleton label="Loading announcements…" />
-  const rows = result.data.results
-  if (!rows.length) return <EmptyState title="No announcements" />
-  return <div className="stack">{rows.map((item) => <Card className="stack" key={item.id}>
-    <SectionHeader title={item.title} description={item.visible_at ? formatActivityTime(item.visible_at, timezone) : null}
-      actions={<>
-        {zone && <StatusIndicator status={item.status} />}</>} />
-    <div><Button tone="secondary" to={link(item.id)}>Open announcement</Button></div>
-  </Card>)}</div>
+  const status = announcementStatus(item)
+  const date = item.visible_at || item.scheduled_at || item.created_at
+  const previewId = useId()
+  return <Card as="article" className="office-notice-row">
+    <Megaphone aria-hidden="true" className="office-notice-icon" />
+    <div className="stack compact-stack">
+      <h2><TextLink to={link(item.id)}>{item.title}</TextLink></h2>
+      <p className="muted"><time dateTime={date}>{formatActivityTime(date, timezone)}</time></p>
+      {zone && <StatusIndicator {...{ status }} />}
+      <div><Button tone="ghost" onClick={onToggle} aria-expanded={open} aria-controls={previewId}>
+        {open ? 'Hide preview' : 'Quick preview'}</Button></div>
+      <div id={previewId}>{open && <AnnouncementExcerpt id={item.id} {...{ zone }} />}</div>
+    </div>
+    {zone && <RowActions label="Announcement actions">{(close) => <>
+      <TextLink className="menu-item" to={link(item.id)} onClick={close}>Open announcement</TextLink>
+      {item.status === 'draft' && <TextLink className="menu-item" to={link(item.id, '/edit')} onClick={close}>Edit draft</TextLink>}
+    </>}</RowActions>}
+  </Card>
+}
+
+function AnnouncementExcerpt({ id, zone }) {
+  const { data, error, reload } = useData(path + id + '/')
+  if (error) return <EventError {...{ error }} retry={reload} />
+  if (!data) return <Skeleton label="Loading announcement preview…" lines={2} />
+  const audience = zone ? readAudience(data) : null
+  const attachments = data.assets.filter(({ kind }) => kind === 'document').length
+  const message = data.message.replace(/^(?:#{1,3}|[-*])\s+/gmu, '').replace(/\*\*/gu, '').trim()
+  return <div className="stack compact-stack">
+    <p className="office-notice-excerpt">{message}</p>
+    {audience && <small>{audience.target_mode === 'all' ? 'All eligible' : 'Selected'} {typeLabels[audience.target_type]}</small>}
+    {attachments > 0 && <small>{attachments} {attachments === 1 ? 'attachment' : 'attachments'}</small>}
+    <TextLink to={link(id)}>Read full announcement</TextLink>
+  </div>
 }
 
 export function AnnouncementDetailPage() {
@@ -117,7 +156,8 @@ export function AnnouncementDetailPage() {
 function AnnouncementDetail({ id }) {
   const zone = useAuth().user.role === 'zone'
   const { timezone } = useBranding()
-  const result = useData(path + id + '/')
+  const result = useData(path + id + '/', { keepOnReload: true })
+  const toast = useToast()
   const [action, setAction] = useState('')
   const [showRecipients, setShowRecipients] = useState(false)
   const [page, setPage] = useState(1)
@@ -129,9 +169,10 @@ function AnnouncementDetail({ id }) {
   const row = result.data
   if (!row) return <Skeleton label="Loading announcement…" />
   const isZoneDraft = zone && row.status === 'draft'
-  const draftAudience = isZoneDraft ? readAudience(row) : null
+  const storedAudience = zone ? readAudience(row) : null
+  const draftAudience = isZoneDraft ? storedAudience : null
   const previewAudience = preview.data ? readAudience(preview.data) : null
-  const canPublish = draftAudience && previewAudience && typeof preview.data.token === 'string' && preview.data.token.length > 0
+  const canPublish = !result.refreshing && draftAudience && previewAudience && typeof preview.data.token === 'string' && preview.data.token.length > 0
     && preview.data.version === row.version
     && JSON.stringify(previewAudience) === JSON.stringify(draftAudience)
   function reloadDraft() {
@@ -145,42 +186,54 @@ function AnnouncementDetail({ id }) {
       try {
         await apiRequest(path + id + '/actions/', { method: 'POST', body: { action, ...(action === 'publish' ? { token: preview.data.token } : {}) } })
         setAction('')
+        toast({ message: action === 'archive' ? 'Announcement archived.' : 'Announcement publication saved.' })
         result.reload()
       } catch (error) { setFailure(error) }
     })
   }
   const cover = row.assets.find((item) => item.kind === 'cover')
-  return <section className="stack">
+  return <PageContainer as="section" width="form" className="stack office-workspace">
     <PageHeader title={row.title} description={row.visible_at ? formatActivityTime(row.visible_at, timezone) : 'Announcement draft'} actions={<>
-      <Button to="/announcements" tone="secondary">All announcements</Button>
-      {isZoneDraft && draftAudience && <><Button to={link(id, '/edit')} tone="secondary">Edit draft</Button>
+      <BackLink to="/announcements">Announcements</BackLink>
+      {isZoneDraft && draftAudience && !result.refreshing && <><Button to={link(id, '/edit')} tone="secondary">Edit draft</Button>
         <Button onClick={() => { setFailure(null); setAction('publish') }}>Preview publication</Button></>}
-      {zone && row.status === 'published' && <Button tone="danger" onClick={() => { setFailure(null); setAction('archive') }}>Archive</Button>}
+      {zone && row.status === 'published' && !result.refreshing && <Button tone="danger" onClick={() => { setFailure(null); setAction('archive') }}>Archive</Button>}
     </>} />
     {isZoneDraft && !draftAudience && <AudienceLoadError retry={reloadDraft} />}
-    {row.expires_at && <p>Expires {formatActivityTime(row.expires_at, timezone)}</p>}
-    {cover && <ImagePreview src={cover.url} alt={cover.title || 'Announcement cover'} />}
-    <Card><EventText value={row.message} /></Card>
-    {row.references.length > 0 && <ReferenceCards references={row.references} />}
-    <div className="actions">{row.assets.filter((item) => item.kind === 'document').map((item) =>
-      <Button tone="secondary" key={item.id} href={item.url}>{item.title || 'Download attachment'}</Button>)}</div>
+    {zone && <div><StatusIndicator status={announcementStatus(row)} /></div>}
+    {storedAudience && <Card className="stack compact-stack">
+      <SectionHeader title={isZoneDraft ? 'Saved audience' : 'Audience scope'} />
+      {isZoneDraft ? <AudienceScope audience={storedAudience} labels={savedLabels(row.selected_targets)} />
+        : <p>{storedAudience.target_mode === 'all' ? 'All eligible' : 'Selected'} {typeLabels[storedAudience.target_type]}</p>}
+    </Card>}
+    {row.expires_at && <p className="muted">Expires {formatActivityTime(row.expires_at, timezone)}</p>}
+    <Card className="stack">
+      {cover && <div className="office-notice-cover"><ImagePreview src={cover.url} alt={cover.title || 'Announcement cover'} contain /></div>}
+      <EventText value={row.message} />
+      {row.references.length > 0 && <ReferenceCards references={row.references} />}
+      {row.assets.some((item) => item.kind === 'document') &&
+        <AttachmentList label="Announcement attachments" items={row.assets.filter((item) => item.kind === 'document')} />}
+    </Card>
     {zone && row.status !== 'draft' && <div><Button tone="secondary" onClick={() => setShowRecipients(!showRecipients)}
       aria-expanded={showRecipients}>Publication recipients</Button></div>}
     {showRecipients && <Card className="stack">
       {recipients.error && <EventError error={recipients.error} retry={recipients.reload} />}
       {!recipients.data && !recipients.error && <Skeleton label="Loading recipients…" />}
       {recipients.data && <><DataTable label="Announcement recipients" rows={recipients.data.results}
-        columns={[{ key: 'name', label: 'Organization' }, { key: 'kind', label: 'Type' }, { key: 'code', label: 'Code' }, { key: 'parent', label: 'Parent at publication' }]} />
+        columns={[{ key: 'name', label: 'Organization', rowHeader: true }, { key: 'kind', label: 'Type' }, { key: 'parent', label: 'Parent at publication' }]} />
         <Pagination {...recipients.data} {...{ page }} onChange={setPage} /></>}
     </Card>}
-    {action && <ConfirmDialog title={action === 'publish' ? 'Publish announcement?' : 'Archive announcement?'}
-      confirmLabel={action === 'publish' ? 'Publish' : 'Archive'} busy={busy} destructive={action === 'archive'}
-      disabled={action === 'publish' && !canPublish} onConfirm={confirm} onClose={() => setAction('')}>
+    {action && <ConfirmDialog title={action === 'publish' ? preview.data?.scheduled_at ? 'Confirm publication schedule' : 'Publish announcement?' : 'Archive announcement?'}
+      confirmLabel={action === 'publish' ? preview.data?.scheduled_at ? 'Confirm schedule' : 'Publish' : 'Archive'} busy={busy} destructive={action === 'archive'}
+      disabled={action === 'publish' && (!canPublish || Boolean(failure))} onConfirm={confirm} onClose={() => setAction('')}>
       <FormError error={failure || preview.error} />
+      {preview.error && action === 'publish' && <Button tone="outline" onClick={preview.reload}>Retry publication preview</Button>}
+      {failure && action === 'publish' && <Button tone="outline" onClick={reloadDraft} disabled={busy}>Reload draft and preview again</Button>}
       {action === 'publish' && !preview.data && !preview.error && <Skeleton label="Checking recipients…" />}
       {action === 'publish' && preview.data && !canPublish && <EventError
         error={new Error('The publication preview does not match this draft. Reload it before publishing.')} retry={reloadDraft} />}
       {action === 'publish' && canPublish && <>
+        <p><strong>{row.title}</strong></p>
         <p>{previewAudience.target_mode === 'all' ? 'All eligible' : 'Selected'} {typeLabels[previewAudience.target_type]}</p>
         <p>{preview.data.counts.cluster} Clusters and {preview.data.counts.unit} Units.</p>
         {preview.data.scheduled_at && <p>Scheduled for {formatActivityTime(preview.data.scheduled_at, timezone)}</p>}
@@ -188,7 +241,7 @@ function AnnouncementDetail({ id }) {
           <li key={kind + target.id}>{target.name} · {target.code}</li>))}</ul>
       </>}
     </ConfirmDialog>}
-  </section>
+  </PageContainer>
 }
 
 export function AnnouncementFormPage() {
@@ -220,34 +273,13 @@ function validDraftMedia(media, id) {
       typeof item.url === 'string' && ['cover', 'document'].includes(item.kind))
 }
 
-function Targets({ kind, selected, labels, setSelected, remember }) {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const result = useData(`organizations/${kind}/?` + new URLSearchParams({ choice: 'eligible', search, page }), { delay: search ? 250 : 0 })
-  return <Card className="stack">
-    <SectionHeader title={kind === 'cluster' ? 'Select Clusters' : 'Select Units'} description={`${selected.length} selected`} />
-    {selected.length > 0 && <details>
-      <summary>Selected {typeLabels[kind]}</summary>
-      <ul>{selected.map((id) => <li key={id}>
-        <Checkbox label={targetLabel(kind, id, labels)} checked
-          onChange={() => setSelected((ids) => ids.filter((selectedId) => selectedId !== id))} />
-      </li>)}</ul>
-    </details>}
-    <SearchField label={`Search ${kind}s`} maxLength={150} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} />
-    {result.error && <EventError error={result.error} retry={result.reload} />}
-    {result.data?.results.map((item) => <Checkbox key={item.id} label={`${item.name} · ${item.code}`}
-      checked={selected.includes(item.id)} onChange={(event) => {
-        const checked = event.target.checked
-        if (checked) remember(kind, item)
-        setSelected((ids) => checked ? sortedIds([...ids, item.id]) : ids.filter((id) => id !== item.id))
-      }} />)}
-    {result.data?.count > 0 && <Pagination {...result.data} {...{ page }} onChange={setPage} />}
-  </Card>
-}
-
 function AnnouncementForm({ initial, initialAudience, refresh }) {
   const { timezone } = useBranding()
   const navigate = useNavigate()
+  const toast = useToast()
+  const [progress, setProgress] = useState(null)
+  const [queued, setQueued] = useState(null)
+  const [remove, setRemove] = useState(null)
   const [saved, setSaved] = useState(null)
   const [media, setMedia] = useState(initial)
   const [mediaProblem, setMediaProblem] = useState(null)
@@ -278,9 +310,9 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
     }
   }, [busy, media, mediaProblem])
   const change = (key, value) => setForm((old) => ({ ...old, [key]: value }))
-  function remember(kind, item) {
-    setLabels((old) => ({ ...old, [kind]: { ...old[kind], [item.id]: item } }))
-  }
+  const rememberChoices = useCallback((kind, rows) => {
+    setLabels((current) => ({ ...current, [kind]: { ...current[kind], ...Object.fromEntries(rows.map((row) => [row.id, row])) } }))
+  }, [])
   function save(event) {
     event.preventDefault()
     if (busy || confirmation || saved || mediaProblem || (initial && !dirty)) return
@@ -309,6 +341,7 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
           { method: initial ? 'PATCH' : 'POST', body })
         setConfirmation(null)
         setSaved(item.id)
+        toast({ message: 'Announcement draft saved.' })
       } catch (failure) {
         if (!initial || failure.status !== 409) {
           setError(failure)
@@ -342,14 +375,14 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
       minimumMediaVersion.current = latest.version
       setMedia(latest)
       setMediaProblem(null)
-      return true
+      return latest
     } catch (failure) {
       setMediaProblem({ message: failure.message || 'The draft could not be refreshed.' })
       return false
     }
   }
 
-  function changeMedia(operation, control) {
+  function changeMedia(operation, control, onVerified, onUncertain) {
     if (!media || busy || dirty || confirmation || saved || mediaProblem) return
     submit(async () => {
       mediaFocus.current = control
@@ -360,72 +393,113 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
         const updated = result?.draft
         if (!validDraftMedia(updated, initial.id) || updated.version !== minimumMediaVersion.current ||
           JSON.stringify(readAudience(updated)) !== JSON.stringify(initialAudience)) {
-          await verifyDraft()
+          const latest = await verifyDraft()
+          onUncertain?.(latest)
           return
         }
         setMedia(updated)
+        onVerified?.()
       } catch (failure) {
         setError(failure)
         // A lost response or a version conflict can leave local media state out of date.
-        if (![400, 413, 415].includes(failure.status)) await verifyDraft()
+        if (![400, 413, 415].includes(failure.status)) {
+          const latest = await verifyDraft()
+          onUncertain?.(latest)
+        }
+      } finally {
+        setProgress(null)
       }
     })
   }
 
+  function upload(item, control) {
+    if (!item) return
+    changeMedia(() => {
+      const body = new FormData()
+      body.set('file', item.source)
+      body.set('kind', item.kind)
+      body.set('title', item.source.name.slice(0, 120))
+      body.set('version', String(media.version))
+      setProgress(0)
+      return apiUpload(path + initial.id + '/files/', body, { onProgress: setProgress })
+    }, control, () => { setQueued(null); toast({ message: 'Attachment uploaded.' }) }, (latest) => {
+      if (latest?.version !== media.version) setQueued(null)
+    })
+  }
   function file(kind, source, control) {
     if (!source) return
     control.value = ''
-    changeMedia(() => {
-      const body = new FormData()
-      body.set('file', source); body.set('kind', kind); body.set('title', source.name.slice(0, 120))
-      body.set('version', String(media.version))
-      return apiUpload(path + initial.id + '/files/', body)
-    }, control)
+    const item = { kind, source }
+    setQueued(item)
+    upload(item, control)
   }
 
   const mediaDisabled = busy || dirty || Boolean(confirmation || saved || mediaProblem)
-  return <section className="stack">
-    <PageHeader title={initial ? 'Edit announcement' : 'Create announcement'} actions={<Button tone="secondary" to="/announcements">Announcements</Button>} />
-    {!confirmation && <FormError {...{ error }} />}
+  return <PageContainer as="section" width="form" className="stack office-workspace">
+    <PageHeader title={initial ? 'Edit announcement' : 'New announcement'}
+      actions={<BackLink to={initial ? link(initial.id) : '/announcements'}>Announcements</BackLink>} />
+    {!confirmation && !queued && !remove && <FormError {...{ error }} />}
     <form onSubmit={save} className="stack">
       <fieldset disabled={busy || Boolean(confirmation || saved || mediaProblem)} className="stack">
-        <Input label="Title" required maxLength={150} value={form.title} onChange={(event) => change('title', event.target.value)} />
-        <RichTextField label="Message" required maxLength={16000} value={form.message}
-          onChange={(event) => change('message', event.target.value)} />
-        <div className="form-grid">
-          <DateTimeInput label={`Scheduled visibility (${timezone})`} value={form.scheduled_at} onChange={(event) => change('scheduled_at', event.target.value)} />
-          <DateTimeInput label={`Expires (${timezone})`} value={form.expires_at} onChange={(event) => change('expires_at', event.target.value)} />
-          <Select label="Organization type" value={form.target_type} onChange={(event) => change('target_type', event.target.value)}>
-            <option value="both">Cluster and Unit</option><option value="cluster">Cluster</option><option value="unit">Unit</option>
-          </Select>
-          <Select label="Audience" value={form.target_mode} onChange={(event) => change('target_mode', event.target.value)}>
-            <option value="all">All eligible</option><option value="selected">Selected organizations</option>
-          </Select>
-        </div>
-        {form.target_mode === 'selected' && kinds.filter((kind) => includesKind(form.target_type, kind))
-          .map((kind) => <Targets key={kind} {...{ kind, labels, remember }} selected={form[kind + '_ids']}
-            setSelected={(update) => setForm((old) => ({ ...old, [kind + '_ids']: update(old[kind + '_ids']) }))} />)}
+        <Card className="stack">
+          <SectionHeader title="Announcement" />
+          <Input label="Title" required maxLength={150} value={form.title} error={fieldError(error, 'title')}
+            onChange={(event) => change('title', event.target.value)} />
+          <RichTextField label="Message" required maxLength={16000} value={form.message} error={fieldError(error, 'message')}
+            onChange={(event) => change('message', event.target.value)} />
+          <AdvancedFilters label="Schedule and expiry (optional)">
+            <DateTimeInput label={`Scheduled visibility (${timezone})`} value={form.scheduled_at} error={fieldError(error, 'scheduled_at')}
+              onChange={(event) => change('scheduled_at', event.target.value)} />
+            <DateTimeInput label={`Expires (${timezone})`} value={form.expires_at} error={fieldError(error, 'expires_at')}
+              onChange={(event) => change('expires_at', event.target.value)} />
+          </AdvancedFilters>
+        </Card>
+        <Card className="stack">
+          <SectionHeader title="Audience" />
+          <div className="form-grid">
+            <Select label="Organization type" value={form.target_type} error={fieldError(error, 'target_type')} onChange={(event) => change('target_type', event.target.value)}>
+              <option value="both">Clusters and Units</option><option value="cluster">Clusters</option><option value="unit">Units</option>
+            </Select>
+            <Select label="Visibility" value={form.target_mode} error={fieldError(error, 'target_mode')} onChange={(event) => change('target_mode', event.target.value)}>
+              <option value="all">All eligible organizations</option><option value="selected">Selected organizations</option>
+            </Select>
+          </div>
+          {form.target_mode === 'selected' && <RecipientSelector type={form.target_type} selection={form} onChange={setForm}
+            limitPerKind={1000} {...{ labels }} onLoaded={rememberChoices} disabled={busy} />}
+        </Card>
         <ReferenceFields references={form.references} onChange={(value) => change('references', value)} />
       </fieldset>
-      <div><Button type="submit" busy={busy} disabled={Boolean(confirmation || saved || mediaProblem || (initial && !dirty))}>Save draft</Button></div>
+      <FormActions sticky><Button type="submit" busy={busy} disabled={Boolean(confirmation || saved || mediaProblem || (initial && !dirty))}>Save draft</Button>
+        <Button tone="outline" to={initial ? link(initial.id) : '/announcements'} disabled={busy}>Cancel</Button>
+      </FormActions>
     </form>
-    {initial && <Card className="stack">
-      <div ref={mediaHeading} tabIndex={-1}>
-        <SectionHeader title="Cover and attachments" description="Save unsaved changes before managing files." />
-      </div>
+    {!initial ? <p className="muted">Save the draft before adding attachments or previewing publication.</p> : <Card className="stack">
+      <div ref={mediaHeading} tabIndex={-1}><SectionHeader title="Cover and attachments" description={dirty ? 'Save changes before managing files.' : 'One cover image and up to eight PDFs.'} /></div>
       {mediaProblem && <Alert tone="warning" action={<Button tone="quiet" busy={busy}
-        onClick={mediaProblem.reload ? refresh : () => submit(verifyDraft)}>
+        onClick={mediaProblem.reload ? () => guard.confirm(refresh) : () => submit(verifyDraft)}>
         {mediaProblem.reload ? 'Reload draft' : 'Retry draft refresh'}
       </Button>}>{mediaProblem.message}</Alert>}
-      <FileUpload label="Cover image" accept="image/png,image/jpeg,image/webp" disabled={mediaDisabled}
-        onFiles={([source], control) => file('cover', source, control)} />
-      <FileUpload label="PDF attachment" accept="application/pdf,.pdf" disabled={mediaDisabled}
-        onFiles={([source], control) => file('document', source, control)} />
-      {media.assets.map((asset) => <div className="actions" key={asset.id}><Button href={asset.url} tone="quiet">{asset.title || asset.kind}</Button>
-        <Button tone="danger" disabled={mediaDisabled} onClick={(event) => changeMedia(() =>
-          apiRequest(path + initial.id + '/files/' + asset.id + '/?version=' + media.version, { method: 'DELETE' }),
-        event.currentTarget)}>Remove</Button></div>)}
+      <div className="form-grid">
+        <FileUpload label="Cover image" accept="image/png,image/jpeg,image/webp" disabled={mediaDisabled || media.assets.some((asset) => asset.kind === 'cover')}
+          onFiles={([source], control) => file('cover', source, control)} />
+        <FileUpload label="PDF attachment" accept="application/pdf,.pdf" disabled={mediaDisabled || media.assets.filter((asset) => asset.kind === 'document').length >= 8}
+          onFiles={([source], control) => file('document', source, control)} />
+      </div>
+      {progress != null && <UploadProgress value={progress}>{queued?.source.name} · {progress === 100 ? 'Checking file…' : `${progress}%`}</UploadProgress>}
+      {queued && !busy && <div className="stack compact-stack"><FormError {...{ error }} /><div className="actions"><small>{queued.source.name}</small>
+        <Button tone="outline" disabled={mediaDisabled} onClick={(event) => upload(queued, event.currentTarget)}>Retry upload</Button>
+        <Button tone="ghost" onClick={() => { setQueued(null); setError(null) }}>Clear selection</Button>
+      </div></div>}
+      <ul className="office-attachment-list">{media.assets.map((asset) => <li key={asset.id}>
+        {asset.kind === 'cover' && <div className="office-attachment-thumb"><ImagePreview src={asset.thumbnail || asset.url} alt={asset.title || 'Cover image'} /></div>}
+        <Button href={asset.url} tone="quiet">{asset.title || asset.kind}</Button>
+        <Button tone="danger" disabled={mediaDisabled} onClick={() => setRemove(asset)}>Remove</Button>
+      </li>)}</ul>
     </Card>}
+    {remove && <ConfirmDialog title="Remove attachment?" confirmLabel="Remove file" destructive busy={busy}
+      disabled={mediaDisabled} onClose={() => setRemove(null)} onConfirm={() => changeMedia(() =>
+        apiRequest(path + initial.id + '/files/' + remove.id + '/?version=' + media.version, { method: 'DELETE' }),
+      null, () => setRemove(null), () => setRemove(null))}><FormError {...{ error }} /></ConfirmDialog>}
     {confirmation && <ConfirmDialog title={confirmation.expansion ? 'Confirm audience expansion' : 'Confirm audience change'}
       confirmLabel="Save changed audience" destructive={confirmation.expansion} busy={busy}
       onClose={() => { setConfirmation(null); setError(null) }}
@@ -437,6 +511,5 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
         <div><h3>Proposed scope</h3><AudienceScope audience={confirmation.audience} {...{ labels }} /></div>
       </div>
     </ConfirmDialog>}
-    {guard.dialog}
-  </section>
+  </PageContainer>
 }

@@ -66,14 +66,11 @@
 .portal-install summary { width: fit-content; padding: var(--space-2) 0; }
 .portal-status svg { display: inline-block; vertical-align: text-bottom; width: var(--icon-small); height: var(--icon-small); }
 .temporary-password { display: block; user-select: all; margin-top: var(--space-1); overflow-wrap: anywhere; }
-.pick-report { display: grid; gap: var(--space-3); align-items: end; }
-.report-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .notice-menu { display: grid; gap: var(--space-2); padding: var(--space-2); width: min(19rem, 74vw); }
 .notice-menu time { color: var(--muted); font-size: var(--text-xs); }
 .notice-item { display: flex; gap: var(--space-2); align-items: start; }
-.notice-item .badge { flex: none; }
 .metric-sections { display: grid; gap: var(--space-4); align-items: start; }
 .metric-details > summary { color: var(--primary); margin-bottom: var(--space-3); font-weight: var(--weight-semibold); }
 @media (min-width: 37.5rem) {
-  .pick-report, .metric-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

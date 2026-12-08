@@ -41,7 +41,6 @@ The paths in this table are relative to `frontend/src/components/`. Existing imp
 | FormField, Input, PasswordInput, Textarea, SearchField, Select, SearchableSelect, OptionList | `ui/forms.jsx` | Native text, number, password, search and select fields, including native multiple selection. Label, hint, required treatment and field error. | Auth, content editors, accounts and scoped choices reuse one field treatment. Searchable selectors keep their existing pagination and abort behavior. |
 | Checkbox, Radio, FormSection, DateInput, DateTimeInput, DateRange, FormActions | `ui/forms.jsx` | Native choices, grouped multi-recipient checkboxes, date fields, ranges and action bars. | Event targeting, activity and event editing, rankings, activity review filters, points and reports. |
 | DataTable | `ui/data.jsx` | Typed columns, optional sort and renderer, compact rows, scoped row headers, local loading/error/empty slots and pagination. Record layout by default. Scroll variant for intrinsically comparative tables. | Organization, account, event, activity, ranking, audit, points and report tables. Activity title sorting follows the existing API options. |
-| RecordCard, RecordList | `presentation.jsx` | Inbox card anatomy and compact record lists. | Notifications. Event and activity workspaces use their shared record cards. |
 | StatusIndicator, Badge, NotificationIndicator | `ui/status.jsx` | Lifecycle mapping with meaningful text and icons, compact status tones and unread count. | Organization, account, event, activity, Wing and announcement statuses. Bell trigger includes full unread count in its accessible name. |
 | BrandMark, SidebarItem, NavigationGroup, MobileNavItem, Breadcrumbs, BackLink, LinkTabs, ViewSwitch, Pagination | `ui/navigation.jsx` | Shared identity and navigation primitives, current-page semantics, labeled back controls, optional page size and result counts. | Existing sidebar, breadcrumb, tab and form consumers. MobileNavItem is ready for M5 bottom navigation. |
 | Overlay, Modal, Drawer, BottomSheet, ConfirmDialog | `overlays.jsx` | Native modal focus containment, focus return, Escape handling, background scroll lock and safe-area scrolling. Destructive confirmation becomes a sheet on phones. | Existing confirmations, navigation drawer, gallery viewer and mobile filters. Unsaved-change prompts retain the shared confirm path. |
@@ -117,3 +116,14 @@ The event-shaped activity card, separate table mode, repeated scoring snapshot d
 | PerformanceSummary, ParticipationPanel and PerformanceTrends | `frontend/src/pages/Analytics.jsx` | Shared Zone, organization and local performance, using M4 charts and date attribution. |
 
 The old repeated totals, duplicated standing table, raw related-transaction ID input and stacked trend dashboard were replaced. M4 DataTable, FilterBar, BottomSheet and AnalyticsChart remain the shared primitives.
+
+## M10 reports, communication and settings adoption
+
+| Component | Source | M10 usage |
+|---|---|---|
+| ReportFilters, ReportPreview | `frontend/src/pages/Reports.jsx` | One catalog-driven filter, preview and export workflow for Zone and local reports. Reuses DataTable, AdvancedFilters, PointsAmount and LeaderboardScope. |
+| AnnouncementCard, AnnouncementExcerpt, AudienceScope, AnnouncementForm | `frontend/src/pages/Announcements.jsx` | Directory records and on-demand previews, saved audience review, shared versioned draft editor and private attachments. Uses the shared FileUpload, ImagePreview and UploadProgress. |
+| RecipientSelector | `frontend/src/components/events/RecipientSelector.jsx` | Shared M7 picker accepts the per-kind announcement limit and preserves selected labels across pages. Existing event behavior remains. |
+| NotificationRecord, NotificationState | `frontend/src/pages/Notifications.jsx` | Compact inbox rows and shared unread label for inbox and bell. Replaces the retired generic RecordCard and RecordList module. |
+| SettingsWorkspace, AccountSettingsPage | `frontend/src/pages/Workspaces.jsx`, `frontend/src/pages/AuthPages.jsx` | Role-aware settings directory, existing M6 profile and account workspace, and account security actions. |
+| ConfigList, ConfigForm, ActivityTable, AuditDetail | `frontend/src/pages/ActivityConfigPage.jsx`, `frontend/src/pages/ActivityConfigForm.jsx`, `frontend/src/pages/ActivityPage.jsx` | Shared Wing and reporting-year forms plus responsive append-only audit records also used by event and organization history. |

@@ -223,7 +223,7 @@ function OrganizationDetail({ kind, id }) {
   </section>
 }
 
-function ProfileForm({ kind, record = {}, path, initialCluster = '', initialParent, embedded = false }) {
+function ProfileForm({ timezone, kind, record = {}, path, initialCluster = '', initialParent, embedded = false }) {
   const zone = kind === 'zone'
   const unit = kind === 'unit'
   const label = zone ? 'Zone profile' : labels[kind]
@@ -284,6 +284,7 @@ function ProfileForm({ kind, record = {}, path, initialCluster = '', initialPare
         <fieldset className="stack" disabled={busy}>
           <Input label="Name" name="name" required maxLength={150} value={draft.name}
             error={fieldError(error, 'name')} onChange={(event) => update('name', event.target.value)} />
+          {zone && timezone && <dl className="detail-grid"><div><dt>Time zone</dt><dd>{timezone}</dd></div></dl>}
           {unit && (record.status === 'archived'
             ? <p className="muted">Parent Cluster: {record.cluster_name}. Restore this Unit before moving it.</p>
             : <OrganizationPicker role="cluster" label="Parent Cluster" accountAssignment="active"
@@ -326,5 +327,5 @@ export function ZoneSettingsPage({ embedded = false }) {
   if (user.role !== 'zone') return <Navigate to="/settings?section=account" replace />
   if (error) return <Failure {...{ error, reload }} />
   if (!data) return <Skeleton label="Loading Zone settings…" />
-  return <ProfileForm kind="zone" {...{ path, embedded }} record={data.profile} />
+  return <ProfileForm kind="zone" {...{ path, embedded }} record={data.profile} timezone={data.settings?.timezone} />
 }

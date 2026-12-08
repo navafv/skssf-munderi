@@ -1,11 +1,11 @@
-import { Bell } from 'lucide-react'
+import { Bell, CalendarDays, ClipboardList, Clock, Megaphone, Trophy } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
 import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { Dropdown } from '../components/overlays'
-import { RecordCard, RecordList } from '../components/presentation'
-import { Badge, Button, EmptyState, FilterBar, NotificationIndicator, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
+import { Button, EmptyState, FilterBar, LinkTabs, NotificationIndicator, OptionList, PageHeader, Pagination, SectionHeader, Select, Skeleton } from '../components/ui'
 import { apiRequest, subscribeRead } from '../lib/api'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
@@ -13,9 +13,13 @@ import { useSubmission } from '../lib/useSubmission'
 
 const root = 'notifications/'
 const refresh = 'portal:notifications'
-const groups = ['event', 'activity', 'review', 'points', 'announcement', 'reminder']
+const groups = { event: 'Events', activity: 'Activities', review: 'Reviews', points: 'Points', announcement: 'Announcements', reminder: 'Reminders' }
+const icons = { event: CalendarDays, activity: ClipboardList, review: ClipboardList, points: Trophy, announcement: Megaphone, reminder: Clock }
+function NotificationState({ item }) {
+  return !item.read_at && <small className="notice-unread">Unread</small>
+}
 
-function useRead(onSaved) {
+function useRead() {
   const navigate = useNavigate()
   const [error, setError] = useState(null)
   const { busy, submit } = useSubmission()
@@ -25,7 +29,6 @@ function useRead(onSaved) {
       try {
         const data = await apiRequest(root + 'read/', { method: 'POST', body: item ? { id: item.id, open } : { all: true } })
         window.dispatchEvent(new Event(refresh))
-        onSaved?.()
         const destination = typeof data.destination === 'string' &&
           /^\/(events|assigned-events|activities|my-activities|points|my-points|announcements)(?:[/?]|$)/u.test(data.destination)
         if (destination) navigate(data.destination)
@@ -34,7 +37,6 @@ function useRead(onSaved) {
       } catch (failure) {
         if (item && failure.status === 404) {
           window.dispatchEvent(new Event(refresh))
-          onSaved?.()
           setError(new Error('This notification is no longer available.'))
         } else if (failure.name !== 'AbortError') setError(failure)
         return false
@@ -106,51 +108,65 @@ export function NotificationBell() {
       {data?.recent.map((item) => <button key={item.id} className="menu-item notice-item" type="button" disabled={action.busy}
         onClick={async () => { if (await action.read(item, Boolean(item.resource))) close() }}>
         <span><strong>{item.title}</strong><br /><time dateTime={item.created_at}>{formatActivityTime(item.created_at, timezone)}</time></span>
-        {!item.read_at && <Badge tone="info">Unread</Badge>}
+        <NotificationState {...{ item }} />
       </button>)}
       <Button to="/notifications" tone="quiet" onClick={close}>View all notifications</Button>
     </div>}
   </Dropdown>
 }
 
+function NotificationRecord({ item, action, timezone }) {
+  const Icon = icons[item.category] || Bell
+  return <li className="office-notice-row notification-record" data-unread={!item.read_at || undefined}>
+    <Icon className="office-notice-icon" aria-hidden="true" />
+    <div className="stack compact-stack">
+      <h2>{item.title}</h2>
+      <p className="preserve-lines">{item.message}</p>
+      <div className="actions"><time className="muted" dateTime={item.created_at}>{formatActivityTime(item.created_at, timezone)}</time>
+        <NotificationState {...{ item }} /></div>
+      <div className="actions">
+        {item.resource && <Button tone="outline" disabled={action.busy} onClick={() => action.read(item, true)}>Open related record</Button>}
+        {!item.read_at && <Button tone="ghost" disabled={action.busy} onClick={() => action.read(item, false)}>Mark as read</Button>}
+      </div>
+    </div>
+  </li>
+}
+
 export function NotificationsPage() {
-  const [query, setQuery] = useState({ page: 1 })
-  const [draft, setDraft] = useState({ search: '', state: '', category: '' })
+  const { values, update, clear } = useDirectoryQuery({ page: 1, search: '', state: '', category: '' })
   const { timezone } = useBranding()
-  const { data, error, reload } = useData(root + '?' + new URLSearchParams(query))
-  const action = useRead(() => query.page === 1 ? reload() : setQuery({ ...query, page: 1 }))
-  const activeFilters = [['search', 'Search'], ['state', 'Read status'], ['category', 'Category']]
-    .filter(([key]) => query[key]).map(([key, label]) => ({ key, label, value: query[key] }))
-  const change = (key) => (event) => setDraft((old) => ({ ...old, [key]: event.target.value }))
-  function clear() {
-    setDraft({ search: '', state: '', category: '' })
-    setQuery({ page: 1 })
-  }
-  return <section className="stack">
-    <PageHeader title="Notifications" actions={<>
-      <Button tone="secondary" disabled={action.busy} onClick={() => action.read(null, false)}>Mark all as read</Button>
-    </>} />
-    <FilterBar mobileSheet activeFilters={activeFilters} onClear={clear}
-      onSubmit={(event) => { event.preventDefault(); setQuery({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 }) }}>
-      <SearchField name="search" label="Search notifications" maxLength={150} value={draft.search} onChange={change('search')} />
-      <Select name="state" label="Read status" value={draft.state} onChange={change('state')}><option value="">All</option><option value="unread">Unread</option><option value="read">Read</option></Select>
-      <Select name="category" label="Category" value={draft.category} onChange={change('category')}><option value="">All categories</option>{groups.map((key) => <option key={key} value={key}>{key}</option>)}</Select>
-      <Button type="submit">Apply filters</Button>
+  const { data, error, reload, refreshing } = useData(root + '?' + new URLSearchParams(values),
+    { delay: values.search.trim() ? 250 : 0, keepOnReload: true })
+  const action = useRead()
+  useEffect(() => {
+    window.addEventListener(refresh, reload)
+    return () => window.removeEventListener(refresh, reload)
+  }, [reload])
+  const filtered = values.state || values.search || values.category
+  return <section className="stack office-workspace">
+    <PageHeader title="Notifications" actions={<Button tone="outline" disabled={action.busy || refreshing}
+      onClick={() => action.read(null, false)}>Mark all as read</Button>} />
+    <LinkTabs label="Notification read state" current={values.state || 'all'} items={Object.entries({ all: 'All', unread: 'Unread', read: 'Read' }).map(([id, label]) =>
+      ({ id, label, to: '/notifications?' + new URLSearchParams({ ...values, page: 1, state: id === 'all' ? '' : id }) }))} />
+    <DirectorySearch label="Search notifications" placeholder="Title or message" value={values.search} onSearch={(search) => update({ search, page: 1 })} />
+    <FilterBar label="Notification filters" mobileSheet collapsible activeFilters={values.category ? [{ key: 'category', label: 'Type', value: groups[values.category] }] : []}
+      onClear={() => update({ category: '', page: 1 })} onSubmit={(event) => {
+        event.preventDefault()
+        update({ category: new FormData(event.currentTarget).get('category'), page: 1 })
+      }}>
+      <Select name="category" label="Notification type" defaultValue={values.category}><option value="">All types</option><OptionList entries={groups} /></Select>
+      <Button type="submit">Apply filter</Button>
     </FilterBar>
     <FormError error={action.error} />
-    {error && <EventError {...{ error }} retry={reload} />}
+    {error && <EventError {...{ error }} retry={() => values.page === 1 ? reload() : update({ page: 1 })} />}
     {!data && !error && <Skeleton label="Loading notifications…" />}
-    {data?.count === 0 && <EmptyState title="No matching notifications" />}
-    {data?.results.length > 0 && <RecordList label="Notifications">{data.results.map((item) => <li key={item.id}>
-      <RecordCard title={item.title} meta={formatActivityTime(item.created_at, timezone)}
-        status={<div className="actions"><Badge tone={item.read_at ? 'neutral' : 'info'}>{item.read_at ? 'Read' : 'Unread'}</Badge>
-          {item.priority !== 'normal' && <Badge tone="warning">{item.priority}</Badge>}</div>}
-        action={<div className="actions">{item.resource && <Button tone="secondary" disabled={action.busy}
-          onClick={() => action.read(item, true)}>Open related record</Button>}
-          {!item.read_at && <Button tone="quiet" disabled={action.busy} onClick={() => action.read(item, false)}>Mark as read</Button>}</div>}>
-        <p className="preserve-lines">{item.message}</p>
-      </RecordCard>
-    </li>)}</RecordList>}
-    {data?.count > 0 && <Pagination {...data} page={query.page} onChange={(page) => setQuery({ ...query, page })} />}
+    {data?.results.length === 0 && <EmptyState title={values.state === 'unread' && !values.search && !values.category ? 'No unread notifications'
+      : filtered ? 'No matching notifications' : 'No notifications yet'}
+      action={values.page > 1 ? <Button tone="outline" onClick={() => update({ page: 1 })}>Go to first page</Button>
+        : filtered && <Button tone="outline" onClick={clear}>Clear filters</Button>} />}
+    {data?.results.length > 0 && <ul className="notification-list" aria-label="Notifications" aria-busy={refreshing || undefined}>
+      {data.results.map((item) => <NotificationRecord key={item.id} {...{ item, action, timezone }} />)}
+    </ul>}
+    {data?.count > 0 && <Pagination {...data} page={values.page} onChange={(page) => update({ page })} />}
   </section>
 }
