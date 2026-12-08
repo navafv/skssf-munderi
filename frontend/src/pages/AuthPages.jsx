@@ -1,30 +1,45 @@
-import { ArrowRight, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, KeyRound } from 'lucide-react'
 import { useState } from 'react'
-import { Navigate, Outlet, useSearchParams } from 'react-router'
+import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router'
 import { fieldError, FormError } from '../components/AuthForm'
-import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, Grid, Input, NetworkError, PageHeader, PasswordInput, SectionDivider, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
+import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, FormField, IconButton, Input, NetworkError, PageContainer, PageHeader, SectionDivider, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { useBranding } from '../lib/branding'
+import { resumeWorkspace } from '../lib/routeAccess'
 import { profileName, roleNames } from '../lib/navigation'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 
 export function ProtectedRoute({ allowTemporary = false, zoneOnly = false, organizationOnly = false }) {
   const { user, loading, error, restore } = useAuth()
-  if (loading) return <Skeleton label="Checking your session…" />
-  if (error && !navigator.onLine) return <NetworkError retry={() => restore()} />
-  if (error) return <ErrorState description={error} action={<Button onClick={() => restore()}>Try again</Button>} />
-  if (!user) return <Navigate to="/login" replace />
-  if (user.must_change_password && !allowTemporary) return <Navigate to="/account/password" replace />
+  const { pathname, search, hash } = useLocation()
+  const state = { returnTo: { pathname, search, hash } }
+  if (loading || error) return <SessionStatus {...{ loading, error, restore }} />
+  if (!user) return <Navigate to="/login" state={state} replace />
+  if (user.must_change_password && !allowTemporary) return <Navigate to="/account/password" state={state} replace />
   if (zoneOnly && user.role !== 'zone') return <AccessDenied />
   if (organizationOnly && !['cluster', 'unit'].includes(user.role)) return <AccessDenied description="This workspace is available to Cluster and Unit accounts." />
   return <Outlet />
 }
 
+export function SessionStatus({ loading, error, restore }) {
+  if (loading) return <Skeleton label="Checking your session…" />
+  return navigator.onLine ? <ErrorState title="Unable to check your session" description={error} retry={() => restore()} />
+    : <NetworkError retry={() => restore()} />
+}
+
+function PasswordEntry({ label, error, required = true, disabled, ...props }) {
+  const [visible, setVisible] = useState(false)
+  return <FormField {...{ label, error, required }}>{(attributes) => <div className="password-control">
+    <input {...props} {...attributes} className="input" type={visible ? 'text' : 'password'} {...{ required, disabled }} />
+    <IconButton label={`Show ${label.toLowerCase()}`} icon={visible ? EyeOff : Eye} aria-pressed={visible}
+      disabled={disabled} onClick={() => setVisible((value) => !value)} />
+  </div>}</FormField>
+}
+
 export function LoginPage() {
-  const { user, loading, expired, signIn } = useAuth()
+  const { user, loading, error: sessionError, expired, signIn, restore } = useAuth()
   const [query] = useSearchParams()
-  const { name } = useBranding()
+  const { state } = useLocation()
   const [error, setError] = useState(null)
   const { busy, submit } = useSubmission()
 
@@ -37,39 +52,34 @@ export function LoginPage() {
     })
   }
 
-  if (loading) return <Skeleton label="Checking your session…" />
-  if (user?.must_change_password) return <Navigate to="/account/password" replace />
+  if (loading || sessionError) return <SessionStatus loading={loading} error={sessionError} restore={restore} />
+  if (user?.must_change_password) return <Navigate to="/account/password" state={state} replace />
   if (user) {
-    if (query.get('admin') && user.is_staff) return <Card className="auth-card">
+    if (query.get('admin') && user.is_staff) return <Card className="auth-form">
       <PageHeader title="Django administration" />
       <Button href="/admin/" icon={ArrowRight}>Continue to Django admin</Button>
     </Card>
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={resumeWorkspace(state)} replace />
   }
 
-  return (
-    <Grid className="auth-layout">
-      <Card className="auth-card">
-        <span className="symbol"><LockKeyhole aria-hidden="true" /></span>
-        <PageHeader title="Sign in" description="Use the credentials issued by your Zone administrator." />
-        {expired && <SessionExpired />}
-        <form className="form-stack" onSubmit={onSubmit}>
-          <FormError error={error} />
-          <Input label="Username" name="username" autoComplete="username" maxLength={150} error={fieldError(error, 'username')} disabled={busy} required />
-          <PasswordInput label="Password" name="password" autoComplete="current-password" maxLength={1024} error={fieldError(error, 'password')} disabled={busy} required />
-          <Button type="submit" busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
-        </form>
-      </Card>
-      <aside className="auth-side"><span className="symbol"><ShieldCheck aria-hidden="true" /></span><h2>{name}</h2><p>Zone, Cluster and Unit workspace</p></aside>
-    </Grid>
-  )
+  return <Card className="auth-form">
+    <PageHeader title="Sign in" description="Use the account issued by your Zone administrator." />
+    {expired && <SessionExpired />}
+    <form className="form-stack" onSubmit={onSubmit}>
+      <FormError error={error} />
+      <Input label="Username" name="username" autoComplete="username" maxLength={150} error={fieldError(error, 'username')} disabled={busy} required />
+      <PasswordEntry label="Password" name="password" autoComplete="current-password" maxLength={1024}
+        error={fieldError(error, 'password')} disabled={busy} />
+      <Button type="submit" busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
+    </form>
+  </Card>
 }
 
-export function AccountSettingsPage() {
+export function AccountSettingsPage({ embedded = false }) {
   const { user } = useAuth()
   return (
     <section className="stack">
-      <PageHeader title="Account settings" />
+      {!embedded && <PageHeader title="Account settings" />}
       <Card className="stack">
         <SectionHeader title="Profile" actions={<small className="muted">{roleNames[user.role]}</small>} />
         <div className="profile-card"><Avatar name={profileName(user)} /><div><strong>{profileName(user)}</strong><p className="muted">{user.organization.name}</p></div></div>
@@ -89,6 +99,8 @@ export function AccountSettingsPage() {
 
 export function PasswordPage() {
   const { user, changePassword } = useAuth()
+  const { state } = useLocation()
+  const [temporary] = useState(user.must_change_password)
   const [error, setError] = useState(null)
   const [dirty, setDirty] = useState(false)
   const [done, setDone] = useState(false)
@@ -116,23 +128,24 @@ export function PasswordPage() {
   }
 
   return (
-    <section className="stack">
-      <PageHeader title="Change password" />
-      <Card className="auth-card">
-        {user.must_change_password && <Alert tone="warning">Replace your temporary password to open the portal.</Alert>}
-        {done && <Alert tone="success">Password changed. <TextLink to="/dashboard">Open dashboard</TextLink></Alert>}
+    <PageContainer as="section" width="narrow">
+      <Card className="auth-form">
+        <PageHeader title={temporary && !done ? 'Replace temporary password' : 'Change password'}
+          description={temporary && !done ? 'Choose a new password to open your workspace.' : undefined}
+          actions={!temporary && <TextLink to="/settings?section=account">My account</TextLink>} />
+        {done && <Alert tone="success">Password changed. <TextLink to={resumeWorkspace(state)}>Continue to workspace</TextLink></Alert>}
         <form className="form-stack" onSubmit={onSubmit}
           onChange={(event) => setDirty(Array.from(new FormData(event.currentTarget).values()).some(Boolean))}>
           <FormError error={error} />
-          <PasswordInput label="Current password" name="current_password" autoComplete="current-password" maxLength={1024}
+          <PasswordEntry label="Current password" name="current_password" autoComplete="current-password" maxLength={1024}
             error={fieldError(error, 'current_password')} disabled={busy} required />
-          <PasswordInput label="New password" name="new_password" autoComplete="new-password" maxLength={1024}
+          <PasswordEntry label="New password" name="new_password" autoComplete="new-password" maxLength={1024}
             error={fieldError(error, 'new_password')} disabled={busy} required />
-          <PasswordInput label="Confirm new password" name="confirmation" autoComplete="new-password" maxLength={1024} disabled={busy} required />
+          <PasswordEntry label="Confirm new password" name="confirmation" autoComplete="new-password" maxLength={1024} disabled={busy} required />
           <Button type="submit" icon={KeyRound} busy={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
         </form>
       </Card>
       {dialog}
-    </section>
+    </PageContainer>
   )
 }

@@ -55,7 +55,7 @@ function ClusterPicker({ value, onChange, selectedName, activeOnly, required, na
   </SearchableSelect>
 }
 
-function OrganizationDirectory({ kind, cluster, clusterName }) {
+function OrganizationDirectory({ kind, cluster, clusterName, embedded }) {
   const label = labels[kind]
   const base = routeRoot(kind)
   const [parent, setParent] = useState('')
@@ -70,7 +70,7 @@ function OrganizationDirectory({ kind, cluster, clusterName }) {
   ]
   const create = <Button to={`${base}/new${cluster ? `?cluster=${cluster}` : ''}`} icon={Plus}>Create {label}</Button>
   return <section className="stack">
-    {cluster ? <SectionHeader title="Associated Units" description={clusterName} actions={create} /> : <PageHeader title={`${label}s`} actions={create} />}
+    {cluster ? <SectionHeader title="Associated Units" description={clusterName} actions={create} /> : embedded ? <SectionHeader title={`${label}s`} actions={create} /> : <PageHeader title={`${label}s`} actions={create} />}
     {kind === 'unit' && !cluster && <Card><ClusterPicker value={parent} onChange={(value) => {
       setParent(value)
       setFilters((previous) => ({ ...previous, cluster: value, page: 1 }))
@@ -99,8 +99,8 @@ function OrganizationDirectory({ kind, cluster, clusterName }) {
   </section>
 }
 
-export function OrganizationListPage({ kind }) {
-  return <OrganizationDirectory key={kind} kind={kind} />
+export function OrganizationListPage({ kind, embedded }) {
+  return <OrganizationDirectory key={kind} kind={kind} embedded={embedded} />
 }
 
 function ProfileCard({ record, own = false }) {
@@ -117,14 +117,14 @@ function ProfileCard({ record, own = false }) {
   </Card>
 }
 
-export function OwnOrganizationPage() {
+export function OwnOrganizationPage({ embedded = false }) {
   const { user } = useAuth()
   const { data: settings, error, reload } = useData(user.role === 'zone' ? null : 'settings/')
   const data = settings?.profile
   if (user.role === 'zone') return <Navigate to="/settings" replace />
   if (error) return <Failure {...{ error, reload }} />
-  return <section className="stack"><PageHeader title={data?.name || 'My Organization'}
-    description={data ? `${labels[data.kind]} · ${data.code}` : undefined} />
+  return <section className="stack">{embedded ? <SectionHeader title={data?.name || 'My organization'} />
+    : <PageHeader title={data?.name || 'My Organization'} description={data ? `${labels[data.kind]} · ${data.code}` : undefined} />}
     {data ? <ProfileCard record={data} own /> : <Skeleton label="Loading organization profile…" />}
   </section>
 }
@@ -187,7 +187,7 @@ function OrganizationDetail({ kind, id }) {
   const actions = data.lifecycle_actions ?? []
   return <section className="stack">
     <PageHeader title={data.name} description={`${labels[kind]} · ${data.code}`}
-      actions={<><Button to={base} tone="quiet" icon={ArrowLeft}>Directory</Button><Button to={`${base}/${id}/edit`} icon={Pencil}>Edit profile</Button></>} />
+      actions={<><Button to={kind === 'cluster' ? '/organizations' : '/organizations?section=units'} tone="quiet" icon={ArrowLeft}>Directory</Button><Button to={`${base}/${id}/edit`} icon={Pencil}>Edit profile</Button></>} />
     <LinkTabs label="Organization details" current={tab} items={tabs.map(([id, label]) => ({ id, label, to: `?tab=${id}` }))} />
     {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={{ ...scope, accountEligibility: data.account_eligibility }} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
       tab === 'units' && kind === 'cluster' ? <OrganizationDirectory kind="unit" cluster={id} clusterName={data.name} /> : <>
@@ -205,7 +205,7 @@ function OrganizationDetail({ kind, id }) {
   </section>
 }
 
-function ProfileForm({ kind, record = {}, path, initialCluster = '' }) {
+function ProfileForm({ kind, record = {}, path, initialCluster = '', embedded = false }) {
   const zone = kind === 'zone'
   const unit = kind === 'unit'
   const label = zone ? 'Zone profile' : labels[kind]
@@ -258,8 +258,8 @@ function ProfileForm({ kind, record = {}, path, initialCluster = '' }) {
   }
 
   return <section className="stack">
-    <PageHeader title={zone ? label : `${record.id ? 'Edit' : 'Create'} ${label}`}
-      actions={<Button to={cancelUrl} tone="quiet" icon={ArrowLeft}>{zone ? 'Dashboard' : 'Back'}</Button>} />
+    {embedded ? <SectionHeader title={label} /> : <PageHeader title={zone ? label : `${record.id ? 'Edit' : 'Create'} ${label}`}
+      actions={<Button to={cancelUrl} tone="quiet" icon={ArrowLeft}>{zone ? 'Dashboard' : 'Back'}</Button>} />}
     <Card>
       <form className="stack" onSubmit={submitForm}>
         <FormError error={error} />
@@ -287,12 +287,12 @@ export function OrganizationFormPage({ kind }) {
   return <ProfileForm key={`${kind}-${id}`} {...{ kind, path }} record={data} initialCluster={params.get('cluster') || ''} />
 }
 
-export function ZoneSettingsPage() {
+export function ZoneSettingsPage({ embedded = false }) {
   const { user } = useAuth()
   const path = 'settings/'
   const { data, error, reload } = useData(user.role === 'zone' ? path : null)
-  if (user.role !== 'zone') return <Navigate to="/account" replace />
+  if (user.role !== 'zone') return <Navigate to="/settings?section=account" replace />
   if (error) return <Failure {...{ error, reload }} />
   if (!data) return <Skeleton label="Loading Zone settings…" />
-  return <ProfileForm kind="zone" {...{ path }} record={data.profile} />
+  return <ProfileForm kind="zone" {...{ path, embedded }} record={data.profile} />
 }

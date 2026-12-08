@@ -2,6 +2,7 @@
 @import "./styles/foundation.css";
 @import "./styles/components.css";
 @import "./styles/workspace.css";
+@import "./styles/shell.css";
 
 @theme inline {
   --color-canvas: var(--canvas);

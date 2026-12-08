@@ -31,7 +31,7 @@ export function OrganizationDashboard({ user }) {
       <div className="actions">
         <Button to={root} icon={List}>Assigned Events</Button>
         <Button to={`${root}/calendar`} tone="secondary" icon={CalendarDays}>Event Calendar</Button>
-        <Button to="/organization" tone="secondary" icon={Building2}>My Organization</Button>
+        <Button to="/settings?section=organization" tone="secondary" icon={Building2}>My Organization</Button>
         <Button to="/my-activities" tone="secondary">My Activities</Button>
       </div>
     </SummaryCard>

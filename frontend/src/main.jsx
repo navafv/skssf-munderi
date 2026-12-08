@@ -1,13 +1,14 @@
 import { lazy, StrictMode } from 'react'
 import { RouteError } from './components/RouteError'
 import { createRoot } from 'react-dom/client'
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import { createBrowserRouter, Outlet, RouterProvider } from 'react-router'
 import { AppShell } from './components/AppShell'
 import { ToastProvider } from './components/Toast'
 import { AuthProvider } from './lib/auth'
 import { BrandingProvider } from "./lib/branding"
-import { AccountSettingsPage, LoginPage, PasswordPage, ProtectedRoute } from './pages/AuthPages'
+import { LoginPage, PasswordPage, ProtectedRoute } from './pages/AuthPages'
 import { DashboardPage, HomePage, NotFoundPage } from './pages/PortalPages'
+import { WorkspaceRedirect } from './lib/routeAccess'
 import './styles.css'
 
 const page = (load, name) => lazy(async () => ({ default: (await load())[name] }))
@@ -18,7 +19,8 @@ const NotificationsPage = page(() => import('./pages/Notifications'), 'Notificat
 const ReportsPage = page(() => import('./pages/Reports'), 'ReportsPage')
 const AnalyticsPage = page(() => import('./pages/Analytics'), 'AnalyticsPage')
 const RankingsPage = page(() => import('./pages/Analytics'), 'RankingsPage')
-const AccountsPage = page(() => import('./pages/AccountsPage'), 'AccountsPage')
+const OrganizationsWorkspace = page(() => import('./pages/Workspaces'), 'OrganizationsWorkspace')
+const SettingsWorkspace = page(() => import('./pages/Workspaces'), 'SettingsWorkspace')
 const ActivityPage = page(() => import('./pages/ActivityPage'), 'ActivityPage')
 const ActivityDirectoryPage = page(() => import('./pages/ActivityDirectory'), 'ActivityDirectoryPage')
 const ActivityDetailPage = page(() => import('./pages/ActivityDetail'), 'ActivityDetailPage')
@@ -35,74 +37,76 @@ const ActivityConfigListPage = page(() => import('./pages/ActivityConfigPage'), 
 const ActivityConfigFormPage = page(() => import('./pages/ActivityConfigForm'), 'ActivityConfigFormPage')
 const OrganizationDetailPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationDetailPage')
 const OrganizationFormPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationFormPage')
-const OrganizationListPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationListPage')
-const OwnOrganizationPage = page(() => import('./pages/OrganizationsPage'), 'OwnOrganizationPage')
-const ZoneSettingsPage = page(() => import('./pages/OrganizationsPage'), 'ZoneSettingsPage')
 
 const router = createBrowserRouter([{
   element: <AppShell />,
-  errorElement: <RouteError />,
-  children: [
-    { index: true, element: <HomePage /> },
-    { path: 'login', element: <LoginPage /> },
-    { element: <ProtectedRoute allowTemporary />, children: [
-      { path: 'account/password', element: <PasswordPage /> },
-    ] },
-    { element: <ProtectedRoute />, children: [
-      { path: 'dashboard', element: <DashboardPage /> },
-      { path: 'notifications', element: <NotificationsPage /> },
-      { path: 'announcements', element: <AnnouncementPage /> },
-      { path: 'announcements/:id', element: <AnnouncementDetailPage /> },
-      { path: 'reports', element: <ReportsPage /> },
-      { path: 'rankings', element: <RankingsPage /> },
-      { path: 'account', element: <AccountSettingsPage /> },
-      { path: 'organization', element: <OwnOrganizationPage /> },
-    ] },
-    { element: <ProtectedRoute organizationOnly />, children: [
-      { path: "my-activities", element: <ActivityDirectoryPage /> },
-      { path: "my-activities/new", element: <ActivityFormPage /> },
-      { path: "my-activities/:id/correction", element: <ActivityFormPage correction /> },
-      { path: "performance", element: <AnalyticsPage /> },
-      { path: "my-points", element: <PointsPage /> },
-      { path: "my-activities/:id/edit", element: <ActivityFormPage /> },
-      { path: "my-activities/:id", element: <ActivityDetailPage /> },
-      { path: 'assigned-events', element: <EventDirectoryPage assigned /> },
-      { path: 'assigned-events/calendar', element: <EventCalendarPage assigned /> },
-      { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
-    ] },
-    { element: <ProtectedRoute zoneOnly />, children: [
-      { path: 'announcements/new', element: <AnnouncementFormPage /> },
-      { path: 'announcements/:id/edit', element: <AnnouncementFormPage /> },
-      { path: "analytics", element: <AnalyticsPage zone /> },
-      { path: "points", element: <PointsPage zone /> },
-      { path: "points/adjust", element: <PointsAdjustmentPage /> },
-      { path: "points/:id/reverse", element: <PointsAdjustmentPage /> },
-      { path: "activities", element: <ActivityDirectoryPage zone /> },
-      { path: "activities/:id", element: <ActivityDetailPage zone /> },
-      { path: 'accounts', element: <AccountsPage /> },
-      { path: 'activity', element: <ActivityPage /> },
-      { path: 'events', element: <EventDirectoryPage /> },
-      { path: 'events/new', element: <EventFormPage /> },
-      { path: 'events/calendar', element: <EventCalendarPage /> },
-      { path: 'events/:id', element: <EventDetailPage /> },
-      { path: 'events/:id/edit', element: <EventFormPage /> },
-      { path: 'activity-configuration', element: <Navigate to="/activity-configuration/wings" replace /> },
-      { path: 'activity-configuration/:section', element: <ActivityConfigurationLayout />, children: [
-        { index: true, element: <ActivityConfigListPage /> },
-        { path: 'new', element: <ActivityConfigFormPage /> },
-        { path: ':id', element: <ActivityConfigDetailPage /> },
-        { path: ':id/edit', element: <ActivityConfigFormPage /> },
+  errorElement: <RouteError standalone />,
+  children: [{
+    element: <Outlet />,
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <HomePage /> },
+      { path: 'login', element: <LoginPage /> },
+      { element: <ProtectedRoute allowTemporary />, children: [
+        { path: 'account/password', element: <PasswordPage /> },
       ] },
-      { path: 'settings', element: <ZoneSettingsPage /> },
-      ...['cluster', 'unit'].flatMap((kind) => [
-        { path: kind + 's', element: <OrganizationListPage kind={kind} /> },
-        { path: kind + 's/new', element: <OrganizationFormPage kind={kind} /> },
-        { path: kind + 's/:id', element: <OrganizationDetailPage kind={kind} /> },
-        { path: kind + 's/:id/edit', element: <OrganizationFormPage kind={kind} /> },
-      ]),
-    ] },
-    { path: '*', element: <NotFoundPage /> },
-  ],
+      { element: <ProtectedRoute />, children: [
+        { path: 'dashboard', element: <DashboardPage /> },
+        { path: 'notifications', element: <NotificationsPage /> },
+        { path: 'announcements', element: <AnnouncementPage /> },
+        { path: 'announcements/:id', element: <AnnouncementDetailPage /> },
+        { path: 'reports', element: <ReportsPage /> },
+        { path: 'rankings', element: <RankingsPage /> },
+        { path: 'settings', element: <SettingsWorkspace /> },
+        { path: 'account', element: <WorkspaceRedirect to="/settings" section="account" /> },
+        { path: 'organization', element: <WorkspaceRedirect to="/settings" section="organization" /> },
+      ] },
+      { element: <ProtectedRoute organizationOnly />, children: [
+        { path: "my-activities", element: <ActivityDirectoryPage /> },
+        { path: "my-activities/new", element: <ActivityFormPage /> },
+        { path: "my-activities/:id/correction", element: <ActivityFormPage correction /> },
+        { path: "performance", element: <AnalyticsPage /> },
+        { path: "my-points", element: <PointsPage /> },
+        { path: "my-activities/:id/edit", element: <ActivityFormPage /> },
+        { path: "my-activities/:id", element: <ActivityDetailPage /> },
+        { path: 'assigned-events', element: <EventDirectoryPage assigned /> },
+        { path: 'assigned-events/calendar', element: <EventCalendarPage assigned /> },
+        { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
+      ] },
+      { element: <ProtectedRoute zoneOnly />, children: [
+        { path: 'announcements/new', element: <AnnouncementFormPage /> },
+        { path: 'announcements/:id/edit', element: <AnnouncementFormPage /> },
+        { path: "analytics", element: <AnalyticsPage zone /> },
+        { path: "points", element: <PointsPage zone /> },
+        { path: "points/adjust", element: <PointsAdjustmentPage /> },
+        { path: "points/:id/reverse", element: <PointsAdjustmentPage /> },
+        { path: "activities", element: <ActivityDirectoryPage zone /> },
+        { path: "activities/:id", element: <ActivityDetailPage zone /> },
+        { path: 'organizations', element: <OrganizationsWorkspace /> },
+        { path: 'accounts', element: <WorkspaceRedirect to="/organizations" section="accounts" /> },
+        { path: 'activity', element: <ActivityPage /> },
+        { path: 'events', element: <EventDirectoryPage /> },
+        { path: 'events/new', element: <EventFormPage /> },
+        { path: 'events/calendar', element: <EventCalendarPage /> },
+        { path: 'events/:id', element: <EventDetailPage /> },
+        { path: 'events/:id/edit', element: <EventFormPage /> },
+        { path: 'activity-configuration', element: <WorkspaceRedirect to="/activity-configuration/wings" /> },
+        { path: 'activity-configuration/:section', element: <ActivityConfigurationLayout />, children: [
+          { index: true, element: <ActivityConfigListPage /> },
+          { path: 'new', element: <ActivityConfigFormPage /> },
+          { path: ':id', element: <ActivityConfigDetailPage /> },
+          { path: ':id/edit', element: <ActivityConfigFormPage /> },
+        ] },
+        ...['cluster', 'unit'].flatMap((kind) => [
+          { path: kind + 's', element: <WorkspaceRedirect to="/organizations" section={kind + 's'} /> },
+          { path: kind + 's/new', element: <OrganizationFormPage kind={kind} /> },
+          { path: kind + 's/:id', element: <OrganizationDetailPage kind={kind} /> },
+          { path: kind + 's/:id/edit', element: <OrganizationFormPage kind={kind} /> },
+        ]),
+      ] },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  }],
 }])
 
 createRoot(document.getElementById('root')).render(

@@ -1,3 +1,6 @@
+import { Ellipsis } from 'lucide-react'
+import { Dropdown } from '../overlays'
+
 export function PageContainer({ as: Tag = 'div', width = 'workspace', className = '', ...props }) {
   return <Tag {...props} className={`page-container page-container--${width} ${className}`} />
 }
@@ -20,9 +23,12 @@ export function Card({ as: Tag = 'section', variant = 'surface', className = '',
   return <Tag {...props} className={`card card--${variant} ${className}`} />
 }
 
-export function PageHeader({ title, description, actions }) {
+export function PageHeader({ title, description, actions, secondaryActions }) {
   return <header className="page-header"><div><h1>{title}</h1>{description && <p>{description}</p>}</div>
-    {actions && <ActionGroup className="page-header-actions">{actions}</ActionGroup>}</header>
+    {(actions || secondaryActions) && <ActionGroup className="page-header-actions">
+      {actions}
+      {secondaryActions && <Dropdown label="Page actions" trigger={<Ellipsis aria-hidden="true" />}>{secondaryActions}</Dropdown>}
+    </ActionGroup>}</header>
 }
 
 export function SectionHeader({ title, description, actions, as: Heading = 'h2' }) {

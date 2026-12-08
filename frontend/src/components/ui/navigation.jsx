@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
-import { Link, NavLink } from 'react-router'
+import { Link } from 'react-router'
 import { Button } from './actions'
 import { ActionGroup } from './layout'
 
@@ -7,11 +7,12 @@ export function BrandMark() {
   return <span className="brand-mark"><img src="/icons/portal.svg" alt="" width="32" height="32" /></span>
 }
 
-export function SidebarItem({ to, label, icon: Icon, compact = false, end, disabled }) {
-  return disabled ? <span className="workspace-link" aria-disabled="true">{label}</span> :
-    <NavLink {...{ to, end }} className="workspace-link" aria-label={compact ? label : undefined} title={compact ? label : undefined}>
-      {Icon && <Icon aria-hidden="true" />}{!compact && <span>{label}</span>}
-    </NavLink>
+export function SidebarItem({ to, label, icon: Icon, compact = false, current, disabled }) {
+  if (disabled) return <span className="workspace-link" aria-disabled="true">{label}</span>
+  return <Link to={to} className="workspace-link" aria-current={current ? 'page' : undefined}
+    aria-label={compact ? label : undefined} title={compact ? label : undefined}>
+    {Icon && <Icon aria-hidden="true" />}{!compact && <span>{label}</span>}
+  </Link>
 }
 
 export function NavigationGroup({ title, compact, children }) {
@@ -20,10 +21,11 @@ export function NavigationGroup({ title, compact, children }) {
   </section>
 }
 
-export function MobileNavItem({ icon: Icon, label, disabled, to, end }) {
+export function MobileNavItem({ icon: Icon, label, to, current, onClick, expanded }) {
   const content = <>{Icon && <Icon aria-hidden="true" />}<span>{label}</span></>
-  return disabled ? <span className="mobile-nav-item" aria-disabled="true">{content}</span>
-    : <NavLink {...{ to, end }} className="mobile-nav-item">{content}</NavLink>
+  const props = { className: 'mobile-nav-item', 'aria-current': current ? 'page' : undefined }
+  return to ? <Link to={to} {...props}>{content}</Link>
+    : <button type="button" {...props} onClick={onClick} aria-haspopup="dialog" aria-expanded={expanded}>{content}</button>
 }
 
 export function Breadcrumbs({ items }) {

@@ -1,7 +1,8 @@
 import { ArrowRight, CalendarDays, ClipboardList, MapPinOff, Settings } from 'lucide-react'
-import { BrandMark, Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
+import { Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { useBranding } from '../lib/branding'
+import { Navigate } from 'react-router'
+import { SessionStatus } from './AuthPages'
 import { lazy } from 'react'
 import { profileName } from '../lib/navigation'
 
@@ -9,19 +10,9 @@ const ZoneDashboard = lazy(() => import('./ZoneDashboard').then((module) => ({ d
 const OrganizationDashboard = lazy(() => import('./OrganizationDashboard').then((module) => ({ default: module.OrganizationDashboard })))
 
 export function HomePage() {
-  const { user } = useAuth()
-  const { name, portal_title, portal_description } = useBranding()
-  return (
-    <section className="hero">
-      <div>
-        <div className="hero-identity"><BrandMark /><span>{name}</span></div>
-        <h1>{portal_title}</h1>
-        {portal_description && <p>{portal_description}</p>}
-        <Button to={user ? user.must_change_password ? '/account/password' : '/dashboard' : '/login'} icon={ArrowRight}>{user ? user.must_change_password ? 'Change password' : 'Open dashboard' : 'Sign in'}</Button>
-      </div>
-      
-    </section>
-  )
+  const { user, loading, error, restore } = useAuth()
+  if (loading || error) return <SessionStatus {...{ loading, error, restore }} />
+  return <Navigate replace to={user ? user.must_change_password ? '/account/password' : '/dashboard' : '/login'} />
 }
 
 export function DashboardPage() {
@@ -34,7 +25,7 @@ export function DashboardPage() {
       <Card className="stack">
         <SectionHeader title="Zone administration" />
         <div className="actions">
-          <Button to="/account" tone="secondary" icon={Settings}>Account settings</Button>
+          <Button to="/settings?section=account" tone="secondary" icon={Settings}>Account settings</Button>
           {user.is_staff && <Button href="/admin/" tone="secondary" icon={ArrowRight}>Django admin</Button>}
         </div>
       </Card>

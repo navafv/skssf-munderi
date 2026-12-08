@@ -1,77 +1,116 @@
-import { Bell, FileText, Megaphone, ChartNoAxesColumnIncreasing, Trophy, Building2, CalendarDays, ClipboardList, House, LayoutDashboard, List, LockKeyhole, Network, Settings, SlidersHorizontal, Wallet, UsersRound } from 'lucide-react'
-import { configLink, sections } from './activityConfiguration'
-
-const home = { path: '/', label: 'Home', icon: House }
-const notifications = { path: '/notifications', label: 'Notifications', icon: Bell }
-const announcements = { path: '/announcements', label: 'Announcements', icon: Megaphone }
-const reports = { path: '/reports', label: 'Reports', icon: FileText }
-const myReports = { ...reports, label: 'My Reports' }
-const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }
-const clusters = { path: '/clusters', label: 'Clusters', icon: Network }
-const units = { path: '/units', label: 'Units', icon: Building2 }
-const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
-const events = { path: "/events", label: "Events", icon: CalendarDays }
-const zoneCalendar = { path: '/events/calendar', label: 'Calendar', icon: CalendarDays }
-const assignedEvents = { path: '/assigned-events', label: 'Assigned Events', icon: List }
-const eventCalendar = { path: '/assigned-events/calendar', label: 'Event Calendar', icon: CalendarDays }
-const activity = { path: '/activity', label: 'Activity log', icon: ClipboardList }
-const myActivities = { path: "/my-activities", label: "My Activities", icon: ClipboardList }
-const rankings = { path: '/rankings', label: 'Rankings', icon: Trophy }
-const analytics = { path: '/analytics', label: 'Analytics', icon: ChartNoAxesColumnIncreasing }
-const performance = { path: '/performance', label: 'My Performance', icon: ChartNoAxesColumnIncreasing }
-const myPoints = { path: '/my-points', label: 'My Points', icon: Wallet }
-const points = { path: '/points', label: 'Points Management', icon: Wallet }
-const submittedActivities = { path: "/activities", label: "Activity Review", icon: ClipboardList }
-const configuration = { path: "/activity-configuration", label: "Activity configuration", icon: SlidersHorizontal }
-const zoneSettings = { path: '/settings', label: 'Settings', icon: Settings }
-const profile = { path: '/organization', label: 'My Organization', icon: Building2 }
-const accountSettings = { path: '/account', label: 'Account Settings', icon: Settings }
-const password = { path: '/account/password', label: 'Change password', icon: LockKeyhole }
+import { Building2, CalendarDays, ClipboardList, FileText, House, LayoutDashboard, Megaphone, Settings, Trophy, Wallet } from 'lucide-react'
 
 export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 
-const zoneGroups = [
-  { title: 'Workspace', items: [dashboard] },
-  { title: 'Organization', items: [clusters, units, accounts] },
-  { title: 'Programs', items: [events, zoneCalendar, submittedActivities, configuration] },
-  { title: 'Performance', items: [points, rankings, analytics, reports] },
-  { title: 'Communications', items: [announcements, notifications] },
-  { title: 'Administration', items: [activity, zoneSettings, accountSettings] },
-]
-const localGroups = [
-  { title: 'Workspace', items: [dashboard, profile] },
-  { title: 'Programs', items: [assignedEvents, eventCalendar, myActivities] },
-  { title: 'Performance', items: [myPoints, rankings, performance, myReports] },
-  { title: 'Communications', items: [announcements, notifications] },
-  { title: 'Account', items: [accountSettings] },
-]
-
-export function navigationFor(user) {
-  if (!user) return [{ title: 'Portal', items: [home] }]
-  if (user.must_change_password) return [{ title: 'Account', items: [password] }]
-  return user.role === 'zone' ? zoneGroups : localGroups
+function entry(id, label, path, icon, paths = [path]) {
+  return { id, label, path, icon, paths }
 }
 
-export function breadcrumbsFor(path, temporary, role) {
-  const item = [dashboard, clusters, units, events, zoneCalendar, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
-    configuration, activity, zoneSettings, profile, performance, notifications, announcements, role === 'zone' ? reports : myReports, accountSettings, password]
-    .find((entry) => entry.path === path)
-  if (!item) {
-    if (path.startsWith(configuration.path + '/')) {
-      const section = path.split('/')[2]
-      if (!Object.hasOwn(sections, section)) return [dashboard, configuration]
-      const entry = { path: configLink(section), label: sections[section].title }
-      if (path === entry.path) return [dashboard, configuration, entry]
-      return [dashboard, configuration, entry, { path, label: path.endsWith('/edit') ? 'Edit' : path.endsWith('/new') ? 'Create' : 'Details' }]
-    }
-    const root = [clusters, units, events, assignedEvents, myActivities, submittedActivities, points, notifications, announcements].find((entry) => path.startsWith(entry.path + '/'))
-    if (!root) return []
-    const label = { "/events/calendar": "Calendar", "/points/adjust": "Post adjustment" }[path]
-      || (path.endsWith("/reverse") ? "Reverse adjustment" : path.endsWith("/correction") ? "Correction draft" : path.endsWith("/edit") ? "Edit" : path.endsWith("/new") ? "Create" : "Details")
-    return [dashboard, root, { path, label }]
+const dashboard = entry('home', 'Dashboard', '/dashboard', LayoutDashboard)
+const home = { ...dashboard, label: 'Home', icon: House }
+const organization = entry('organizations', 'Organizations', '/organizations', Building2, ['/organizations', '/clusters', '/units', '/accounts'])
+const events = entry('events', 'Events', '/events', CalendarDays)
+const assigned = entry('events', 'Events', '/assigned-events', CalendarDays)
+const reviews = entry('activities', 'Activities', '/activities', ClipboardList)
+const activities = entry('activities', 'My Activities', '/my-activities', ClipboardList)
+const rankings = entry('rankings', 'Points & Rankings', '/rankings', Trophy, ['/rankings', '/points', '/analytics'])
+const localRankings = entry('rankings', 'Rankings', '/rankings', Trophy, ['/rankings', '/my-points', '/performance'])
+const announcements = entry('announcements', 'Announcements', '/announcements', Megaphone)
+const reports = entry('reports', 'Reports', '/reports', FileText)
+const settings = entry('settings', 'Settings', '/settings', Settings, ['/settings', '/account', '/organization'])
+const zoneSettings = { ...settings, paths: [...settings.paths, '/activity-configuration', '/activity'] }
+
+const zonePrimary = [dashboard, organization, events, reviews, rankings, announcements, reports, zoneSettings]
+const localPrimary = [home, assigned, activities, localRankings, announcements, { ...reports, label: 'My Reports' }, settings]
+const mobileLabels = { home: 'Home', events: 'Events', activities: 'Activities', rankings: 'Rankings' }
+
+export const organizationTabs = [
+  { id: 'clusters', label: 'Clusters', to: '/organizations' },
+  { id: 'units', label: 'Units', to: '/organizations?section=units' },
+  { id: 'accounts', label: 'Accounts', to: '/organizations?section=accounts' },
+]
+
+export function settingsTabs(isZone) {
+  return [
+    { id: 'account', label: 'My account', to: '/settings?section=account' },
+    ...(isZone ? [
+      { id: 'zone', label: 'Zone profile', to: '/settings' },
+      { id: 'wings', label: 'Wings', to: '/activity-configuration/wings' },
+      { id: 'years', label: 'Reporting years', to: '/activity-configuration/years' },
+      { id: 'audit', label: 'Audit history', to: '/activity' },
+    ] : [
+      { id: 'organization', label: 'My organization', to: '/settings?section=organization' },
+    ]),
+  ]
+}
+
+export function navigationFor(role) {
+  const zone = role === 'zone'
+  const primary = zone ? zonePrimary : localPrimary
+  return {
+    primary,
+    mobile: primary.filter(({ id }) => mobileLabels[id]).map((item) => ({ ...item, label: mobileLabels[item.id] })),
+    more: [
+      ...primary.filter(({ id }) => !mobileLabels[id]),
+      ...(!zone ? [entry('points', 'My points history', '/my-points', Wallet)] : []),
+    ],
   }
-  if (temporary || item === dashboard) return [item]
-  return item === password ? [dashboard, accountSettings, password] : [dashboard, item]
+}
+
+const within = (pathname, base) => pathname === base || pathname.startsWith(base + '/')
+
+const labels = {
+  '/clusters': 'Clusters', '/units': 'Units', '/events/calendar': 'Calendar', '/assigned-events/calendar': 'Calendar',
+  '/points': 'Points history', '/points/adjust': 'Post adjustment', '/my-points': 'My points history',
+  '/analytics': 'Analytics', '/performance': 'My performance', '/account/password': 'Change password',
+  '/activity': 'Audit history', '/activity-configuration/wings': 'Wings', '/activity-configuration/years': 'Reporting years',
+  '/notifications': 'Notifications',
+}
+
+export function workspaceContext(location, role) {
+  const { primary } = navigationFor(role)
+  const pathname = location.pathname.replace(/\/+$/, '') || '/'
+  const current = primary.find((item) => item.paths.some((base) => within(pathname, base)))
+  const search = new URLSearchParams(location.search)
+  const section = search.get('section')
+  let parent = current?.path
+  let label = labels[pathname]
+  let back
+  if (pathname === '/settings') label = settingsTabs(role === 'zone').find((tab) => tab.id === section)?.label
+  if (current?.id === 'organizations' && /^\/(clusters|units)\//.test(pathname)) {
+    const group = pathname.split('/')[1]
+    parent = organizationTabs.find((tab) => tab.id === group).to
+  }
+  const configuration = pathname.match(/^\/activity-configuration\/(wings|years)\/(.+)$/u)
+  if (configuration && current?.id === 'settings') parent = `/activity-configuration/${configuration[1]}`
+  if (current && pathname !== current.path && !label) {
+    label = pathname.endsWith('/edit') ? 'Edit record' : pathname.endsWith('/new') ? 'Create record'
+      : pathname.endsWith('/reverse') ? 'Reverse transaction' : pathname.endsWith('/correction') ? 'Correction draft' : 'Details'
+  }
+  if (current && (pathname !== current.path || label)) back = parent
+  if (current && /\/(edit|correction)$/.test(pathname)) back = pathname.replace(/\/(edit|correction)$/, '')
+  const month = search.get('calendar') || ''
+  if (role !== 'zone' && /^\/assigned-events\/[^/]+$/.test(pathname) && /^\d{4}-(0[1-9]|1[0-2])$/u.test(month)) {
+    back = '/assigned-events/calendar?' + new URLSearchParams({ month, layout: search.get('layout') === 'agenda' ? 'agenda' : 'month' })
+  }
+  if (pathname === '/notifications') back = '/dashboard'
+  if (pathname === '/points/adjust') back = '/points'
+  const reversal = pathname.match(/^\/points\/([^/]+)\/reverse$/u)
+  if (reversal && current?.id === 'rankings') back = '/points?' + new URLSearchParams({ transaction: reversal[1] })
+  if (label && [current?.label, 'My account'].includes(label) && pathname === '/settings') back = undefined
+  const crumbs = []
+  if (pathname !== '/dashboard') crumbs.push({ path: '/dashboard', label: primary[0].label })
+  if (current && current.id !== 'home' && current.path !== pathname) crumbs.push({ path: current.path, label: current.label })
+  if (parent && parent !== current?.path && parent !== pathname) {
+    const parentPath = parent.split('?')[0]
+    crumbs.push({ path: parent, label: labels[parentPath] ||
+      organizationTabs.find((tab) => tab.to === parent)?.label || 'Directory' })
+  }
+  if (pathname === '/settings' && label) crumbs.push({ path: '/settings', label: 'Settings' })
+  const title = label || current?.label || 'Page not found'
+  const path = pathname === '/settings' && label ? pathname + location.search : pathname
+  crumbs.push({ path, label: title })
+  return { current, title, back, crumbs }
 }
 
 export function profileName(user) {

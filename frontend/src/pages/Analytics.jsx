@@ -87,8 +87,7 @@ export function RankingsPage() {
   const requests = useData('rankings/?' + encode({ ...initial, kind }))
   const options = useData(endpoint)
   return <section className="stack">
-    <PageHeader title={`${roles[kind] || 'Organization'} rankings`}
-      actions={<Button to={zone ? '/analytics' : '/performance'} tone="secondary">{zone ? 'Analytics and comparisons' : 'My performance'}</Button>} />
+    <PageHeader title={`${roles[kind] || 'Organization'} rankings`} />
     {zone && <div className="actions">{Object.entries(roles).map(([key, name]) =>
       <Button key={key} to={'/rankings?' + encode({ ...base, kind: key })} tone={kind === key ? 'primary' : 'secondary'}>{name}</Button>)}</div>}
     <Card><details className="metric-details"><summary>How the leaderboard is calculated</summary>
@@ -195,8 +194,7 @@ function SupplementalOrgChoice({ options, initial }) {
 
 export function AnalyticsPage({ zone = false, scope }) {
   return <section className="stack">
-    {!scope && <PageHeader title={zone ? 'Zone Analytics' : 'My Performance'}
-      actions={<Button tone="secondary" to="/rankings">Rankings</Button>} />}
+    {!scope && <PageHeader title={zone ? 'Zone Analytics' : 'My Performance'} />}
     <PerformanceWorkspace key={scope ? `${scope.kind}-${scope.id}` : String(zone)} {...{ zone, scope }} />
   </section>
 }

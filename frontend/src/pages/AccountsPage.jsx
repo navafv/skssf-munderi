@@ -85,7 +85,7 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
   </Card>
 }
 
-export function AccountsPage({ scope }) {
+export function AccountsPage({ scope, embedded = false }) {
   const root = 'accounts/'
   const scopeParams = scope ? { organization_type: scope.kind, organization: scope.id } : {}
   const query = (params = {}) => '?' + new URLSearchParams({ ...scopeParams, ...params })
@@ -203,7 +203,7 @@ export function AccountsPage({ scope }) {
   const verb = reset ? 'Reset password for' : activate ? 'Activate' : 'Suspend'
 
   return <section className="stack">
-    {scope ? <SectionHeader title="Accounts" actions={<Button icon={Plus} disabled={busy} onClick={() => openForm(null)}>Create account</Button>} />
+    {scope || embedded ? <SectionHeader title="Accounts" actions={<Button icon={Plus} disabled={busy} onClick={() => openForm(null)}>Create account</Button>} />
       : <PageHeader title="Accounts" description="Manage access for Zone, Cluster and Unit teams."
         actions={<Button icon={Plus} disabled={busy} onClick={() => openForm(null)}>Create account</Button>} />}
     {password && <Alert tone="success" action={<Button tone="quiet" onClick={() => setPassword(null)}>Dismiss</Button>}>

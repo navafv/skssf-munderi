@@ -4,7 +4,7 @@ import { Navigate, Outlet, useParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Button, Card, DataTable, EmptyState, ErrorState, FilterBar, LinkTabs, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator } from '../components/ui'
+import { Button, Card, DataTable, EmptyState, ErrorState, FilterBar, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator } from '../components/ui'
 import { configApi, configLink, lateModes, pointModes, requestFields, sections, settingLabels, statusText } from '../lib/activityConfiguration'
 import { apiRequest } from '../lib/api'
 import { useData } from '../lib/useData'
@@ -20,11 +20,7 @@ export function ConfigError({ error, reload }) {
 export function ActivityConfigurationLayout() {
   const { section } = useParams()
   if (!Object.hasOwn(sections, section)) return <Navigate to={configLink('wings')} replace />
-  return <section className="stack">
-    <LinkTabs label="Activity configuration sections" current={section}
-      items={Object.entries(sections).map(([id, item]) => ({ id, label: item.title, to: configLink(id) }))} />
-    <Outlet />
-  </section>
+  return <Outlet />
 }
 
 export function ActivityConfigListPage() {

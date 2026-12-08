@@ -97,12 +97,15 @@ function EventDetail({ id, assigned }) {
     ? `${eventRoot(true)}/calendar?${new URLSearchParams({ month, layout: params.get('layout') === 'agenda' ? 'agenda' : 'month' })}` : null
 
   return <section className="stack">
-    <PageHeader title={event.title} description={event.summary || event.reference_code} actions={<>
-      <Button to={calendarBack || eventRoot(assigned)} tone="secondary" icon={ArrowLeft}>
+    <PageHeader title={event.title} description={event.summary || event.reference_code}
+      secondaryActions={!assigned ? (close) => <button className="menu-item" type="button" onClick={() => { close(); setAction('duplicate') }}>
+        <Copy aria-hidden="true" />Duplicate
+      </button> : undefined}
+      actions={<>
+      <Button to={calendarBack || eventRoot(assigned)} className="desktop-back-action" tone="secondary" icon={ArrowLeft}>
         {calendarBack ? 'Calendar' : assigned ? 'Assigned Events' : 'Events'}
       </Button>
       {editable && <Button to={eventLink(id, '/edit')} tone="secondary" icon={Pencil}>Edit</Button>}
-      {!assigned && <Button tone="secondary" icon={Copy} onClick={() => setAction('duplicate')}>Duplicate</Button>}
       {!assigned && event.status === 'draft' && <Button icon={Send} onClick={() => setAction('publish')}>Preview & publish</Button>}
     </>} />
     <div className="actions"><EventStatus {...{ event }} /><Deadline {...{ event, assigned }} countdown />

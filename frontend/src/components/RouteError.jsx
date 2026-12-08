@@ -1,12 +1,12 @@
 import { useRouteError } from 'react-router'
-import { Button, ErrorState } from './ui'
+import { Button, ErrorState, NetworkError, PageContainer } from './ui'
 
-export function RouteError() {
+export function RouteError({ standalone = false }) {
   const failure = useRouteError()
-  return <main className="main-content">
-    <ErrorState title={failure?.status === 404 ? 'Page not found' : 'Unable to open this page'}
-      description={navigator.onLine ? 'Reload the portal or return to the home page.' : 'Reconnect to open this workspace.'}
+  const state = navigator.onLine ? <ErrorState title={failure?.status === 404 ? 'Page not found' : 'Unable to open this page'}
+      description="Reload the workspace or return to the home page."
       action={<><Button onClick={() => window.location.reload()}>Reload portal</Button>
         <Button href="/" tone="secondary">Go home</Button></>} />
-  </main>
+    : <NetworkError retry={() => window.location.reload()} />
+  return standalone ? <PageContainer as="main" className="shell-content">{state}</PageContainer> : state
 }

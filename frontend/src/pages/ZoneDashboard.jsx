@@ -24,14 +24,14 @@ export function ZoneDashboard() {
           <SectionHeader title={title} actions={<span className="symbol"><Icon aria-hidden="true" /></span>} />
           <dl className="status-metrics">{lifecycle.map((status) => <div key={status}><dt>{status}</dt><dd>{data[kind][status]}</dd></div>)}</dl>
           {kind === 'units' && <p className="muted">{data.blocked_active_units} active Units blocked by their parent Cluster.</p>}
-          <div className="actions"><Button to={`/${kind}`} tone="secondary">View {title}</Button><Button to={`/${kind}/new`} icon={Plus}>Create {title.slice(0, -1)}</Button></div>
+          <div className="actions"><Button to={kind === 'clusters' ? '/organizations' : '/organizations?section=units'} tone="secondary">View {title}</Button><Button to={`/${kind}/new`} icon={Plus}>Create {title.slice(0, -1)}</Button></div>
         </Card>
       ))}
     </div>
     <DashboardPerformance zone performance={data.performance} />
     <DashboardAnnouncements rows={data.announcements} />
     <Card className="stack">
-      <SectionHeader title="Accounts by role" actions={<Button to="/accounts" tone="secondary">Manage accounts</Button>} />
+      <SectionHeader title="Accounts by role" actions={<Button to="/organizations?section=accounts" tone="secondary">Manage accounts</Button>} />
       <div className="role-metrics">{Object.entries(roleNames).map(([role, label]) => <section key={role}>
         <h3>{label}</h3><dl className="status-metrics">
           {['total', 'active', 'suspended'].map((status) => <div key={status}><dt>{status}</dt><dd>{data.accounts[role]?.[status] ?? 0}</dd></div>)}
