@@ -1,16 +1,12 @@
-from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import serializers
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.account_views import locked_zone_actor
 from accounts.models import User
-from accounts.permissions import PortalAccess, ZoneAccess
-from accounts.security import audit
+from accounts.permissions import PortalAccess
 from activities.services import activity_queryset
 from organizations.views import paginate
 from reviews.points import ledger_for
@@ -19,11 +15,10 @@ from zone_events.services import visible_events
 
 from .announcements import visible_announcements
 from .delivery import scope_for
-from .models import Notification, ReminderRule
-from .reminders import DEFAULTS, LABELS, rules
+from .models import Notification
 
 
-CATEGORIES = ("event", "activity", "review", "points", "announcement", "committee", "reminder")
+CATEGORIES = ("event", "activity", "review", "points", "announcement", "reminder")
 
 
 def inbox(user):
@@ -33,7 +28,9 @@ def inbox(user):
     )
     return Notification.objects.filter(account=user, scope=scope_for(user), visible_at__lte=now).filter(
         Q(expires_at__isnull=True) | Q(expires_at__gt=now)
-    ).exclude(Exists(closed_or_archived), category="reminder", resource="event")
+    ).exclude(Q(category="committee") | Q(resource="committee")).exclude(
+        Exists(closed_or_archived), category="reminder", resource="event"
+    )
 
 
 def row(item):
@@ -79,8 +76,6 @@ def destination(user, item):
         return f"/{'points' if zone else 'my-points'}?transaction={pk}"
     if item.resource == "announcement" and visible_announcements(user).filter(pk=pk).exists():
         return f"/announcements/{pk}"
-    if item.resource == "committee":
-        return "/committees/terms" if zone else "/committees"
 
 
 class ReadNotice(APIView):
@@ -100,28 +95,3 @@ class ReadAll(APIView):
         return Response({"changed": changed})
 
 
-class RuleInput(serializers.Serializer):
-    enabled = serializers.BooleanField()
-    offsets = serializers.ListField(child=serializers.IntegerField(min_value=0, max_value=90), min_length=1, max_length=12)
-
-
-class ReminderSettings(APIView):
-    permission_classes = [ZoneAccess]
-
-    def get(self, request):
-        return Response({"rules": rules(), "labels": LABELS})
-
-    @transaction.atomic
-    def put(self, request):
-        actor = locked_zone_actor(request.user)
-        if not isinstance(request.data, dict) or set(request.data) != set(DEFAULTS):
-            raise ValidationError({"detail": "Provide all five reminder rules."})
-        for kind, values in request.data.items():
-            form = RuleInput(data=values)
-            form.is_valid(raise_exception=True)
-            spec = dict(form.validated_data)
-            spec["offsets"] = sorted(set(spec["offsets"]), reverse=True)
-            ReminderRule.objects.update_or_create(kind=kind, defaults=spec)
-        audit("zone.reminders_updated", actor=actor, subject_type="zone", subject_id=actor.zone_id,
-              subject_label="Reminder settings")
-        return self.get(request)

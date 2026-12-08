@@ -1,8 +1,7 @@
 from rest_framework import serializers
 
 from activities.serializers import EditDraftInput, VersionInput
-from activity_config.serializers import MAX_POINTS
-from committees.serializers import StrictInput
+from config.inputs import StrictInput
 
 from .models import ReviewAction
 
@@ -17,7 +16,7 @@ class ReviewPreviewInput(VersionInput):
     remarks = serializers.CharField(max_length=4000, allow_blank=True, default="")
     internal_notes = serializers.CharField(max_length=4000, allow_blank=True, default="")
     correction_date = serializers.DateField(required=False, allow_null=True)
-    points = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=0, max_value=MAX_POINTS,
+    points = serializers.DecimalField(max_digits=11, decimal_places=2, min_value=0,
                                       required=False, allow_null=True)
 
     def validate(self, values):
@@ -36,7 +35,7 @@ class ConfirmInput(StrictInput, serializers.Serializer):
 
 
 class CorrectionInput(EditDraftInput):
-    wing = category = term = reporting_period = None
+    wing = None
 
 
 class AdjustmentInput(StrictInput, serializers.Serializer):
@@ -44,17 +43,15 @@ class AdjustmentInput(StrictInput, serializers.Serializer):
     organization_type = serializers.ChoiceField(choices=("cluster", "unit"))
     organization = identifier()
     amount = serializers.DecimalField(max_digits=9, decimal_places=2)
-    term = identifier()
-    reporting_period = identifier()
+    reporting_year = identifier()
     wing = identifier()
-    category = identifier()
     activity = identifier()
     original = identifier()
     reason = serializers.CharField(max_length=4000)
 
     def get_fields(self):
         fields = super().get_fields()
-        for key in ("wing", "category", "activity", "original"):
+        for key in ("wing", "reporting_year", "activity", "original"):
             fields[key].required = False
         return fields
 

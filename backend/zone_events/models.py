@@ -1,10 +1,16 @@
+from uuid import uuid4
+
 from django.conf import settings
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
 
-from committees.storage import member_photo_storage
+from config.private_media import private_media_storage
 from organizations.models import TimestampedRecord
+
+
+def event_reference():
+    return f"EVT-{uuid4().hex[:24].upper()}"
 
 
 class EventStatus(models.TextChoices):
@@ -17,31 +23,22 @@ class EventStatus(models.TextChoices):
 
 class Event(TimestampedRecord):
     title = models.CharField(max_length=150)
-    reference_code = models.SlugField(max_length=40, unique=True)
-    summary = models.CharField(max_length=500, blank=True)
+    reference_code = models.SlugField(max_length=40, unique=True, default=event_reference, editable=False)
     description = models.TextField()
-    instructions = models.TextField(blank=True)
-    guidelines = models.TextField(blank=True)
     venue = models.CharField(max_length=180, blank=True)
-    organizer = models.CharField(max_length=150, blank=True)
-    contact = models.CharField(max_length=180, blank=True)
     wing = models.ForeignKey("organizations.Wing", on_delete=models.PROTECT, null=True, blank=True)
-    category = models.ForeignKey("activity_config.EventCategory", on_delete=models.PROTECT)
-    term = models.ForeignKey("organizations.CommitteeTerm", on_delete=models.PROTECT)
-    reporting_period = models.ForeignKey("activity_config.ReportingPeriod", on_delete=models.PROTECT, null=True, blank=True)
+    reporting_year = models.ForeignKey("organizations.ReportingYear", on_delete=models.PROTECT, null=True, blank=True)
+    default_points = models.DecimalField(max_digits=11, decimal_places=2, null=True, blank=True)
     start_at = models.DateTimeField()
     end_at = models.DateTimeField()
     submission_opens_at = models.DateTimeField()
     deadline_at = models.DateTimeField()
     scheduled_at = models.DateTimeField(null=True, blank=True)
-    featured = models.BooleanField(default=False)
     references = models.JSONField(default=list, blank=True)
     target_type = models.CharField(max_length=7, default="both")
     target_mode = models.CharField(max_length=8, default="all")
     cluster_ids = models.JSONField(default=list, blank=True)
     unit_ids = models.JSONField(default=list, blank=True)
-    scoring_override = models.JSONField(null=True, blank=True)
-    submission_override = models.JSONField(null=True, blank=True)
     scoring_snapshot = models.JSONField(null=True, blank=True)
     submission_snapshot = models.JSONField(null=True, blank=True)
     classification_snapshot = models.JSONField(null=True, blank=True)
@@ -58,6 +55,10 @@ class Event(TimestampedRecord):
             models.Index(fields=("status", "deadline_at"), name="event_status_deadline_idx"),
         ]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(default_points__isnull=True) | models.Q(default_points__gte=0),
+                name="event_default_points_nonnegative",
+            ),
             models.UniqueConstraint(Lower("reference_code"), name="event_reference_ci_unique"),
             models.CheckConstraint(condition=models.Q(status__in=EventStatus.values), name="event_valid_status"),
             models.CheckConstraint(condition=models.Q(target_type__in=("cluster", "unit", "both")), name="event_valid_target"),
@@ -143,8 +144,8 @@ class AssetKind(models.TextChoices):
 class EventAsset(TimestampedRecord):
     event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name="assets")
     kind = models.CharField(max_length=8, choices=AssetKind.choices)
-    file = models.FileField(storage=member_photo_storage, upload_to="events/files/")
-    thumbnail = models.FileField(storage=member_photo_storage, upload_to="events/thumbnails/", blank=True)
+    file = models.FileField(storage=private_media_storage, upload_to="events/files/")
+    thumbnail = models.FileField(storage=private_media_storage, upload_to="events/thumbnails/", blank=True)
     title = models.CharField(max_length=150, blank=True)
     caption = models.CharField(max_length=500, blank=True)
     display_order = models.PositiveIntegerField(default=0)

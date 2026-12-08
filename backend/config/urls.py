@@ -10,7 +10,6 @@ urlpatterns = [
     path("api/health/", health, name="api-health"),
     path("api/", include("accounts.urls")),
     path("api/", include("organizations.urls")),
-    path("api/committees/", include("committees.urls")),
     path("api/activity-config/", include("activity_config.urls")),
     path("api/events/", include("zone_events.urls")),
     path("api/points/", include("reviews.points_urls")),

@@ -3,7 +3,7 @@ from django.db import transaction
 from django.http import Http404
 from rest_framework.exceptions import ValidationError
 
-from committees.storage import cleanup_private_files as cleanup_files, private_file_response
+from config.private_media import cleanup_private_files as cleanup_files, private_file_response
 from zone_events.media import prepare_attachment
 
 from .models import MediaKind

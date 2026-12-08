@@ -19,11 +19,10 @@ from accounts.account_views import locked_zone_actor
 from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess, ZoneAccess
 from activities.eligibility import pending_assignments
-from activity_config.models import EventCategory, ReportingPeriod
 from activity_config.services import ELIGIBILITY_TYPES, eligible_querysets
-from committees.storage import cleanup_private_files, private_file_response
-from committees.views import optional_id
-from organizations.models import CommitteeTerm, Wing
+from config.private_media import cleanup_private_files, private_file_response
+from config.inputs import optional_id
+from organizations.models import ReportingYear, Wing, WingStatus
 from organizations.views import activity_row, paginate
 
 from .media import prepare_attachment
@@ -36,7 +35,7 @@ from .serializers import (
 )
 from .services import (
     audit_changes, audit_event, classification_snapshot, create_assignments, editable_values, event_zone, preview_publication,
-    recipient_plan, store_event, targets, validate_classification_dates, visible_events, zone_timezone,
+    recipient_plan, store_event, targets, visible_events, zone_timezone,
 )
 
 
@@ -65,10 +64,9 @@ class EventOptions(ZoneEventView):
     def get(self, request):
         return Response({
             "timezone": zone_timezone().key,
-            "terms": list(CommitteeTerm.objects.values("id", "name", "start_date", "end_date", "status")),
-            "periods": list(ReportingPeriod.objects.values("id", "name", "term_id", "start_date", "end_date", "status")),
-            "wings": list(Wing.objects.values("id", "name", "is_active")),
-            "categories": list(EventCategory.objects.values("id", "name", "status")),
+            "years": list(ReportingYear.objects.values("id", "name", "start_date", "end_date")),
+            "wings": [{**row, "is_active": row["status"] == WingStatus.ACTIVE}
+                      for row in Wing.objects.values("id", "name", "status")],
         })
 
 
@@ -96,11 +94,14 @@ class EligibleOrganizations(ZoneEventView):
 def filter_events(queryset, params, *, zone, now):
     search = params.get("search", "").strip()[:150]
     if search:
-        queryset = queryset.filter(Q(title__icontains=search) | Q(reference_code__icontains=search) | Q(summary__icontains=search))
-    for field in ("wing", "category", "term", "reporting_period"):
+        queryset = queryset.filter(Q(title__icontains=search) | Q(reference_code__icontains=search) | Q(description__icontains=search))
+    for field in ("wing", "reporting_year"):
         raw = params.get(field)
         if field == "wing" and raw == "general":
             queryset = queryset.filter(wing__isnull=True)
+            continue
+        if field == "reporting_year" and raw == "unassigned":
+            queryset = queryset.filter(reporting_year__isnull=True)
             continue
         value = optional_id(raw, field)
         if value is not None:
@@ -214,7 +215,7 @@ class Publication(ZoneEventView):
         event.status = EventStatus.PUBLISHED
         create_assignments(event, querysets, actor, now)
         event.save(update_fields=("published_at", "visible_at", "publication_timezone", "scoring_snapshot",
-                                  "submission_snapshot", "classification_snapshot", "status", "updated_at"))
+                                  "submission_snapshot", "classification_snapshot", "reporting_year", "status", "updated_at"))
         audit_event(actor, "published", event, from_status=EventStatus.DRAFT, to_status=EventStatus.PUBLISHED,
                     recipients=preview["counts"], visible_at=event.visible_at.isoformat())
         return Response(render_event(event, actor, detail=True))
@@ -277,10 +278,7 @@ class DuplicateEvent(ZoneEventView):
         supplied = DuplicateInput(data=request.data)
         supplied.is_valid(raise_exception=True)
         fields = {**editable_values(source), **supplied.validated_data, "scheduled_at": None}
-        # A duplicate may keep historical configuration as a draft, but its linked dates must still fit.
-        record = Event(**fields, duplicated_from=source)
-        validate_classification_dates(record, zone_timezone())
-        record.save()
+        record = store_event(fields, Event(duplicated_from=source))
         EventAsset.objects.bulk_create([
             EventAsset(event=record, kind=asset.kind, file=asset.file.name, thumbnail=asset.thumbnail.name,
                        title=asset.title, caption=asset.caption, display_order=asset.display_order, zone_only=asset.zone_only)

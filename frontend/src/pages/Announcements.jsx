@@ -103,7 +103,7 @@ function AnnouncementRows({ result, zone = false, compact = false }) {
   if (!rows.length) return <EmptyState title="No announcements" />
   return <div className="stack">{rows.map((item) => <Card className="stack" key={item.id}>
     <SectionHeader title={item.title} description={item.visible_at ? formatActivityTime(item.visible_at, timezone) : null}
-      actions={<>{item.featured && <Badge>Featured</Badge>}{item.priority !== 'normal' && <Badge tone="warning">{item.priority}</Badge>}
+      actions={<>
         {zone && <Badge>{item.status}</Badge>}</>} />
     <div><Button tone="secondary" to={link(item.id)}>Open announcement</Button></div>
   </Card>)}</div>
@@ -215,8 +215,8 @@ export function AnnouncementFormPage() {
 
 function announcementFields(initial, audience, timezone) {
   return {
-    title: initial?.title || '', message: initial?.message || '', priority: initial?.priority || 'normal',
-    featured: initial?.featured || false, ...audience, references: initial?.references || [],
+    title: initial?.title || '', message: initial?.message || '',
+    ...audience, references: initial?.references || [],
     scheduled_at: initial?.scheduled_at ? localDateTime(initial.scheduled_at, timezone) : '',
     expires_at: initial?.expires_at ? localDateTime(initial.expires_at, timezone) : '',
   }
@@ -401,9 +401,6 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
         <RichTextField label="Message" required maxLength={16000} value={form.message}
           onChange={(event) => change('message', event.target.value)} />
         <div className="form-grid">
-          <Select label="Priority" value={form.priority} onChange={(event) => change('priority', event.target.value)}>
-            {['normal', 'high', 'urgent'].map((key) => <option key={key}>{key}</option>)}</Select>
-          <Checkbox label="Featured" checked={form.featured} onChange={(event) => change('featured', event.target.checked)} />
           <DateTimeInput label={`Scheduled visibility (${timezone})`} value={form.scheduled_at} onChange={(event) => change('scheduled_at', event.target.value)} />
           <DateTimeInput label={`Expires (${timezone})`} value={form.expires_at} onChange={(event) => change('expires_at', event.target.value)} />
           <Select label="Organization type" value={form.target_type} onChange={(event) => change('target_type', event.target.value)}>

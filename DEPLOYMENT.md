@@ -34,11 +34,13 @@ The paid Render pre-deploy step applies migrations with the direct Neon URL befo
 Open a private **Shell** on the deployed Web Service. From its backend/ root, provision a new database once:
 
 ```sh
-DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py provision_zone --name "SKSSF Munderi Zone" --code MUNDERI
+DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py provision_zone --name "SKSSF Munderi Zone"
 DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py provision_zone_admin --initial --username YOUR_ADMIN_USERNAME
 ```
 
 Replace the username. Keep the one-time password in the private terminal and change it at sign-in. Do not put provisioning in a build step or paste credentials into deployment logs. On an existing provisioned database, skip these commands.
+
+For a later Phase M2 cutover, use a verified matched database and disk backup and place the application in maintenance and pause the reminder schedule for the entire migration graph. Rehearse on an isolated restore first. Review the reporting-year exceptions and rollback limits in planning/M2_IMPLEMENTATION_SUMMARY.md. Work that cannot be mapped safely remains visible as unassigned. A new deployment needs a Zone-defined reporting year before publishing events or finalizing independent activities.
 
 ## 4. Deploy Vercel and finish the proxy setup
 
@@ -54,7 +56,7 @@ Browser requests use the same Vercel origin for /api/, /admin/ and Django /stati
 
 ## 5. Keep media on the disk
 
-Attach the disk to the Web Service at /var/data. The default directories are /var/data/media for logos and /var/data/private-media for private assets. Gunicorn refuses to start unless that mount exists and is writable. Leave the default storage paths in place. Django still validates and streams files through permission-checked endpoints. Keep the disk and its backups private. When importing old data, copy both upload trees to their corresponding directories with the original relative paths in addition to transferring the database. A Neon-only restore cannot recover uploads. Plan separate backups for the database and disk and monitor free space.
+Attach the disk to the Web Service at /var/data. The default directories are /var/data/media for retained legacy files and /var/data/private-media for private assets. Gunicorn refuses to start unless that mount exists and is writable. Leave the default storage paths in place. Django still validates and streams files through permission-checked endpoints. Keep the disk and its backups private. When importing old data, copy both upload trees to their corresponding directories with the original relative paths in addition to transferring the database. A Neon-only restore cannot recover uploads. Plan separate backups for the database and disk and monitor free space.
 
 A Render disk is available only on a paid Web Service and to one service instance. The disk is not mounted in builds, pre-deploy commands, one-off jobs or cron services. Deploys with a disk can briefly interrupt requests. The free Web Service has an ephemeral filesystem and cannot run this media configuration. [Render persistent disks](https://render.com/docs/disks) · [Render free-plan limits](https://render.com/docs/free)
 

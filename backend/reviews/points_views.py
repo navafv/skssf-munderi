@@ -13,9 +13,8 @@ from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from activities.models import Activity, SubmissionStatus
 from activities.services import DraftConflict
-from activity_config.models import EventCategory, ReportingPeriod
-from committees.views import optional_id
-from organizations.models import Cluster, CommitteeTerm, Unit, Wing
+from config.inputs import optional_id
+from organizations.models import Cluster, ReportingYear, Unit, Wing
 from organizations.views import paginate
 from zone_events.models import Event
 from zone_events.services import zone_timezone
@@ -32,11 +31,9 @@ LOOKUPS = {
     "clusters": (Cluster, "cluster_id", "name"),
     "units": (Unit, "unit_id", "name"),
     "wings": (Wing, "wing_id", "name"),
-    "categories": (EventCategory, "category_id", "name"),
     "activities": (Activity, "activity_id", "reference_code"),
     "events": (Event, "event_id", "title"),
-    "terms": (CommitteeTerm, "term_id", "name"),
-    "periods": (ReportingPeriod, "reporting_period_id", "name"),
+    "years": (ReportingYear, "reporting_year_id", "name"),
 }
 
 
@@ -50,8 +47,8 @@ def serialize_row(row, zone):
         "activity": row.activity_id, "activity_reference": row.activity.reference_code if row.activity_id else None,
         "event": row.event_id, "event_title": row.event.title if row.event_id else None,
         "revision": row.revision.number if row.revision_id else None,
-        "wing": row.wing.name if row.wing_id else None, "category": row.category.name if row.category_id else None,
-        "term": row.term.name, "reporting_period": row.reporting_period.name if row.reporting_period_id else None,
+        "wing": row.wing.name if row.wing_id else None,
+        "reporting_year": row.reporting_year.name if row.reporting_year_id else None,
         "original": row.original_id, "original_reference": row.original.reference if row.original_id else None,
         "reversed": row.is_reversed,
     }
@@ -73,13 +70,15 @@ def filtered_ledger(request):
         if kind not in PointsKind.values:
             raise ValidationError({"kind": "Select a valid transaction type."})
         rows = rows.filter(kind=kind)
-    for key in ("wing", "category", "activity", "term", "reporting_period", "event", "cluster", "unit", "transaction"):
+    for key in ("wing", "activity", "reporting_year", "event", "cluster", "unit", "transaction"):
         value = params.get(key)
         if value:
             if key in {"cluster", "unit"} and request.user.role != User.Role.ZONE:
                 raise NotFound()
             if key == "wing" and value == "general":
                 rows = rows.filter(wing__isnull=True)
+            elif key == "reporting_year" and value == "unassigned":
+                rows = rows.filter(reporting_year__isnull=True)
             else:
                 rows = rows.filter(**{("pk" if key == "transaction" else f"{key}_id"): optional_id(value, key)})
     org_type = params.get("organization_type")
@@ -111,7 +110,7 @@ class Ledger(APIView):
                 selected = get_object_or_404(KINDS[kind], pk=optional_id(pk, kind))
                 owner = {"name": selected.name, "code": selected.code, "kind": kind}
         reversals = PointsTransaction.objects.filter(kind=PointsKind.REVERSAL, original_id=OuterRef("pk"))
-        rows = rows.select_related("activity", "revision", "event", "wing", "category", "term", "reporting_period", "actor", "original")
+        rows = rows.select_related("activity", "revision", "event", "wing", "reporting_year", "actor", "original")
         rows = rows.annotate(is_reversed=Exists(reversals)).order_by(sort, "-pk")
         response = paginate(self, request, rows, lambda page: [
             serialize_row(row, request.user.role == User.Role.ZONE) for row in page
@@ -139,8 +138,6 @@ class Options(APIView):
             if selected and selected != key:
                 continue
             rows = model.objects.all() if editor else model.objects.filter(pk__in=ledger.values(field))
-            if key == "periods" and request.query_params.get("term"):
-                rows = rows.filter(term_id=optional_id(request.query_params["term"], "term"))
             match = Q(**{f"{label}__icontains": search})
             fields = [label]
             if key == "activities":
@@ -150,8 +147,6 @@ class Options(APIView):
                 if editor and request.query_params.get("organization_type") in KINDS and request.query_params.get("organization"):
                     kind = request.query_params["organization_type"]
                     rows = rows.filter(**{f"{kind}_id": optional_id(request.query_params["organization"], "organization")})
-            if key == "periods":
-                fields.append("term_id")
             values = list(rows.filter(match).order_by(label, "pk").values("id", *fields)[:41])
             result[key] = [{**row, "name": f"{row[label]} · {row['title']}" if key == "activities" and row["title"] else row[label]}
                            for row in values[:40]]
@@ -164,35 +159,34 @@ def adjustment_plan(values):
     model = KINDS[kind]
     organizations = model.objects.select_related("cluster") if kind == "unit" else model.objects.all()
     owner = get_object_or_404(organizations, pk=values["organization"])
-    period = get_object_or_404(ReportingPeriod.objects.select_related("term"), pk=values["reporting_period"], term_id=values["term"])
-    if period.start_date < period.term.start_date or period.end_date > period.term.end_date:
-        raise ValidationError({"reporting_period": "The reporting period must fall within its committee term."})
+    year_id = values.get("reporting_year")
+    if year_id is not None:
+        get_object_or_404(ReportingYear, pk=year_id)
+    if not values.get("activity") and year_id is None:
+        raise ValidationError({"reporting_year": "Choose a reporting year for a standalone adjustment."})
     parent = owner.cluster if kind == "unit" else None
     dimensions = {
         "cluster_id": owner.pk if kind == "cluster" else None, "unit_id": owner.pk if kind == "unit" else None,
         "parent_cluster_id": parent.pk if parent else None,
         "owner_label": owner.name, "owner_code": owner.code, "parent_label": parent.name if parent else "",
-        "term_id": period.term_id, "reporting_period_id": period.pk,
-        "wing_id": values.get("wing"), "category_id": values.get("category"), "activity_id": values.get("activity"),
+        "reporting_year_id": year_id, "wing_id": values.get("wing"), "activity_id": values.get("activity"),
     }
     if dimensions["activity_id"]:
         activity = get_object_or_404(Activity.objects.exclude(status=SubmissionStatus.DRAFT), pk=dimensions["activity_id"],
                                      **{f"{kind}_id": owner.pk})
         frozen = award_dimensions(activity)
-        for field in ("wing_id", "category_id"):
+        for field in ("wing_id", "reporting_year_id"):
             if dimensions[field] is None:
                 dimensions[field] = frozen[field]
         validate_related(dimensions, frozen, "activity")
         dimensions = frozen
     if dimensions["wing_id"]:
         get_object_or_404(Wing, pk=dimensions["wing_id"])
-    if dimensions["category_id"]:
-        get_object_or_404(EventCategory, pk=dimensions["category_id"])
     original = None
     if values.get("original"):
         original = get_object_or_404(PointsTransaction.objects.exclude(kind=PointsKind.REVERSAL), pk=values["original"])
         identity = {key: getattr(original, key) for key in
-                    ("cluster_id", "unit_id", "activity_id", "term_id", "reporting_period_id", "wing_id", "category_id")}
+                    ("cluster_id", "unit_id", "activity_id", "reporting_year_id", "wing_id")}
         validate_related(dimensions, identity, "original")
     return {
         **dimensions, "original": original, "amount": values["amount"],
@@ -220,7 +214,7 @@ def fingerprint_for(data, original):
 
 
 def preview_dimensions(plan):
-    fields = ("owner_label", "owner_code", "parent_cluster_id", "parent_label", "activity_id", "revision_id", "amount")
+    fields = ("owner_label", "owner_code", "parent_cluster_id", "parent_label", "activity_id", "revision_id", "reporting_year_id", "amount")
     return {field: str(plan.get(field) or "") for field in fields}
 
 
@@ -235,7 +229,9 @@ def preview_adjustment(request, original=None):
     plan = reversal_plan(original) if original is not None else adjustment_plan(values)
     balance = organization_balance(plan)
     payload = {"inputs": inputs.data, "original": original, "balance": str(balance), "dimensions": preview_dimensions(plan)}
+    year_name = ReportingYear.objects.filter(pk=plan["reporting_year_id"]).values_list("name", flat=True).first()
     return Response({
+        "reporting_year": year_name,
         "token": signed_preview("reviews.points", request.user, payload),
         "balance": str(balance), "amount": str(plan["amount"]), "resulting_balance": str(balance + plan["amount"]),
         "organization": plan["owner_label"], "organization_code": plan["owner_code"], "reason": values["reason"],

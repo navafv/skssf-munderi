@@ -32,7 +32,7 @@ export function EventDirectoryCard({ event, assigned = false }) {
     dateLabel={formatActivityTime(event.start_at, event.timezone)} status={<EventStatus {...{ event }} />}
     image={event.cover ? { src: event.cover.thumbnail || event.cover.url, alt: event.cover.caption || `${event.title} cover` } : null}
     action={<div className="stack">
-      <div className="actions"><Badge>{event.category_name}</Badge>{(event.wing_name || assigned) && <Badge>{event.wing_name || 'General'}</Badge>}
+      <div className="actions">{(event.wing_name || assigned) && <Badge>{event.wing_name || 'General'}</Badge>}
         {event.maximum_points != null && <Badge>Max {event.maximum_points} points</Badge>}</div>
       {assigned && event.end_at !== event.start_at && <p className="muted">Ends {formatActivityTime(event.end_at, event.timezone)}</p>}
       <Deadline {...{ event, assigned }} />
@@ -84,9 +84,7 @@ function EventDirectory({ assigned, options, view }) {
   const link = (id) => eventLink(id, '', assigned)
   const references = [
     ['wing', 'Wing', 'wings', <option key="general" value="general">General activity</option>],
-    ['category', 'Category', 'categories'],
-    ['term', 'Committee term', 'terms'],
-    ['reporting_period', 'Reporting period', 'periods'],
+    ['reporting_year', 'Reporting year', 'years', <option key="unassigned" value="unassigned">Unassigned</option>],
   ]
   const columns = [
     { key: 'title', label: 'Event', rowHeader: true, render: (row) => <>
@@ -96,7 +94,6 @@ function EventDirectory({ assigned, options, view }) {
       </Button>
       <small>{row.reference_code}{assigned && row.summary ? ` · ${row.summary}` : ''}</small>
     </> },
-    { key: 'category_name', label: 'Category' },
     { key: 'wing_name', label: 'Wing', render: (row) => row.wing_name || 'General' },
     { key: 'start_at', label: assigned ? 'Event dates' : 'Starts', render: (row) => <>
       {formatActivityTime(row.start_at, row.timezone)}
@@ -152,8 +149,7 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const monthPattern = /^(19[0-9]{2}|[2-9][0-9]{3})-(0[1-9]|1[0-2])$/u
 const markerLabels = { event: 'Event date', opens: 'Submissions open', due: 'Submission deadline' }
 const calendarCategories = {
-  events: 'Event dates', corrections: 'Correction deadlines', terms: 'Committee terms',
-  periods: 'Reporting periods', announcements: 'Announcements',
+  events: 'Event dates', corrections: 'Correction deadlines', announcements: 'Announcements',
 }
 
 function calendarMarkers(events, day, timezone) {

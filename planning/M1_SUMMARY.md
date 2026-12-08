@@ -39,3 +39,7 @@ M2 is ready for design review. Select the database strategy, agree annual mappin
 - Historical ranking uses creation cutoff and can include suspended or archived organizations because historical effective eligibility cannot be reconstructed. Older Unit assignment parent FK can be unset. See backend/reviews/rankings.py and backend/zone_events/migrations/0002_assignment_parent.py.
 - Report files use shared data definitions. The source has bundled Noto Sans Malayalam and shaping support, with export audit and scope checks. See backend/portal_updates/{reports,exporters,pdf_text}.py.
 - PWA caches an allowlisted offline shell and uses network for private namespaces. The route and asset allowlists mention old paths and theme.js. See frontend/{pwa.build.js,service-worker.js,vercel.json}.
+
+## M2 implementation record
+
+See M2_IMPLEMENTATION_SUMMARY.md and the **M2 status** tabs in the updated workbooks for the implemented inventory, the forward migration graph and the remaining approval/verification items. The proposed M1 counts above remain design estimates.

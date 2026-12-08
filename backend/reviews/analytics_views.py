@@ -7,8 +7,7 @@ from rest_framework.views import APIView
 
 from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
-from committees.views import optional_id
-from organizations.logos import logo_response
+from config.inputs import optional_id
 from zone_events.models import Event, EventStatus
 from zone_events.services import zone_timezone
 
@@ -41,14 +40,6 @@ class Rankings(APIView):
                          "previous": page > 1, "next": page * 20 < count, "rank_scope": scope})
 
 
-class RankingLogo(APIView):
-    permission_classes = [PortalAccess]
-
-    def get(self, request, kind, pk):
-        kind = organization_kind(request.user, kind)
-        return logo_response(get_object_or_404(ORGS[kind], pk=pk))
-
-
 class Options(APIView):
     permission_classes = [PortalAccess]
 
@@ -61,16 +52,13 @@ class Options(APIView):
         selected = params.get("filter")
         if selected and selected not in sources:
             raise ValidationError({"filter": "Select a valid choice type."})
-        if term := optional_id(params.get("term"), "term"):
-            sources["reporting_period"] = sources["reporting_period"].filter(term_id=term)
         result, more = {}, {}
         for key, rows in sources.items():
             if selected and key != selected:
                 continue
             label = "title" if key == "event" else "name"
-            fields = ("term_id",) if key == "reporting_period" else ()
             rows = list(rows.filter(**{f"{label}__icontains": params.get("search", "").strip()[:150]})
-                        .order_by(label, "pk").values("id", label, *fields)[:41])
+                        .order_by(label, "pk").values("id", label)[:41])
             result[key] = [{**row, "name": row[label]} for row in rows[:40]]
             more[key] = len(rows) > 40
         return Response({**result, "more": more})
@@ -148,8 +136,7 @@ class Performance(APIView):
             activities = apply_scope(submissions(actor).filter(**values), scope)
             result["trend"] = trend(rows, points, activities, tz, granularity, dates, now)
         if not dashboard:
-            result.update(categories=breakdown(rows, points, "category"),
-                          recent=recent_approvals(rows) if scope[1] and scope[0] != "parent" else [])
+            result["recent"] = recent_approvals(rows) if scope[1] and scope[0] != "parent" else []
         if dashboard and zone:
             events = Event.objects.filter(status=EventStatus.PUBLISHED, visible_at__lte=now)
             result["events"] = events.aggregate(published=Count("pk"),

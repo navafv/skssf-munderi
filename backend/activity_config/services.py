@@ -1,12 +1,8 @@
-from copy import deepcopy
-
-from django.db.models import OuterRef, Q, Subquery
 from rest_framework.exceptions import ValidationError
 
 from organizations.models import Cluster, OrganizationStatus, Unit
 
-from .models import ActivityType, CategoryStatus, Policy, PolicyKind, PolicyRevision
-from .serializers import ScoringSettings, SubmissionSettings
+from .models import ActivityType
 
 ELIGIBILITY_TYPES = ("cluster", "unit", "both")
 TARGET_MODES = ("all", "selected")
@@ -48,74 +44,26 @@ def resolve_eligibility(eligibility, mode, *, cluster_ids=(), unit_ids=()):
     return resolved
 
 
-def with_current_revision(queryset):
-    latest = PolicyRevision.objects.filter(policy_id=OuterRef("pk")).order_by("-version")
-    return queryset.annotate(
-        revision_id=Subquery(latest.values("id")[:1]),
-        current_name=Subquery(latest.values("name")[:1]),
-        current_active=Subquery(latest.values("is_active")[:1]),
-    )
-
-
-def effective_submission_settings(activity_type, values):
-    if activity_type == ActivityType.INDEPENDENT:
-        return {key: value for key, value in values.items() if key not in {"late_policy", "grace_days"}}
-    return values
-
-
-def validated_settings(kind, activity_type, values):
-    serializer_cls = ScoringSettings if kind == PolicyKind.SCORING else SubmissionSettings
-    if kind == PolicyKind.SUBMISSION:
-        values = effective_submission_settings(activity_type, values)
-    serializer = serializer_cls(data=values, context={"activity_type": activity_type})
-    if not serializer.is_valid():
-        raise ValidationError({"settings": serializer.errors})
-    return dict(serializer.data)
-
-
-def resolve_scoring(activity_type, *, wing_id=None, category_id=None):
-    """Resolve wing, then category, then general, using only current active revisions."""
-    if activity_type not in ActivityType.values:
-        raise ValidationError({"activity_type": "Select an activity type."})
-    candidates = Q(wing__isnull=True, category__isnull=True)
-    precedence = []
-    if wing_id is not None:
-        candidates |= Q(wing_id=wing_id, wing__is_active=True)
-        precedence.append(("wing", wing_id))
-    if category_id is not None:
-        candidates |= Q(category_id=category_id, category__status=CategoryStatus.ACTIVE)
-        precedence.append(("category", category_id))
-    precedence.append(("general", None))
-    policies = list(with_current_revision(Policy.objects.filter(
-        candidates, kind=PolicyKind.SCORING, activity_type=activity_type,
-    )).filter(current_active=True))
-    indexed = {
-        ("wing", row.wing_id) if row.wing_id else
-        ("category", row.category_id) if row.category_id else ("general", None): row.revision_id
-        for row in policies
+def standard_submission(activity_type):
+    settings = {
+        "require_title": True,
+        "require_description": True,
+        "require_activity_date": True,
+        "max_photos": 10,
+        "max_attachments": 5,
+        "max_photo_mb": 2,
+        "max_attachment_mb": 2,
+        "allow_corrections": True,
+        "allow_resubmission": True,
     }
-    chosen = next((indexed[key] for key in precedence if key in indexed), None)
-    return PolicyRevision.objects.filter(pk=chosen).first() if chosen is not None else None
+    if activity_type == ActivityType.ASSIGNED:
+        settings["late_policy"] = "reject"
+    return {"source": "standard", "name": "Standard submission requirements", "settings": settings}
 
 
-def resolve_submission(activity_type):
-    if activity_type not in ActivityType.values:
-        raise ValidationError({"activity_type": "Select an activity type."})
-    current = PolicyRevision.objects.filter(policy__kind=PolicyKind.SUBMISSION, policy__activity_type=activity_type).first()
-    return current if current and current.is_active else None
-
-
-def policy_snapshot(revision):
-    """Build a detached payload to persist at future publication or approval."""
-    if revision is None:
-        return None
-    policy = revision.policy
-    values = revision.settings
-    if policy.kind == PolicyKind.SUBMISSION:
-        values = effective_submission_settings(policy.activity_type, values)
-    return {
-        "policy_id": policy.pk, "revision_id": revision.pk, "version": revision.version,
-        "kind": policy.kind, "activity_type": policy.activity_type, "name": revision.name,
-        "wing_id": policy.wing_id, "category_id": policy.category_id,
-        "settings": deepcopy(values),
-    }
+def reviewer_scoring(default_points=None):
+    return {"source": "reviewer_award", "name": "Reviewer award", "settings": {
+        "eligible": True, "mode": "reviewer", "default_points": (
+            str(default_points) if default_points is not None else None
+        ),
+    }}

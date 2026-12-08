@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
-from committees.storage import PRIVATE_REFERENCES, cleanup_private_files, member_photo_storage, referenced_paths
+from config.private_media import PRIVATE_REFERENCES, cleanup_private_files, private_media_storage, referenced_paths
 from organizations.models import Zone
 
 
@@ -19,7 +19,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         Zone.objects.select_for_update().filter(singleton=True).first()
-        storage = member_photo_storage()
+        storage = private_media_storage()
         cutoff = timezone.now() - timedelta(hours=24)
         count = 0
         for directory in PRIVATE_REFERENCES:

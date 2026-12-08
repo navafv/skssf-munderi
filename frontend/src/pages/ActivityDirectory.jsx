@@ -11,8 +11,7 @@ import { useData } from '../lib/useData'
 import { OptionList } from '../components/ui'
 
 const references = [
-  ['wing', 'Wing', 'wings'], ['category', 'Category', 'categories'],
-  ['term', 'Committee term', 'terms'], ['reporting_period', 'Reporting period', 'periods'],
+  ['wing', 'Wing', 'wings'], ['reporting_year', 'Reporting year', 'years'],
 ]
 const zoneReferences = [['cluster', 'Cluster', 'clusters'], ['unit', 'Unit', 'units'], ['event', 'Assigned event', 'events']]
 
@@ -51,7 +50,7 @@ function ActivityDirectory({ zone, state, options }) {
       {row.organization.name} · {row.organization.kind}<small>{row.organization.parent_cluster_name}</small>
     </> }] : []),
     { key: 'classification', label: 'Classification', render: (row) => <>
-      {row.category_name || 'Unclassified'}<small>{row.wing_name || 'General'}</small>
+      {row.wing_name || 'General'}<small>{row.reporting_year_name || 'Unassigned reporting year'}</small>
     </> },
     { key: 'event', label: 'Assigned event', render: (row) => row.event_title || '—' },
     { key: 'submitted_at', label: 'Submitted', render: (row) => row.submitted_at ? formatActivityTime(row.submitted_at, timezone) : '—' },
@@ -81,7 +80,8 @@ function ActivityDirectory({ zone, state, options }) {
         <OptionList entries={zone ? Object.fromEntries(Object.entries(activityStates).filter(([key]) => key !== 'draft')) : activityStates} />
       </Select>
       {[...references, ...(zone ? zoneReferences : [])].map(([name, label, lookup]) => <ActivityChoice key={name}
-        {...{ name, label, lookup }} options={options.data} extra={name === 'wing' ? <option value="general">General activity</option> : null} />)}
+        {...{ name, label, lookup }} options={options.data} extra={name === 'wing' ? <option value="general">General activity</option> :
+          name === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
       {zone && <>
         <Select name="organization_type" label="Organization type"><option value="">Both types</option><option value="cluster">Cluster</option><option value="unit">Unit</option></Select>
         <Select name="late" label="Timeliness"><option value="">All submissions</option><option value="yes">Late</option><option value="no">On time</option></Select>
@@ -98,12 +98,12 @@ function ActivityDirectory({ zone, state, options }) {
     {data?.results.length > 0 && <>
       {mode === 'table' ? <Card className="directory"><DataTable label={zone ? 'Submitted activities' : 'My activities'} rows={data.results} {...{ columns }} /></Card>
         : <div className="event-cards">{data.results.map((row) => <EventCard key={row.id}
-          title={row.title || 'Untitled activity'} description={row.summary} dateTime={row.start_date}
+          title={row.title || 'Untitled activity'} dateTime={row.start_date}
           dateLabel={row.start_date} status={<ActivityBadges activity={row} />}
           image={row.cover ? { src: row.cover.thumbnail || row.cover.url, alt: row.cover.caption || 'Activity cover' } : null}
           action={<div className="stack">
             <p className="muted">{[row.reference_code, row.organization?.name, row.event_title].filter(Boolean).join(' · ')}</p>
-            <div className="actions"><Badge>{row.category_name || 'Unclassified'}</Badge><Badge>{row.wing_name || 'General'}</Badge>
+            <div className="actions"><Badge>{row.wing_name || 'General'}</Badge>
               <Button to={activityLink(row.id, zone)} tone="secondary">Open activity</Button></div>
           </div>} />)}</div>}
       <Pagination {...data} page={filters.page} onChange={(page) => setFilters((old) => ({ ...old, page }))} />

@@ -13,7 +13,9 @@ from django.utils.cache import patch_vary_headers
 from django.utils.deprecation import MiddlewareMixin
 from django.views.csrf import csrf_failure as django_csrf_failure
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotAuthenticated, PermissionDenied
+
+from organizations.models import Zone
 
 from .models import AuditEvent, LoginAttempt, User
 
@@ -47,11 +49,9 @@ class PortalSecurityMiddleware(MiddlewareMixin):
 
     def process_response(self, request, response):
         if request.path.startswith(("/api/", "/admin/")):
-            public = request.path == "/api/branding/logo/" and response.status_code == 200 and "public" in response.get("Cache-Control", "")
-            if not public:
-                response["Cache-Control"] = "private, no-store"
-                patch_vary_headers(response, ("Cookie",))
-                response["Cross-Origin-Resource-Policy"] = "same-origin"
+            response["Cache-Control"] = "private, no-store"
+            patch_vary_headers(response, ("Cookie",))
+            response["Cross-Origin-Resource-Policy"] = "same-origin"
         return response
 
 
@@ -80,7 +80,7 @@ def audit(event, *, actor=None, target=None, **context):
     if "details" in context:
         context["details"] = audit_details(context["details"])
     entry = AuditEvent.objects.create(event=event, actor=actor, target=target, **context)
-    if event.startswith(("event.", "activity.", "review.", "points.", "committee.term_")):
+    if event.startswith(("event.", "activity.", "review.", "points.")):
         from portal_updates.delivery import deliver_audit
         deliver_audit(entry)
 
@@ -132,3 +132,16 @@ def allow_login(request, username):
         stale = LoginAttempt.objects.filter(window__lt=window - timedelta(days=1)).order_by("window").values("pk")[:250]
         LoginAttempt.objects.filter(pk__in=stale, window__lt=window - timedelta(days=1)).delete()
     return consume_attempt(f"account:{User.normalize_username(username).casefold()}", settings.LOGIN_ACCOUNT_LIMIT, window)
+
+
+def lock_actor(request):
+    # Share the Phase 5 Zone lock with account and organization changes.
+    Zone.objects.select_for_update().get(singleton=True)
+    previous = request.user
+    actor = User.objects.select_for_update().get(pk=previous.pk)
+    if (actor.session_version != previous.session_version or not actor.is_active
+            or actor.must_change_password or not actor.has_active_organization()):
+        raise NotAuthenticated()
+    return actor
+
+

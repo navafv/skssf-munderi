@@ -30,16 +30,18 @@ def event_row(event, *, zone=False, detail=False, tz=None, now=None):
     settings = scoring["settings"] if scoring else {}
     result = {
         "id": event.pk, "title": event.title, "reference_code": event.reference_code,
-        "summary": event.summary, "status": event.status, **event_timing(event, now),
-        "featured": event.featured, "wing": event.wing_id, "category": event.category_id,
-        "term": event.term_id, "reporting_period": event.reporting_period_id,
+        "summary": event.description.split("\n", 1)[0][:240], "status": event.status, **event_timing(event, now),
+        "wing": event.wing_id,
+        "reporting_year": event.reporting_year_id, "default_points": str(event.default_points) if event.default_points is not None else None,
         "start_at": instant(event.start_at), "end_at": instant(event.end_at), "deadline_at": instant(event.deadline_at),
         "submission_opens_at": instant(event.submission_opens_at), "visible_at": instant(event.visible_at),
         "timezone": event.publication_timezone or tz,
         "cover": media_row(cover, zone=zone) if cover else None,
         "maximum_points": (settings.get("fixed_points") if settings.get("mode") == "fixed" else settings.get("max_points")) if settings.get("eligible") else None,
     }
-    result.update(event.classification_snapshot or classification_snapshot(event))
+    current_labels = classification_snapshot(event)
+    result["wing_name"] = (event.classification_snapshot or current_labels).get("wing_name")
+    result["reporting_year_name"] = current_labels["reporting_year_name"]
     if zone:
         result.update(target_type=event.target_type, target_mode=event.target_mode, scheduled_at=instant(event.scheduled_at),
                       published_at=instant(event.published_at), scheduled=bool(event.visible_at and event.visible_at > now))
@@ -49,18 +51,16 @@ def event_row(event, *, zone=False, detail=False, tz=None, now=None):
         def policy_view(snapshot):
             if not snapshot or zone:
                 return snapshot
-            return {"name": snapshot["name"], "settings": snapshot["settings"]}
+            return {"name": snapshot["name"], "settings": snapshot["settings"], "source": snapshot.get("source")}
 
         result.update(
-            description=event.description, instructions=event.instructions, guidelines=event.guidelines,
-            venue=event.venue, organizer=event.organizer, contact=event.contact, references=event.references,
+            description=event.description, venue=event.venue, references=event.references,
             assets=[media_row(asset, zone=zone) for asset in event.visible_assets],
             scoring_policy=policy_view(event.scoring_snapshot), submission_policy=policy_view(event.submission_snapshot),
         )
         if zone:
             result.update(
-                cluster_ids=event.cluster_ids, unit_ids=event.unit_ids, scoring_override=event.scoring_override,
-                submission_override=event.submission_override, duplicated_from=event.duplicated_from_id,
+                cluster_ids=event.cluster_ids, unit_ids=event.unit_ids, duplicated_from=event.duplicated_from_id,
             )
     return result
 

@@ -1,7 +1,7 @@
 from django.db import models
 
 from activity_config.models import ActivityType
-from committees.storage import member_photo_storage
+from config.private_media import private_media_storage
 from organizations.models import TimestampedRecord
 
 
@@ -31,18 +31,13 @@ class Activity(TimestampedRecord):
     event = models.ForeignKey("zone_events.Event", on_delete=models.PROTECT, null=True, blank=True)
     assignment = models.OneToOneField("zone_events.EventAssignment", on_delete=models.PROTECT, null=True, blank=True)
     title = models.CharField(max_length=150, blank=True)
-    summary = models.CharField(max_length=500, blank=True)
     report = models.TextField(blank=True)
     wing = models.ForeignKey("organizations.Wing", on_delete=models.PROTECT, null=True, blank=True)
-    category = models.ForeignKey("activity_config.EventCategory", on_delete=models.PROTECT, null=True, blank=True)
-    term = models.ForeignKey("organizations.CommitteeTerm", on_delete=models.PROTECT, null=True, blank=True)
-    reporting_period = models.ForeignKey("activity_config.ReportingPeriod", on_delete=models.PROTECT, null=True, blank=True)
+    reporting_year = models.ForeignKey("organizations.ReportingYear", on_delete=models.PROTECT, null=True, blank=True)
     start_date = models.DateField(null=True, blank=True)
     end_date = models.DateField(null=True, blank=True)
     venue = models.CharField(max_length=180, blank=True)
     participant_count = models.PositiveIntegerField(null=True, blank=True)
-    organizer = models.CharField(max_length=150, blank=True)
-    contact = models.CharField(max_length=180, blank=True)
     references = models.JSONField(default=list, blank=True)
     scoring_snapshot = models.JSONField(null=True, blank=True)
     submission_snapshot = models.JSONField(null=True, blank=True)
@@ -87,7 +82,7 @@ class Activity(TimestampedRecord):
             models.CheckConstraint(
                 condition=models.Q(status="draft", submitted_at__isnull=True, is_late=False) |
                 models.Q(status__in=FINAL_STATUSES, submitted_at__isnull=False, scoring_snapshot__isnull=False,
-                         submission_snapshot__isnull=False, classification_snapshot__isnull=False, category__isnull=False, term__isnull=False),
+                         submission_snapshot__isnull=False, classification_snapshot__isnull=False),
                 name="activity_final_snapshots",
             ),
             models.CheckConstraint(
@@ -107,8 +102,8 @@ class MediaKind(models.TextChoices):
 class ActivityMedia(TimestampedRecord):
     activity = models.ForeignKey(Activity, on_delete=models.CASCADE, related_name="media")
     kind = models.CharField(max_length=8, choices=MediaKind.choices)
-    file = models.FileField(storage=member_photo_storage, upload_to="activities/files/")
-    thumbnail = models.FileField(storage=member_photo_storage, upload_to="activities/thumbnails/", blank=True)
+    file = models.FileField(storage=private_media_storage, upload_to="activities/files/")
+    thumbnail = models.FileField(storage=private_media_storage, upload_to="activities/thumbnails/", blank=True)
     title = models.CharField(max_length=150, blank=True)
     caption = models.CharField(max_length=500, blank=True)
     display_order = models.PositiveIntegerField(default=0)

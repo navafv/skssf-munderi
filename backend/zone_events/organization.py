@@ -9,9 +9,7 @@ from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess
 from activities.eligibility import pending_assignments
 from activities.models import Activity, PENDING_REVIEW, SubmissionStatus
-from activity_config.models import EventCategory, ReportingPeriod
-from committees.services import committee_summary
-from organizations.models import CommitteeTerm, Wing
+from organizations.models import ReportingYear, Wing
 from organizations.views import own_organization_identity, paginate
 from reviews.points import ledger_for, totals
 
@@ -67,8 +65,7 @@ class AssignedEventOptions(OrganizationEventView):
     def get(self, request):
         queryset = visible_events(request.user).order_by()
         references = {
-            "wings": (Wing, "wing_id"), "categories": (EventCategory, "category_id"),
-            "terms": (CommitteeTerm, "term_id"), "periods": (ReportingPeriod, "reporting_period_id"),
+            "wings": (Wing, "wing_id"), "years": (ReportingYear, "reporting_year_id"),
         }
         selected = request.query_params.get("filter", "")
         if selected and selected not in references:
@@ -95,7 +92,6 @@ class OrganizationDashboard(OrganizationEventView):
         counts = queryset.aggregate(total=Count("pk"), **{
             key: Count("pk", filter=condition) for key, condition in views.items()
         })
-        featured = queryset.filter(views["featured"]).order_by("-start_at", "-pk")[:6]
         deadlines = queryset.filter(views["approaching"]).order_by("deadline_at", "pk")[:6]
         activity_counts = Activity.objects.filter(**{f"{actor.role}_id": getattr(actor, f"{actor.role}_id")}).aggregate(
             total=Count("pk"), draft=Count("pk", filter=Q(status=SubmissionStatus.DRAFT)),
@@ -108,10 +104,8 @@ class OrganizationDashboard(OrganizationEventView):
         activity_counts["pending_assigned"] = pending_assignments(queryset, now).count()
         return Response({
             "organization": own_organization_identity(actor),
-            "committee": committee_summary(actor.role, actor.organization),
             "counts": counts,
             "timezone": zone_key,
-            "featured_events": [event_row(event, tz=zone_key, now=now) for event in featured],
             "next_deadlines": [event_row(event, tz=zone_key, now=now) for event in deadlines],
             "updates": [update_row(entry) for entry in public_updates(queryset)[:8]],
             "activities": activity_counts,

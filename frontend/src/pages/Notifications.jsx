@@ -14,7 +14,7 @@ import { useUnsaved } from '../lib/useUnsaved'
 
 const root = 'office/notifications/'
 const refresh = 'portal:notifications'
-const groups = ['event', 'activity', 'review', 'points', 'announcement', 'committee', 'reminder']
+const groups = ['event', 'activity', 'review', 'points', 'announcement', 'reminder']
 
 function useRead(onSaved) {
   const navigate = useNavigate()
@@ -28,7 +28,7 @@ function useRead(onSaved) {
         window.dispatchEvent(new Event(refresh))
         onSaved?.()
         const destination = typeof data.destination === 'string' &&
-          /^\/(events|assigned-events|activities|my-activities|points|my-points|announcements|committees)(?:[/?]|$)/u.test(data.destination)
+          /^\/(events|assigned-events|activities|my-activities|points|my-points|announcements)(?:[/?]|$)/u.test(data.destination)
         if (destination) navigate(data.destination)
         else if (open) setError(new Error('The related record is no longer available.'))
         return !open || destination
@@ -122,7 +122,6 @@ export function NotificationsPage() {
   const action = useRead(() => query.page === 1 ? reload() : setQuery({ ...query, page: 1 }))
   return <section className="stack">
     <PageHeader title="Notifications" actions={<>
-      {user.role === 'zone' && <Button to="/notifications/reminders" tone="secondary">Reminder settings</Button>}
       <Button tone="secondary" disabled={action.busy} onClick={() => action.read(null, false)}>Mark all as read</Button>
     </>} />
     <FilterBar onSubmit={(event) => { event.preventDefault(); setQuery({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 }) }}>
@@ -144,49 +143,5 @@ export function NotificationsPage() {
         {!item.read_at && <Button tone="quiet" disabled={action.busy} onClick={() => action.read(item, false)}>Mark as read</Button>}</div>
     </Card>)}
     {data?.count > 0 && <Pagination {...data} page={query.page} onChange={(page) => setQuery({ ...query, page })} />}
-  </section>
-}
-
-export function RemindersPage() {
-  const result = useData('office/reminders/')
-  if (result.error) return <EventError error={result.error} retry={result.reload} />
-  if (!result.data) return <Skeleton label="Loading reminder rules…" />
-  return <ReminderForm item={result.data} />
-}
-
-function ReminderForm({ item }) {
-  const initial = (rules) => Object.fromEntries(Object.entries(rules).map(([key, value]) =>
-    [key, { enabled: value.enabled, offsets: value.offsets.join(', ') }]))
-  const [baseline, setBaseline] = useState(() => initial(item.rules))
-  const [form, setForm] = useState(baseline)
-  const [message, setMessage] = useState('')
-  const [error, setError] = useState(null)
-  const { submit, busy } = useSubmission()
-  const dirty = JSON.stringify(baseline) !== JSON.stringify(form)
-  const guard = useUnsaved(dirty)
-  function update(key, values) { setForm((current) => ({ ...current, [key]: { ...current[key], ...values } })) }
-  return <section className="stack">
-    <PageHeader title="Reminder settings" description="Enter days before each date. Use zero for the same day."
-      actions={<Button to="/notifications" tone="secondary">Notifications</Button>} />
-    <FormError error={error} />{message && <p role="status">{message}</p>}
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault()
-      submit(async () => {
-        setError(null)
-        try {
-          const body = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, { ...value,
-            offsets: value.offsets.split(',').map((offset) => offset.trim()).filter(Boolean) }]))
-          const saved = initial((await apiRequest('office/reminders/', { method: 'PUT', body })).rules)
-          setBaseline(saved); setForm(saved); setMessage('Reminder rules saved.')
-        } catch (failure) { setError(failure) }
-      })
-    }}>
-      {Object.entries(form).map(([key, rule]) => <Card key={key} className="stack"><SectionHeader title={item.labels[key]} />
-        <Checkbox label="Enabled" checked={rule.enabled} disabled={busy} onChange={(event) => update(key, { enabled: event.target.checked })} />
-        <Input label="Days before" value={rule.offsets} disabled={busy} required onChange={(event) => update(key, { offsets: event.target.value })} />
-      </Card>)}
-      <div><Button type="submit" disabled={!dirty} busy={busy}>Save reminder rules</Button></div>
-    </form>
-    {guard.dialog}
   </section>
 }

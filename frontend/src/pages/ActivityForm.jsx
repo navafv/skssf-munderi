@@ -18,22 +18,22 @@ import { ActivityMediaEditor } from './ActivityMedia'
 import { ReferenceFields } from './EventForm'
 
 const textFields = [
-  ['title', 'Activity title', 150], ['venue', 'Venue', 180], ['organizer', 'Organizer', 150], ['contact', 'Contact information', 180],
+  ['title', 'Activity title', 150], ['venue', 'Venue', 180],
 ]
 const classification = [
-  ['wing', 'Wing', 'wings'], ['category', 'Category', 'categories'],
-  ['term', 'Committee term', 'terms'], ['reporting_period', 'Reporting period', 'periods'],
+  ['wing', 'Wing', 'wings'],
 ]
 
-function fieldsFor(record, event, options) {
+function fieldsFor(record, event) {
   const source = record || event || {}
   return {
-    ...Object.fromEntries([...textFields, ['summary'], ['report']].map(([key]) => [key, record?.[key] ?? (key === 'title' || key === 'venue' ? event?.[key] ?? '' : '')])),
+    ...Object.fromEntries([...textFields, ['report']].map(([key]) => [key, record?.[key] ?? (key === 'title' || key === 'venue' ? event?.[key] ?? '' : '')])),
     participant_count: record?.participant_count ?? '',
     start_date: record?.start_date ?? (event && !record ? localDate(event.start_at, event.timezone) : ''),
-    end_date: record?.end_date ?? (event && !record ? localDate(event.end_at, event.timezone) : ''),
+    end_date: record?.end_date ?? (event && !record && (event.submission_policy?.source !== 'standard'
+      || localDate(event.end_at, event.timezone) !== localDate(event.start_at, event.timezone)) ? localDate(event.end_at, event.timezone) : ''),
     ...Object.fromEntries(classification.map(([key]) => [
-      key, String(source[key] ?? (key === 'term' && !record ? options?.terms?.[0]?.id ?? '' : '')),
+      key, String(source[key] ?? ''),
     ])),
     references: record?.references ?? [],
   }
@@ -69,7 +69,7 @@ function ActivityForm({ initialRecord, event, options, correction }) {
   const toast = useToast()
   const { busy, submit } = useSubmission()
   const [record, setRecord] = useState(initialRecord)
-  const [baseline, setBaseline] = useState(() => fieldsFor(initialRecord, event, options))
+  const [baseline, setBaseline] = useState(() => fieldsFor(initialRecord, event))
   const [fields, setFields] = useState(baseline)
   const [choices, setChoices] = useState({})
   const [error, setError] = useState(null)
@@ -103,7 +103,7 @@ function ActivityForm({ initialRecord, event, options, correction }) {
           method: record ? 'PATCH' : 'POST', body,
         })
         setRecord(saved)
-        const next = fieldsFor(saved, event, options)
+        const next = fieldsFor(saved, event)
         setFields(next); setBaseline(next)
         toast({ message: 'Draft saved.' })
         if (!initialRecord) setDestination(activityLink(saved.id, false, saved.status === 'draft' ? '/edit' : ''))
@@ -138,10 +138,9 @@ function ActivityForm({ initialRecord, event, options, correction }) {
             <Input label="Participant count" type="number" min={0} max={2147483647} value={fields.participant_count}
               onChange={(event) => update('participant_count', event.target.value)} />
             <DateInput label="Activity start date" value={fields.start_date} onChange={(event) => update('start_date', event.target.value)} />
-            <DateInput label="Activity end date" value={fields.end_date} min={fields.start_date || undefined}
+            <DateInput label="Activity end date (optional)" value={fields.end_date} min={fields.start_date || undefined}
               onChange={(event) => update('end_date', event.target.value)} />
           </div>
-          <Textarea label="Short summary" maxLength={500} value={fields.summary} onChange={(event) => update('summary', event.target.value)} />
           <RichTextField label="Formatted activity report" maxLength={16000} value={fields.report}
             onChange={(event) => update('report', event.target.value)} />
         </Card>
@@ -149,11 +148,9 @@ function ActivityForm({ initialRecord, event, options, correction }) {
           <SectionHeader title="Activity classification" />
           <div className="form-grid">{classification.map(([key, label, lookup]) => <ActivityChoice key={key}
             {...{ label, lookup, options }} editor value={fields[key]} fallbackLabel={choices[key]?.name || record?.[`${key}_name`]}
-            include={key === 'reporting_period' ? (item) => String(item.term_id) === fields.term : undefined}
             onChange={(id, item) => {
-              setChoices((current) => ({ ...current, [key]: item, ...(key === 'term' ? { reporting_period: null } : {}) }))
-              if (key === 'term') setFields((current) => ({ ...current, term: id, reporting_period: '' }))
-              else update(key, id)
+              setChoices((current) => ({ ...current, [key]: item }))
+              update(key, id)
             }} />)}</div>
         </Card>}
         <ReferenceFields references={fields.references} allowIncomplete onChange={(value) => update('references', value)} />

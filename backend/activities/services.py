@@ -9,10 +9,10 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from accounts.models import User
 from accounts.security import audit
-from activity_config.models import ActivityType, CategoryStatus, PeriodStatus, PolicyKind
+from activity_config.models import ActivityType
 from activity_config.serializers import MAX_ATTACHMENTS, MAX_FILE_MB, MAX_PHOTOS
-from activity_config.services import policy_snapshot, resolve_scoring, resolve_submission, validated_settings
-from organizations.models import CommitteeTermStatus
+from activity_config.services import reviewer_scoring, standard_submission
+from organizations.reporting import year_for_dates
 from reviews.models import RevisionAsset
 from zone_events.models import EventAssignment
 from zone_events.services import classification_snapshot, event_zone, visible_events
@@ -30,7 +30,7 @@ class DraftConflict(APIException):
 
 
 def activity_queryset(user, *, detail=False):
-    queryset = Activity.objects.select_related("cluster", "unit", "parent_cluster", "event", "wing", "category", "term", "reporting_period", "current_revision")
+    queryset = Activity.objects.select_related("cluster", "unit", "parent_cluster", "event", "wing", "reporting_year", "current_revision")
     media = ActivityMedia.objects.all()
     revisions = RevisionAsset.objects.all()
     if not detail:
@@ -81,9 +81,11 @@ def require_editable(record):
 
 def classified_as(record):
     if record.event_id:
-        return record.event.classification_snapshot or classification_snapshot(record.event)
-    return {f"{key}_name": getattr(record, key).name if getattr(record, f"{key}_id") else None
-            for key in CLASSIFICATION_FIELDS}
+        labels = classification_snapshot(record.event)
+        labels["wing_name"] = (record.event.classification_snapshot or labels).get("wing_name")
+        return labels
+    return {"wing_name": record.wing.name if record.wing_id else None,
+            "reporting_year_name": record.reporting_year.name if record.reporting_year_id else None}
 
 
 def new_draft(actor, event_id, values):
@@ -104,8 +106,10 @@ def new_draft(actor, event_id, values):
             raise ValidationError({"detail": window["reason"]})
         zone = event_zone(event)
         defaults = {**{field: getattr(event, field) for field in CLASSIFICATION_FIELDS},
-                    "title": event.title, "venue": event.venue, "start_date": event.start_at.astimezone(zone).date(),
-                    "end_date": event.end_at.astimezone(zone).date(),
+                    "reporting_year": event.reporting_year, "title": event.title, "venue": event.venue, "start_date": event.start_at.astimezone(zone).date(),
+                    "end_date": (event.end_at.astimezone(zone).date()
+                                 if event.end_at.astimezone(zone).date() != event.start_at.astimezone(zone).date()
+                                 or (event.submission_snapshot or {}).get("source") != "standard" else None),
                     "scoring_snapshot": event.scoring_snapshot, "submission_snapshot": event.submission_snapshot}
         record = Activity(activity_type=ActivityType.ASSIGNED, event=event, assignment=assignment,
                           **ownership, **{**defaults, **values})
@@ -118,63 +122,22 @@ def new_draft(actor, event_id, values):
     return record, True
 
 
-def classification_issues(record, *, require_selection):
-    issues = {}
-    if record.wing_id and not record.wing.is_active:
-        issues["wing"] = "Select an active wing or leave it blank for a general activity."
-    if (require_selection and not record.category_id) or (record.category_id and record.category.status != CategoryStatus.ACTIVE):
-        issues["category"] = "Select an active category."
-    if (require_selection and not record.term_id) or (record.term_id and record.term.status != CommitteeTermStatus.ACTIVE):
-        issues["term"] = "Select an active committee term."
-    if record.reporting_period_id and (
-        record.reporting_period.term_id != record.term_id or record.reporting_period.status != PeriodStatus.OPEN
-    ):
-        issues["reporting_period"] = "Select an open reporting period in the chosen term."
-    issues.update(activity_date_issues(record))
-    return issues
-
-
-def activity_date_issues(record):
-    issues = {}
-    for field in ("start_date", "end_date"):
-        date = getattr(record, field)
-        if not date:
-            continue
-        if record.term_id and not record.term.start_date <= date <= record.term.end_date:
-            issues[field] = "The activity date must fall within the committee term."
-        if record.reporting_period_id and not record.reporting_period.start_date <= date <= record.reporting_period.end_date:
-            issues[field] = "The activity date must fall within the reporting period."
-    return issues
-
-
 def validate_draft_fields(record, values):
-    if record.start_date and record.end_date and record.end_date < record.start_date:
-        raise ValidationError({"end_date": "The end date must be on or after the start date."})
+    if record.end_date and (not record.start_date or record.end_date < record.start_date):
+        raise ValidationError({"end_date": "Provide a start date before the end date."})
     if record.event_id:
         if set(values) & set(CLASSIFICATION_FIELDS):
-            raise ValidationError({"detail": "This activity inherits classification from its event."})
+            raise ValidationError({"detail": "This activity inherits its Wing from the event."})
         return
-    issues = classification_issues(record, require_selection=False)
-    changed = set(values)
-    if changed & set(CLASSIFICATION_FIELDS):
-        changed.update(("start_date", "end_date", "reporting_period"))
-    blocking = {field: message for field, message in issues.items() if field in changed}
-    if blocking:
-        raise ValidationError(blocking)
+    if "wing" in values and record.wing_id and not record.wing.is_active:
+        raise ValidationError({"wing": "Select an active Wing or General."})
+    record.reporting_year = year_for_dates(record.start_date, record.end_date)
 
 
 def policies_for(record):
     if record.event_id or record.status != SubmissionStatus.DRAFT:
         return {"scoring": record.scoring_snapshot, "submission": record.submission_snapshot}
-    scoring = policy_snapshot(resolve_scoring(ActivityType.INDEPENDENT, wing_id=record.wing_id, category_id=record.category_id))
-    submission = policy_snapshot(resolve_submission(ActivityType.INDEPENDENT))
-    return {
-        "scoring": scoring or {"name": "No scoring default", "settings": {"eligible": False}},
-        "submission": submission or {
-            "name": "Standard submission requirements",
-            "settings": validated_settings(PolicyKind.SUBMISSION, ActivityType.INDEPENDENT, {}),
-        },
-    }
+    return {"scoring": reviewer_scoring(), "submission": standard_submission(ActivityType.INDEPENDENT)}
 
 
 def media_limits(settings):
@@ -194,17 +157,23 @@ def submission_checks(record, policy, window, *, frozen=False):
         checks.append({"label": label, "ready": bool(ready), "message": "" if ready else message})
 
     check("Submission window", window["can_submit"], window["reason"])
-    if not record.event_id:
-        errors = classification_issues(record, require_selection=True) if not frozen else {}
-        check("Activity classification and dates", not errors, " ".join(dict.fromkeys(errors.values())))
+    if not record.event_id and not frozen:
+        current_year = year_for_dates(record.start_date, record.end_date)
+        check("Reporting year", current_year is not None,
+              "Activity dates must fit within a configured reporting year.")
+        check("Wing", not record.wing_id or record.wing.is_active, "Select an active Wing or General.")
     if frozen and not record.event_id:
         dates = [value.isoformat() for value in (record.start_date, record.end_date) if value]
-        ranges = record.classification_snapshot["date_ranges"]
+        ranges = (record.classification_snapshot or {}).get("date_ranges", [])
         check("Activity date range", all(start <= value <= end for start, end in ranges for value in dates),
-              "Activity dates must fall within the original committee term and reporting period.")
-    check("Activity dates", (bool(record.start_date) == bool(record.end_date)) and
-          (not settings.get("require_activity_date") or bool(record.start_date and record.end_date)),
-          "Provide both activity dates.")
+              "Activity dates must fall within the original reporting boundaries.")
+    require_date = settings.get("require_activity_date")
+    legacy_pair = policy.get("source") != "standard"
+    valid_dates = ((not record.end_date or bool(record.start_date))
+                   and (not require_date or bool(record.start_date)))
+    if legacy_pair:
+        valid_dates = valid_dates and bool(record.start_date) == bool(record.end_date)
+    check("Activity dates", valid_dates, "Check the activity date and optional end date.")
     check("Reference links", all(link.get("url") for link in record.references),
           "Complete or remove unfinished reference links.")
     required = (
@@ -231,10 +200,11 @@ def preview_submission(record, now):
     window = draft_window(record, now)
     checks = submission_checks(record, policies["submission"], window)
     deadline = record.event.deadline_at.isoformat() if record.event_id else None
+    year = record.event.reporting_year if record.event_id else year_for_dates(record.start_date, record.end_date)
     token = salted_hmac(
         "activities.finalize",
         json.dumps((record.pk, record.version, getattr(record, "current_assignment_id", None), deadline, window["late"], policies,
-                    classified_as(record)), sort_keys=True),
+                    year.pk if year else None, classified_as(record)), sort_keys=True),
         algorithm="sha256",
     ).hexdigest()
     return {

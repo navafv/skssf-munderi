@@ -16,7 +16,6 @@ export function EventStatus({ event }) {
   return <div className="actions">
     <ActivityStatus label={event.scheduled && event.status === 'published' ? 'Scheduled' : eventStates[event.status]} tone={eventTones[event.status]} />
     {event.status === 'published' && !event.scheduled && <Badge>{phaseStates[event.time_status]}</Badge>}
-    {event.featured && <Badge tone="info">Featured</Badge>}
   </div>
 }
 
@@ -125,7 +124,7 @@ export function EventPolicies({ scoring, submission, latePolicyApplicable }) {
   return <div className="stack">
     <Card className="stack">
       <SectionHeader title="Scoring" description={scoring?.name}
-        actions={<Badge tone={maximum != null ? 'success' : 'neutral'}>{maximum != null ? `Maximum ${maximum} points` : 'Non-scoring'}</Badge>} />
+        actions={<Badge tone={maximum != null ? 'success' : 'neutral'}>{maximum != null ? `Maximum ${maximum} points` : scoring?.source === 'reviewer_award' || points?.mode === 'reviewer' ? 'Reviewer award' : 'Non-scoring'}</Badge>} />
       {points && <SettingsDetails settings={points} />}
     </Card>
     <Card className="stack">

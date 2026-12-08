@@ -12,17 +12,17 @@ from rest_framework.fields import DateField
 
 from accounts.models import AuditEvent, User
 from activities.models import Activity, SubmissionStatus as State
-from activity_config.models import ActivityType, EventCategory, ReportingPeriod
+from activity_config.models import ActivityType
 from activity_config.services import eligible_querysets
-from committees.views import optional_id
-from organizations.models import Cluster, CommitteeTerm, Unit, Wing
+from config.inputs import optional_id
+from organizations.models import Cluster, ReportingYear, Unit, Wing
 from zone_events.models import Event, EventAssignment, EventStatus
 
 from .points import ledger_for
 
 
 ORGS = {"cluster": Cluster, "unit": Unit}
-DIMENSIONS = {"wing": Wing, "category": EventCategory, "term": CommitteeTerm, "reporting_period": ReportingPeriod}
+DIMENSIONS = {"wing": Wing, "reporting_year": ReportingYear}
 WINDOWS = {"months": TruncMonth, "years": TruncYear}
 BREAKDOWN_LIMIT = 20
 
@@ -58,11 +58,11 @@ def filters(actor, params):
         raw = params.get(key)
         if key == "wing" and raw == "general":
             values["wing__isnull"] = True
+        elif key == "reporting_year" and raw == "unassigned":
+            values["reporting_year__isnull"] = True
         elif pk := optional_id(raw, key):
             record = get_object_or_404(model, pk=pk)
             values[f"{key}_id"] = record.pk
-            if key == "reporting_period" and values.get("term_id", record.term_id) != record.term_id:
-                raise ValidationError({"reporting_period": "Select a reporting period in the chosen term."})
     if pk := optional_id(params.get("event"), "event"):
         values["event_id"] = get_object_or_404(ranking_events(actor), pk=pk).pk
     return values

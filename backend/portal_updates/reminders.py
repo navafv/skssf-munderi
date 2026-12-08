@@ -4,8 +4,6 @@ from django.db.models import Exists, OuterRef
 from django.utils import timezone
 
 from activities.models import Activity, SubmissionStatus
-from activity_config.services import eligible_querysets
-from organizations.models import CommitteeTerm, CommitteeTermStatus
 from reviews.models import ReviewAction, ReviewEntry
 from zone_events.models import EventAssignment, EventStatus
 from zone_events.services import zone_timezone
@@ -15,12 +13,11 @@ from .models import ReminderRule
 
 
 DEFAULTS = {
-    "opening": [0], "deadline": [7, 3, 1], "outstanding": [1, 0], "correction": [3, 1], "term_expiry": [7, 1],
+    "opening": [0], "deadline": [7, 3, 1], "outstanding": [1, 0], "correction": [3, 1],
 }
 LABELS = {
     "opening": "Event submission opening", "deadline": "Event deadline approaching",
     "outstanding": "Event report still outstanding", "correction": "Correction deadline approaching",
-    "term_expiry": "Committee term ending",
 }
 
 
@@ -79,11 +76,3 @@ def process_reminders(now):
                                 units=[activity.unit_id] if activity.unit_id else None),
                      f"reminder:correction:{entry.pk}:{offset}", LABELS["correction"], activity.reference_code,
                      "reminder", "activity", activity.pk, expires_at=entry.correction_deadline)
-    rule = config["term_expiry"]
-    if rule["enabled"]:
-        eligible = eligible_querysets("both")
-        for offset, start, stop in windows(rule["offsets"], now, tz):
-            for term in CommitteeTerm.objects.filter(status=CommitteeTermStatus.ACTIVE, end_date=start.date()):
-                send(recipients(zone=True, clusters=eligible["clusters"].values("pk"), units=eligible["units"].values("pk")),
-                     f"reminder:term:{term.pk}:{term.end_date}:{offset}", LABELS["term_expiry"], term.name,
-                     "reminder", "committee", term.pk, expires_at=stop)

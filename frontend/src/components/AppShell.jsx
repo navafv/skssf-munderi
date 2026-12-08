@@ -15,17 +15,16 @@ import { Avatar, Badge, Button, IconButton, Radio, Skeleton } from './ui'
 const NotificationBell = lazy(() => import('../pages/Notifications').then((module) => ({ default: module.NotificationBell })))
 
 function Brand({ compact = false }) {
-  const { name, logo_url } = useBranding()
-  const [failed, setFailed] = useState(null)
+  const { name } = useBranding()
   return <Link className="brand" to="/" aria-label={name + " home"}>
-    <span className="brand-mark">{logo_url && logo_url !== failed ? <img src={logo_url} alt="" onError={() => setFailed(logo_url)} /> : <Building2 aria-hidden="true" />}</span>
+    <span className="brand-mark"><Building2 aria-hidden="true" /></span>
     {!compact && <span><strong>{name}</strong></span>}
   </Link>
 }
 
 function Navigation({ groups, compact = false }) {
   const { pathname } = useLocation()
-  const groupsWithDetailRoutes = ['/clusters', '/units', '/committees', '/activity-configuration', '/events',
+  const groupsWithDetailRoutes = ['/clusters', '/units', '/activity-configuration', '/events',
     '/assigned-events', '/my-activities', '/activities', '/points', '/announcements', '/notifications']
   return <nav className="workspace-nav" aria-label="Workspace navigation">
     {groups.map(({ title, items }) => <section className="workspace-nav-group" aria-label={title} key={title}>

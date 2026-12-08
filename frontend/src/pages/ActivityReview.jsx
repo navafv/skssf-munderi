@@ -18,13 +18,13 @@ const pointsLink = (id, zone) => (zone ? '/points' : '/my-points') + '?transacti
 export function PointsBreakdown({ scoring }) {
   return <dl className="detail-grid">
     {[['Policy maximum', scoring.maximum], ['Base points', scoring.base], ['Configured late deduction', scoring.configured_deduction],
-      ['Applied deduction', scoring.deduction], ['Final points', scoring.final]].map(([label, value]) =>
+      ['Applied deduction', scoring.deduction], ['Final points', scoring.final]].filter(([, value]) => value != null).map(([label, value]) =>
       <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
   </dl>
 }
 
 function DecisionForm({ activity, selected, setSelected, onSaved }) {
-  const [form, setForm] = useState({ remarks: '', internal_notes: '', points: '', correction_date: '' })
+  const [form, setForm] = useState({ remarks: '', internal_notes: '', points: activity.scoring_policy?.settings?.default_points ?? '', correction_date: '' })
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState(null)
   const { busy, submit } = useSubmission()
@@ -69,7 +69,7 @@ function DecisionForm({ activity, selected, setSelected, onSaved }) {
       <Textarea label="Private Zone notes" value={form.internal_notes} maxLength={4000} onChange={set('internal_notes')} disabled={busy} />
       {selected === 'correction' && <DateInput label="Correction deadline (optional)" hint="The deadline ends at the close of that day in the Zone timezone."
         value={form.correction_date} onChange={set('correction_date')} disabled={busy} />}
-      {selected === 'approve' && settings?.mode === 'reviewer' && <Input label="Base points" required type="number"
+      {selected === 'approve' && settings?.mode === 'reviewer' && <Input label="Points to award" required type="number"
         min="0" max={settings.max_points} step="0.01" value={form.points} onChange={set('points')} disabled={busy} />}
       <div className="actions"><Button type="submit" busy={busy}>Preview decision</Button>
         <Button tone="secondary" disabled={busy} onClick={() => confirm(() => setSelected(null))}>Cancel</Button></div>

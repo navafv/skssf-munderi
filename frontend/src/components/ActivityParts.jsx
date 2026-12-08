@@ -66,14 +66,13 @@ export function ActivityContent({ activity, showEventLink = false, zone = false 
     ['Organization code', activity.organization?.code],
     ['Parent Cluster', activity.organization?.parent_cluster_name],
     ['Wing', activity.wing_name || 'General activity'],
-    ['Category', activity.category_name], ['Committee term', activity.term_name], ['Reporting period', activity.reporting_period_name],
+    ['Reporting year', activity.reporting_year_name],
     ['Start date', activity.start_date], ['End date', activity.end_date], ['Venue', activity.venue],
-    ['Participant count', activity.participant_count], ['Organizer', activity.organizer], ['Contact', activity.contact],
+    ['Participant count', activity.participant_count],
   ]
   return <section className="stack">
     <Card className="stack">
       <SectionHeader title="Activity details" />
-      {activity.summary && <p>{activity.summary}</p>}
       <dl className="detail-grid">{fields.filter(([, value]) => value !== null && value !== '' && value !== undefined)
         .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </Card>

@@ -9,7 +9,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NameObject, StreamObject
 
-from organizations.logos import clean_image_variants
+from config.images import clean_image_variants
 
 from .models import AssetKind
 

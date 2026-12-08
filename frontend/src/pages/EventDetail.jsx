@@ -18,7 +18,7 @@ import { ActivityTable } from './ActivityPage'
 import { EventMedia, EventMediaGallery } from './EventMedia'
 import { EventRecipients } from './EventRecipients'
 
-const commonTabs = { overview: 'Overview', guidelines: 'Guidelines', media: 'Media', references: 'References', rules: 'Rules' }
+const commonTabs = { overview: 'Overview', media: 'Media', references: 'References', rules: 'Rules' }
 const adminTabs = { ...commonTabs, recipients: 'Recipients', performance: 'Performance', history: 'History' }
 const assignedTabs = { ...commonTabs, updates: 'Updates' }
 const lifecycle = {
@@ -30,11 +30,11 @@ const lifecycle = {
 function EventOverview({ event }) {
   const time = (value) => formatActivityTime(value, event.timezone)
   const fields = [
-    ['Reference code', event.reference_code], ['Wing', event.wing_name || 'General activity'], ['Category', event.category_name],
-    ['Committee term', event.term_name], ['Reporting period', event.reporting_period_name],
+    ['Reference code', event.reference_code], ['Wing', event.wing_name || 'General activity'],
+    ['Reporting year', event.reporting_year_name],
     ['Starts', time(event.start_at)], ['Ends', time(event.end_at)], ['Submission opens', time(event.submission_opens_at)],
     ['Submission deadline', time(event.deadline_at)],
-    ['Venue', event.venue], ['Organizer', event.organizer], ['Contact', event.contact],
+    ['Venue', event.venue],
   ]
   if (event.visible_at) fields.push(['Visible from', time(event.visible_at)])
   else if (event.scheduled_at) fields.push(['Scheduled visibility', time(event.scheduled_at)])
@@ -47,14 +47,6 @@ function EventOverview({ event }) {
     </Card>
     <Card className="stack"><SectionHeader title="Description" /><EventText value={event.description} /></Card>
   </div>
-}
-
-function EventGuidelines({ event }) {
-  return <section className="stack">
-    {event.instructions && <Card className="stack"><SectionHeader title="Instructions" /><EventText value={event.instructions} /></Card>}
-    {event.guidelines && <Card className="stack"><SectionHeader title="Participation guidelines" /><EventText value={event.guidelines} /></Card>}
-    {!event.instructions && !event.guidelines && <EmptyState title="No guidelines provided" />}
-  </section>
 }
 
 function EventHistory({ id }) {
@@ -133,7 +125,6 @@ function EventDetail({ id, assigned }) {
         </div>
       </Card>}
     </>}
-    {tab === 'guidelines' && <EventGuidelines {...{ event }} />}
     {tab === 'media' && (assigned
       ? <section className="stack"><SectionHeader title="Gallery and reference documents" /><EventMediaGallery assets={event.assets} /></section>
       : <EventMedia {...{ event }} onChange={reload} />)}
@@ -189,7 +180,7 @@ function PublishDialog({ event, onClose, onSaved }) {
         </section>)}
         {event.cover && <div className="organization-logo"><ImagePreview src={event.cover.thumbnail} alt={event.cover.caption || 'Event cover'} /></div>}
         <details className="config-revision"><summary>Preview event description and instructions</summary>
-          <EventText value={event.description} /><EventText value={event.instructions} /><EventText value={event.guidelines} />
+          <EventText value={event.description} />
         </details>
         <EventPolicies scoring={data.policies.scoring} submission={data.policies.submission} />
       </>}
@@ -205,21 +196,20 @@ function EventAction({ event, action, onClose, onSaved }) {
   const [reason, setReason] = useState('')
   const [deadline, setDeadline] = useState('')
   const [title, setTitle] = useState(`Copy of ${event.title}`.slice(0, 150))
-  const [code, setCode] = useState('')
   const duplicate = action === 'duplicate'
   const extend = action === 'extend'
   const [label, description] = duplicate ? ['Duplicate event', 'Copies the event information and current media into a new draft. Review dates and recipients before publishing.']
     : extend ? ['Extend deadline', `Current deadline: ${formatActivityTime(event.deadline_at, event.timezone)} (${event.timezone}).`]
     : lifecycle[action]
   const [saved, setSaved] = useState(false)
-  const { confirm: discard } = useUnsaved(!saved && Boolean(reason || deadline || code || title !== `Copy of ${event.title}`.slice(0, 150)))
-  const disabled = duplicate ? !title.trim() || !/^[A-Za-z0-9_-]{1,40}$/u.test(code) : !reason.trim() || extend && !deadline
+  const { confirm: discard } = useUnsaved(!saved && Boolean(reason || deadline || title !== `Copy of ${event.title}`.slice(0, 150)))
+  const disabled = duplicate ? !title.trim() : !reason.trim() || extend && !deadline
 
   function confirm() {
     submit(async () => {
       setFailure(null)
       const suffix = duplicate ? 'duplicate/' : extend ? 'extend-deadline/' : `lifecycle/${action}/`
-      const body = duplicate ? { title, reference_code: code } : extend ? { deadline_at: deadline, reason } : { reason }
+      const body = duplicate ? { title } : extend ? { deadline_at: deadline, reason } : { reason }
       try {
         const updated = await apiRequest(eventPath(event.id, suffix), { method: 'POST', body })
         toast({ message: duplicate ? 'Event duplicated as a draft.' : extend ? 'Deadline extended.' : 'Event lifecycle updated.' })
@@ -236,7 +226,6 @@ function EventAction({ event, action, onClose, onSaved }) {
       <FormError error={failure} />
       {duplicate ? <>
         <Input label="New event title" required value={title} maxLength={150} onChange={(event) => setTitle(event.target.value)} />
-        <Input label="New reference code" required value={code} maxLength={40} onChange={(event) => setCode(event.target.value)} />
       </> : <>
         {extend && <Input label="Extended deadline" type="datetime-local" required value={deadline} onChange={(event) => setDeadline(event.target.value)} />}
         <Textarea label="Reason" required value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />

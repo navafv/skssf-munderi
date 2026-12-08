@@ -20,3 +20,7 @@ Explicit scope already supplied includes three account roles, organization isola
 | D14 | Keep configurable remainder offsets, or adopt one standard schedule | Keep existing deadline and correction schedules as baseline and consolidate overlapping outstanding messages if authorized. | Use one DB-only idempotent scheduled run. Confirm transition for currently customized offsets. M3, M10, M12. |
 | D15 | Archive or delete removed profile/committee media and data after approved retention | Restricted backup, governed retention and explicit cleanup approval. Remove operational access on cutover. | Controls irreversible PII/file cleanup and rollback horizon. M2, M12. |
 | D16 | Keep existing Zone-only operator admin, or retire portal link and use provisioning plus restricted support | Remove Dashboard link. Keep restricted operator tools where necessary. | Determines admin form cleanup, proxy scope and release sign-off. M2, M5, M12. |
+
+## M2 decisions used in the implementation
+
+The release prepares the forward, data-preserving migration chain, retains existing codes and generates codes for new organizations, keeps dates with optional ends, and makes new venue and participant fields optional. Reviewer-entered scoring with optional frozen event suggestions replaces editable legacy policies. The implementation keeps old frozen terms and surviving reminder offsets. Ambiguous historical year mapping (D03) and legacy archive/media retention (D15) still require operational review. See M2_IMPLEMENTATION_SUMMARY.md.

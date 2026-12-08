@@ -15,8 +15,8 @@ from accounts.security import audit
 from activities.media import private_download
 from activities.services import DraftConflict
 from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES, eligible_querysets, resolve_eligibility
-from committees.serializers import StrictInput
-from committees.storage import cleanup_private_files
+from config.inputs import StrictInput
+from config.private_media import cleanup_private_files
 from organizations.models import Cluster, Unit
 from organizations.views import paginate
 from reviews.services import confirmed_payload, signed_preview
@@ -48,7 +48,7 @@ def visible_announcements(actor, now=None):
 
 def announcement_row(row, detail=False):
     data = {name: getattr(row, name) for name in (
-        "id", "title", "status", "priority", "featured", "visible_at", "scheduled_at", "expires_at", "created_at", "version",
+        "id", "title", "status", "visible_at", "scheduled_at", "expires_at", "created_at", "version",
     )}
     if detail:
         data.update(message=row.message, references=row.references, assets=[asset_row(item) for item in row.assets.all()])
@@ -64,8 +64,6 @@ def asset_row(item):
 class Input(StrictInput, serializers.Serializer):
     title = serializers.CharField(max_length=150)
     message = serializers.CharField(max_length=16000, validators=[format_text])
-    priority = serializers.ChoiceField(choices=("normal", "high", "urgent"), default="normal")
-    featured = serializers.BooleanField(default=False)
     target_type = serializers.ChoiceField(choices=ELIGIBILITY_TYPES, default="both")
     target_mode = serializers.ChoiceField(choices=TARGET_MODES, default="all")
     cluster_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
@@ -259,7 +257,7 @@ class PublishAnnouncement(APIView):
                 AnnouncementRecipient.objects.bulk_create(batch)
         send(recipients(zone=True, clusters=row.recipients.order_by().values("cluster_id"),
                         units=row.recipients.order_by().values("unit_id")), f"announcement:{pk}", "Zone announcement", row.title, "announcement",
-             "announcement", pk, visible_at=visibility, expires_at=row.expires_at, priority=row.priority)
+             "announcement", pk, visible_at=visibility, expires_at=row.expires_at)
         admin_audit(actor, row, "published", recipients=counts, visible_at=visibility.isoformat())
         return Response(announcement_row(row, True))
 

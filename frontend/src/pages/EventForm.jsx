@@ -5,41 +5,35 @@ import { FormError } from '../components/AuthForm'
 import { EventError, OrganizationPicker } from '../components/EventParts'
 import { useToast } from '../components/Toast'
 import { RichTextField } from '../components/RichTextField'
-import { Alert, Button, Card, Checkbox, DateTimeInput, IconButton, Input, PageHeader, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
-import { scoringDefaults, scoringValues, submissionDefaults, submissionValues } from '../lib/activityConfiguration'
+import { Alert, Button, Card, DateTimeInput, IconButton, Input, PageHeader, SectionHeader, Select, Skeleton } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { eventLink, eventPath, localDateTime, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
-import { ScoringFields, SubmissionFields } from './ActivityConfigForm'
 import { OptionList } from '../components/ui'
 
 const textFields = [
-  ['title', 'Event title', 150], ['reference_code', 'Reference code', 40],
-  ['venue', 'Venue', 180], ['organizer', 'Organizer', 150], ['contact', 'Contact information', 180],
+  ['title', 'Event title', 150],
+  ['venue', 'Venue', 180],
 ]
 const longFields = [
-  ['description', 'Detailed description', 12000], ['instructions', 'Instructions', 8000], ['guidelines', 'Participation guidelines', 8000],
+  ['description', 'Description', 12000],
 ]
 const dateFields = [
-  ['start_at', 'Event starts'], ['end_at', 'Event ends'], ['submission_opens_at', 'Submission opens'],
+  ['start_at', 'Event starts'], ['end_at', 'Event ends (optional)'], ['submission_opens_at', 'Submission opens'],
   ['deadline_at', 'Submission deadline'], ['scheduled_at', 'Scheduled visibility (optional)'],
 ]
 const emptyReference = { platform: 'instagram', url: '', title: '', description: '' }
 
 function initialDraft(event, options) {
   return {
-    ...Object.fromEntries([...textFields, ...longFields, ['summary']].map(([field]) => [field, event?.[field] ?? ''])),
+    ...Object.fromEntries([...textFields, ...longFields].map(([field]) => [field, event?.[field] ?? ''])),
     ...Object.fromEntries(dateFields.map(([field]) => [field, localDateTime(event?.[field], options.timezone)])),
-    wing: String(event?.wing ?? ''), category: String(event?.category ?? ''),
-    term: String(event?.term ?? options.terms.find((item) => item.status === 'active')?.id ?? ''),
-    reporting_period: String(event?.reporting_period ?? ''),
-    featured: event?.featured ?? false, references: event?.references ?? [],
+    wing: String(event?.wing ?? ''), default_points: event?.default_points ?? '',
+    references: event?.references ?? [],
     target_type: event?.target_type ?? 'both', target_mode: event?.target_mode ?? 'all',
     cluster_ids: event?.cluster_ids ?? [], unit_ids: event?.unit_ids ?? [],
-    hasScoring: Boolean(event?.scoring_override), scoring: { ...scoringDefaults, ...event?.scoring_override },
-    hasSubmission: Boolean(event?.submission_override), submission: { ...submissionDefaults, ...event?.submission_override },
   }
 }
 
@@ -70,24 +64,19 @@ function EventForm({ event, options }) {
   const dirty = !saved && JSON.stringify(draft) !== JSON.stringify(initial)
   const { dialog } = useUnsaved(dirty)
   const field = (key, value) => setDraft((current) => ({ ...current, [key]: value }))
-  const setting = (group) => (key, value) => setDraft((current) => ({ ...current, [group]: { ...current[group], [key]: value } }))
   useEffect(() => { if (saved) navigate(eventLink(saved), { replace: true }) }, [saved, navigate])
 
-  const basics = frozen ? textFields.filter(([key]) => !['title', 'reference_code'].includes(key)) : textFields
-  const periods = options.periods.filter((item) => String(item.term_id) === draft.term &&
-    (item.status === 'open' || String(item.id) === draft.reporting_period))
-  const term = options.terms.find((item) => String(item.id) === draft.term)
-
+  const basics = frozen ? textFields.filter(([key]) => key !== 'title') : textFields
   function save(eventSubmit) {
     eventSubmit.preventDefault()
     if (saved || event && !dirty) return
     submit(async () => {
       setFailure(null)
-      const body = Object.fromEntries([...basics, ...longFields, ['summary'], ['featured'], ['references']]
+      const body = Object.fromEntries([...basics, ...longFields, ['references']]
         .filter(([key]) => !event || JSON.stringify(draft[key]) !== JSON.stringify(initial[key]))
         .map(([key]) => [key, draft[key]]))
       if (!frozen) {
-        for (const key of ['wing', 'category', 'term', 'reporting_period', ...dateFields.map(([value]) => value)]) {
+        for (const key of ['wing', 'default_points', ...dateFields.map(([value]) => value)]) {
           if (!event || draft[key] !== initial[key]) body[key] = draft[key] || null
         }
         if (!event || draft.target_type !== initial.target_type || draft.target_mode !== initial.target_mode ||
@@ -98,12 +87,6 @@ function EventForm({ event, options }) {
             unit_ids: draft.target_mode === 'selected' ? draft.unit_ids : [],
           })
         }
-        const scoring = draft.hasScoring ? scoringValues(draft.scoring) : null
-        const submission = draft.hasSubmission ? submissionValues(draft.submission) : null
-        if (!event || draft.hasScoring !== initial.hasScoring || JSON.stringify(draft.scoring) !== JSON.stringify(initial.scoring))
-          body.scoring_override = scoring
-        if (!event || draft.hasSubmission !== initial.hasSubmission || JSON.stringify(draft.submission) !== JSON.stringify(initial.submission))
-          body.submission_override = submission
       }
       if (!Object.keys(body).length) {
         setFailure(new Error('There are no saved-field changes.'))
@@ -127,41 +110,26 @@ function EventForm({ event, options }) {
       <Card className="stack">
         <SectionHeader title="Event information" />
         <div className="form-grid">{basics.map(([key, label, maxLength]) =>
-          <Input key={key} {...{ label, maxLength }} value={draft[key]} required={['title', 'reference_code'].includes(key)}
-            pattern={key === 'reference_code' ? '[A-Za-z0-9_\\-]+' : undefined} onChange={(event) => field(key, event.target.value)} />)}</div>
-        <Textarea label="Short summary" value={draft.summary} maxLength={500} rows={2} onChange={(event) => field('summary', event.target.value)} />
+          <Input key={key} {...{ label, maxLength }} value={draft[key]} required={key === 'title'} onChange={(event) => field(key, event.target.value)} />)}</div>
         {longFields.map(([key, label, maxLength]) => <RichTextField key={key} {...{ label, maxLength }} value={draft[key]} required={key === 'description'}
           onChange={(event) => field(key, event.target.value)} />)}
-        <Checkbox label="Featured event" checked={draft.featured} onChange={(event) => field('featured', event.target.checked)} />
       </Card>
       {!frozen && <>
         <Card className="stack">
           <SectionHeader title="Classification and dates" description={`Times are in ${options.timezone}.`} />
+          {!options.years.length && <Alert><Button to="/activity-configuration/years" tone="quiet">Configure a reporting year</Button> before publishing.</Alert>}
           <div className="form-grid">
             <Select label="Wing" value={draft.wing} onChange={(event) => field('wing', event.target.value)}>
               <option value="">General activity</option>{options.wings.filter((item) => item.is_active || String(item.id) === draft.wing)
                 .map((item) => <option value={item.id} key={item.id}>{item.name}{item.is_active ? '' : ' · Inactive'}</option>)}
             </Select>
-            <Select label="Category" value={draft.category} required onChange={(event) => field('category', event.target.value)}>
-              <option value="">Select a category</option>{options.categories.filter((item) => item.status === 'active' || String(item.id) === draft.category)
-                .map((item) => <option value={item.id} key={item.id}>{item.name}{item.status === 'active' ? '' : ` · ${item.status}`}</option>)}
-            </Select>
-            <Select label="Committee term" value={draft.term} required onChange={(event) => {
-              const value = event.target.value
-              setDraft((current) => ({ ...current, term: value, reporting_period: '' }))
-            }}>
-              <option value="">Select a term</option>{options.terms.filter((item) => ['draft', 'active'].includes(item.status) || String(item.id) === draft.term).map((item) =>
-                <option value={item.id} key={item.id}>{item.name} · {item.status}</option>)}
-            </Select>
-            <Select label="Reporting period" value={draft.reporting_period} onChange={(event) => field('reporting_period', event.target.value)}>
-              <option value="">No reporting period</option>{periods.map((item) =>
-                <option value={item.id} key={item.id}>{item.name} · {item.start_date} to {item.end_date}</option>)}
-            </Select>
+            <Input label="Default points (optional)" type="number" min="0" step="0.01"
+              value={draft.default_points} onChange={(event) => field('default_points', event.target.value)} />
             {dateFields.map(([key, label]) => <DateTimeInput key={key} {...{ label }} value={draft[key]}
-              min={key === 'end_at' ? draft.start_at || undefined : key === 'deadline_at' ? [draft.end_at, draft.submission_opens_at].sort().at(-1) || undefined :
-                key === 'start_at' && term ? term.start_date + 'T00:00' : undefined}
-              max={key === 'scheduled_at' ? draft.submission_opens_at || undefined : ['start_at', 'end_at'].includes(key) && term ? term.end_date + 'T23:59' : undefined}
-              required={key !== 'scheduled_at'} onChange={(event) => field(key, event.target.value)} />)}
+              min={key === 'end_at' ? draft.start_at || undefined : key === 'deadline_at' ?
+                [draft.end_at || draft.start_at, draft.submission_opens_at].sort().at(-1) || undefined : undefined}
+              max={key === 'scheduled_at' ? draft.submission_opens_at || undefined : undefined}
+              required={!['end_at', 'scheduled_at'].includes(key)} onChange={(event) => field(key, event.target.value)} />)}
           </div>
         </Card>
         <Card className="stack">
@@ -178,14 +146,6 @@ function EventForm({ event, options }) {
           </div>
           {draft.target_mode === 'selected' && <OrganizationPicker key={draft.target_type} type={draft.target_type} selection={draft}
             onChange={(selection) => setDraft((current) => ({ ...current, cluster_ids: selection.cluster_ids, unit_ids: selection.unit_ids }))} disabled={busy} />}
-        </Card>
-        <Card className="stack">
-          <SectionHeader title="Scoring and submission policies" description="The publication preview shows the exact rules that will be frozen." />
-          <Checkbox label="Override scoring for this event" checked={draft.hasScoring} onChange={(event) => field('hasScoring', event.target.checked)} />
-          {draft.hasScoring && <ScoringFields draft={{ activity_type: 'assigned', settings: draft.scoring }}
-            allowNonScoring setting={setting('scoring')} />}
-          <Checkbox label="Override submission requirements for this event" checked={draft.hasSubmission} onChange={(event) => field('hasSubmission', event.target.checked)} />
-          {draft.hasSubmission && <SubmissionFields settings={draft.submission} setting={setting('submission')} />}
         </Card>
       </>}
       <ReferenceFields references={draft.references} onChange={(value) => field('references', value)} />

@@ -17,8 +17,7 @@ function AnalyticsChart(props) {
 
 const endpoint = 'analytics/options/'
 const roles = { cluster: 'Clusters', unit: 'Units' }
-const dimensions = [['term', 'Committee term'], ['reporting_period', 'Reporting period'],
-  ['wing', 'Wing'], ['category', 'Category'], ['event', 'Assigned event']]
+const dimensions = [['reporting_year', 'Reporting year'], ['wing', 'Wing'], ['event', 'Assigned event']]
 const monthNames = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' })
 const counts = { reports: 'Submitted reports', independent: 'Independent activities', pending: 'Pending review',
   corrections: 'Correction requested', approved: 'Approved', rejected: 'Rejected', late: 'Late submissions', approval_rate: 'Approval rate' }
@@ -39,15 +38,11 @@ function transactionWindow(scope) {
 }
 
 function Choices({ options, initial = {} }) {
-  const [term, setTerm] = useState(initial.term || '')
-  const periods = useData(term ? endpoint + `?filter=reporting_period&term=${term}` : null)
   return <>
-    {dimensions.map(([key, label]) => <Choice key={key === 'reporting_period' ? key + term : key}
-      lookup={key} name={key} label={label} initial={key === 'reporting_period' && term !== (initial.term || '') ? '' : initial[key]}
-      options={key === 'reporting_period' && term ? periods.data : options}
-      queryParams={key === 'reporting_period' && term ? { term } : undefined} onChange={key === 'term' ? setTerm : undefined}
-      extra={key === 'wing' ? <option value="general">General activity</option> : null} />)}
-    {periods.error && <EventError error={periods.error} retry={periods.reload} />}
+    {dimensions.map(([key, label]) => <Choice key={key} lookup={key} name={key} label={label}
+      initial={initial[key]} options={options}
+      extra={key === 'wing' ? <option value="general">General activity</option> :
+        key === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
   </>
 }
 
@@ -74,7 +69,6 @@ function RankingTable({ rows, kind, own, zone }) {
   return <DataTable rows={rows} label={`${roles[kind]} leaderboard`} columns={[
     { key: 'rank', label: 'Rank' },
     { key: 'name', label: 'Organization', rowHeader: true, render: (row) => <div className="analytics-rank-name">
-      {row.logo_url && <img src={row.logo_url} alt="" loading="lazy" />}
       <div>{zone ? <Button tone="quiet" to={`/${kind}s/${row.id}?tab=performance`}>{row.name}</Button> : row.name}
         <small>{row.code}</small>{own === row.id && <Badge tone="info">Your organization</Badge>}</div>
     </div> },
@@ -100,7 +94,7 @@ export function RankingsPage() {
     <Card><details className="metric-details"><summary>How the leaderboard is calculated</summary>
       <p>Ranks use signed ledger totals for one organization type. Equal totals share a rank, with the following rank skipping the tied places.
         Search and display order leave ranks intact. Dates filter points by transaction date and report counts by first submission.
-        Use either a date range or a calendar year and optional month. Term and reporting-period filters use the saved attribution.</p>
+        Use either a date range or a calendar year and optional month. Reporting year uses saved attribution. Leave it blank to include unassigned historical records.</p>
     </details></Card>
     <FilterBar key={encode(base)} onSubmit={(event) => {
       event.preventDefault(); setParams([['kind', kind], ...formValues(event.currentTarget)])
@@ -155,14 +149,13 @@ function PerformanceCharts({ data }) {
     <AnalyticsChart title="Net points over time" rows={data.trend} field="points" description="Grouped by transaction date, including adjustments and reversals." />
     <AnalyticsChart title="Activities by start date" rows={data.trend} field="activities" description="Uses the start date in each current submitted revision." />
     <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups. General activities appear when selected." />
-    <AnalyticsChart title="Category distribution" rows={data.categories} field="reports" description="Top 20 groups by reports or net points, up to 40 groups." />
     <AnalyticsChart title="Review status distribution" rows={review} />
   </div>
 }
 
 function PerformanceBody({ data, zone, scope, params }) {
   const links = zone ? '/points' : '/my-points'
-  const pointsFilters = Object.fromEntries(['wing', 'category', 'term', 'reporting_period', 'event', 'from', 'through'].filter((key) => params[key]).map((key) => [key, params[key]]))
+  const pointsFilters = Object.fromEntries(['wing', 'reporting_year', 'event', 'from', 'through'].filter((key) => params[key]).map((key) => [key, params[key]]))
   if (scope?.kind && scope.id) pointsFilters[scope.kind] = scope.id
   return <div className="stack">
     {Object.entries(data.rankings).map(([kind, standings]) => <div className="event-metrics" key={kind}>

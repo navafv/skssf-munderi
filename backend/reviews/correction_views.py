@@ -12,8 +12,8 @@ from activities.media import cleanup_after_commit, cleanup_files, private_downlo
 from activities.models import SubmissionStatus as State
 from activities.output import activity_data
 from activities.serializers import AddMediaInput, EditMediaInput, VersionInput
-from activities.services import DraftConflict, activity_date_issues, submission_checks
-from committees.services import lock_actor
+from activities.services import DraftConflict, submission_checks
+from accounts.security import lock_actor
 from zone_events.organization import OrganizationEventAccess
 
 from .models import CorrectionDraft, RevisionAsset, SubmissionRevision
@@ -73,7 +73,7 @@ class Correction(Local):
         values = dict(supplied.validated_data)
         record, draft, window = correction_context(actor, pk, lock=True, version=values.pop("version"))
         content = {**draft.content, **json_content(values)}
-        if content["start_date"] and content["end_date"] and content["end_date"] < content["start_date"]:
+        if content.get("end_date") and (not content.get("start_date") or content["end_date"] < content["start_date"]):
             raise ValidationError({"end_date": "The end date must be on or after the start date."})
         draft.content = content
         draft.version += 1
@@ -84,12 +84,6 @@ class Correction(Local):
 def correction_preview(record, draft, window, assets):
     evidence = evidence_record(record, draft.content, assets)
     checks = submission_checks(evidence, record.submission_snapshot, window, frozen=True)
-    if not record.event_id:
-        issues = activity_date_issues(evidence)
-        if record.reporting_period_id and record.reporting_period.term_id != record.term_id:
-            issues["reporting_period"] = "The reporting period no longer belongs to the activity's committee term."
-        checks.append({"label": "Current committee term and reporting period", "ready": not issues,
-                       "message": " ".join(dict.fromkeys(issues.values()))})
     return checks, all(item["ready"] for item in checks)
 
 

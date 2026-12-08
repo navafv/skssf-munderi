@@ -4,7 +4,7 @@ from django.conf import settings
 from django.db import models
 
 from activities.models import MediaKind
-from committees.storage import member_photo_storage
+from config.private_media import private_media_storage
 from organizations.models import TimestampedRecord
 
 
@@ -78,8 +78,8 @@ class RevisionAsset(models.Model):
     revision = models.ForeignKey(SubmissionRevision, on_delete=models.PROTECT, null=True, related_name="assets")
     draft = models.ForeignKey(CorrectionDraft, on_delete=models.CASCADE, null=True, related_name="media")
     kind = models.CharField(max_length=8, choices=MediaKind.choices)
-    file = models.FileField(storage=member_photo_storage, upload_to="activities/files/")
-    thumbnail = models.FileField(storage=member_photo_storage, upload_to="activities/thumbnails/", blank=True)
+    file = models.FileField(storage=private_media_storage, upload_to="activities/files/")
+    thumbnail = models.FileField(storage=private_media_storage, upload_to="activities/thumbnails/", blank=True)
     title = models.CharField(max_length=150, blank=True)
     caption = models.CharField(max_length=500, blank=True)
     display_order = models.PositiveIntegerField(default=0)
@@ -124,9 +124,7 @@ class PointsTransaction(models.Model):
     decision = models.OneToOneField(ReviewEntry, on_delete=models.PROTECT, null=True, related_name="points_entry")
     event = models.ForeignKey("zone_events.Event", on_delete=models.PROTECT, null=True)
     wing = models.ForeignKey("organizations.Wing", on_delete=models.PROTECT, null=True)
-    category = models.ForeignKey("activity_config.EventCategory", on_delete=models.PROTECT, null=True)
-    term = models.ForeignKey("organizations.CommitteeTerm", on_delete=models.PROTECT)
-    reporting_period = models.ForeignKey("activity_config.ReportingPeriod", on_delete=models.PROTECT, null=True)
+    reporting_year = models.ForeignKey("organizations.ReportingYear", on_delete=models.PROTECT, null=True)
     kind = models.CharField(max_length=8, choices=PointsKind.choices)
     amount = models.DecimalField(max_digits=11, decimal_places=2)
     reason = models.TextField()
@@ -143,13 +141,13 @@ class PointsTransaction(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(cluster__isnull=False, unit__isnull=True, parent_cluster__isnull=True) |
-                models.Q(cluster__isnull=True, unit__isnull=False, parent_cluster__isnull=False), name="points_one_owner",
+                models.Q(cluster__isnull=True, unit__isnull=False), name="points_one_owner",
             ),
             models.CheckConstraint(
                 condition=models.Q(kind="award", amount__gte=0, activity__isnull=False, revision__isnull=False,
                                     decision__isnull=False, original__isnull=True) |
-                models.Q(kind="add", amount__gt=0, reporting_period__isnull=False, decision__isnull=True, request_key__isnull=False) |
-                models.Q(kind="deduct", amount__lt=0, reporting_period__isnull=False, decision__isnull=True, request_key__isnull=False) |
+                models.Q(kind="add", amount__gt=0, decision__isnull=True, request_key__isnull=False) |
+                models.Q(kind="deduct", amount__lt=0, decision__isnull=True, request_key__isnull=False) |
                 models.Q(kind="reversal", original__isnull=False),
                 name="points_valid_transaction",
             ),

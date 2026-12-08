@@ -13,16 +13,15 @@ import { useSubmission } from '../lib/useSubmission'
 
 const endpoint = 'office/reports/'
 const orgs = ['clusters', 'units', 'org_status', 'unit_distribution', 'profile']
-const committees = ['committee', 'committee_current', 'designation']
 const events = ['events', 'recipients', 'outstanding', 'completion']
 const ledger = ['points', 'points_groups', 'awards', 'adjustments', 'reversals', 'event_points']
 const catalogGroups = [
-  ['Organizations', orgs], ['Committees', committees], ['Events', [...events, 'timeliness']],
+  ['Organizations', orgs], ['Events and participation', [...events, 'timeliness']],
   ['Activities', ['activities', 'assigned', 'independent', 'activity_groups', 'statuses', 'approved', 'rejected']],
-  ['Points', ledger], ['Performance', ['wing_performance', 'rankings']],
+  ['Points', ledger], ['Rankings', ['rankings']], ['Annual summary', ['annual_summary', 'wing_performance']],
 ]
 const types = { award: 'Approval award', add: 'Manual addition', deduct: 'Manual deduction', reversal: 'Reversal' }
-const filters = [['term', 'Committee term'], ['reporting_period', 'Reporting period'], ['wing', 'Wing'], ['category', 'Category'], ['event', 'Assigned event']]
+const filters = [['reporting_year', 'Reporting year'], ['wing', 'Wing'], ['event', 'Assigned event']]
 const title = (key) => key.replaceAll('_', ' ').replace(/^./u, (text) => text.toUpperCase())
 
 export function ReportsPage() {
@@ -71,15 +70,13 @@ function Report({ report, zone }) {
   const opts = useData('analytics/options/')
   const ranking = report === 'rankings'
   const organization = orgs.includes(report)
-  const committee = committees.includes(report)
   const ledgerReport = ledger.includes(report)
   const dateBasis = events.includes(report) ? 'Event start'
     : ranking || ledgerReport ? 'Transaction date'
-      : committee ? 'Appointment recorded'
-        : report === 'wing_performance' ? 'First submission and transaction dates' : 'First submission'
-  const activity = !organization && !committee && !ranking && !ledgerReport && !events.includes(report) && report !== 'wing_performance'
+        : ['wing_performance', 'annual_summary'].includes(report) ? 'Event, first submission and transaction dates' : 'First submission'
+  const activity = !organization && !ranking && !ledgerReport && !events.includes(report) && !['wing_performance', 'annual_summary'].includes(report)
   const reportOrgChoices = report === 'clusters' || report === 'unit_distribution' || kind === 'cluster' ? ['cluster']
-    : committee && kind === 'unit' ? ['unit'] : committee ? [] : ['cluster', 'unit']
+    : ['cluster', 'unit']
   const applied = new URLSearchParams(query)
   const result = useData(endpoint + report + '/?' + new URLSearchParams({ ...query, page }))
   const data = result.data
@@ -101,7 +98,7 @@ function Report({ report, zone }) {
       finally { setFormatInProgress(null) }
     })
   }
-  const dimensions = organization ? [] : committee ? filters.filter(([key]) => ['term', 'wing'].includes(key)) : filters
+  const dimensions = organization ? [] : filters
   return <section className="stack">
     {opts.error && <EventError error={opts.error} retry={opts.reload} />}
     <FilterBar onSubmit={(event) => {
@@ -117,7 +114,8 @@ function Report({ report, zone }) {
       {zone && !ranking && report !== 'profile' && reportOrgChoices.map((type) =>
         <ActivityChoice key={type} endpoint="analytics/options/" lookup={type} name={type} label={title(type)} options={opts.data} />)}
       {dimensions.map(([key, label]) => <ActivityChoice key={key} endpoint="analytics/options/" lookup={key} name={key} {...{ label }}
-        options={opts.data} extra={key === 'wing' ? <option value="general">General</option> : null} />)}
+        options={opts.data} extra={key === 'wing' ? <option value="general">General</option> :
+          key === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
       {!organization && <><DateInput label={`${dateBasis} from`} name="from" /><DateInput label={`${dateBasis} through`} name="through" /></>}
       {activity && <>
         <Select label="Activity type" name="activity_type"><option value="">All types</option>

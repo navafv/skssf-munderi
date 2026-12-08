@@ -6,9 +6,8 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from accounts.models import User
 from activities.models import Activity, SubmissionStatus as State
-from activity_config.models import ReportingPeriod
 from activity_config.services import eligible_querysets
-from organizations.models import CommitteeTerm
+from organizations.models import ReportingYear
 from zone_events.models import EventAssignment, EventStatus
 
 from .analytics import ORGS, bounds, calendar_filters, date_filters, dated
@@ -42,10 +41,8 @@ def ranking_scope(values, params, tz):
     cutoff = None
     if population == "historical":
         ends = [end] if end else []
-        if term := values.get("term_id"):
-            ends.append(CommitteeTerm.objects.values_list("end_date", flat=True).get(pk=term))
-        if period := values.get("reporting_period_id"):
-            ends.append(ReportingPeriod.objects.values_list("end_date", flat=True).get(pk=period))
+        if year_id := values.get("reporting_year_id"):
+            ends.append(ReportingYear.objects.values_list("end_date", flat=True).get(pk=year_id))
         cutoff = min(ends) if ends else timezone.localdate(timezone=tz)
         label = "Historical creation cohort"
         definition = ("Organizations created by the cutoff. Suspension, archival and parent eligibility as of that date "
@@ -55,6 +52,8 @@ def ranking_scope(values, params, tz):
         label = "Currently eligible"
         definition = ("Organizations with effective eligibility today. Event rankings use current assignments to "
                       "visible published or closed events.")
+    if values.get("reporting_year_id"):
+        definition += " Select Unassigned or leave the reporting year blank to include unassigned history."
     return {"population": population, "label": label, "definition": definition, "cutoff": cutoff,
             "from": start, "through": end, "timezone": tz.key}
 
@@ -87,15 +86,15 @@ def ranking_query(kind, values, scope, tz):
     return organizations.annotate(
         score=points, standing=Window(Rank(), order_by=points.desc()),
         approved=Coalesce(Subquery(approvals), Value(0)), reports=Coalesce(Subquery(reports), Value(0)),
-    ).values("pk", "name", "code", "logo", "score", "standing", "approved", "reports")
+    ).values("pk", "name", "code", "score", "standing", "approved", "reports")
 
 
 def rank_rows(kind, query, *, search="", sort="rank", offset=0, limit=20, identities=()):
     if sort not in ORDERS:
         raise ValidationError({"sort": "Select a valid ordering."})
     query_sql, query_params = query.query.sql_with_params()
-    cte = f"WITH ranked(id, name, code, logo, score, standing, approved, reports) AS ({query_sql})"
-    selected = "id, name, code, logo, score, standing, approved, reports"
+    cte = f"WITH ranked(id, name, code, score, standing, approved, reports) AS ({query_sql})"
+    selected = "id, name, code, score, standing, approved, reports"
     search = search.strip()[:150]
     pattern = "%" + connection.ops.prep_for_like_query(search) + "%"
     predicate = "WHERE (name ILIKE %s OR code ILIKE %s)" if search else ""
@@ -119,9 +118,8 @@ def rank_rows(kind, query, *, search="", sort="rank", offset=0, limit=20, identi
 
 
 def rank_row(kind, row):
-    pk, name, code, logo, score, standing, approved, reports = row[:8]
+    pk, name, code, score, standing, approved, reports = row[:7]
     return {
         "id": pk, "name": name, "code": code, "rank": standing, "points": str(score),
         "approved": approved, "reports": reports,
-        "logo_url": f"/api/analytics/rankings/{kind}/{pk}/logo/" if logo else None,
     }

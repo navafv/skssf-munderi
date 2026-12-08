@@ -8,10 +8,8 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import serializers
 
-from activity_config.models import ActivityType, CategoryStatus, EventCategory, PolicyKind, ReportingPeriod
-from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES, validated_settings
-from committees.serializers import StrictInput
-from organizations.models import CommitteeTerm, Wing
+from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES
+from config.inputs import StrictInput
 
 from .models import AssetKind, Event
 
@@ -19,12 +17,11 @@ INSTAGRAM_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com"}
 MAX_PK = 2**63 - 1
 DATE_FIELDS = ("start_at", "end_at", "submission_opens_at", "deadline_at", "scheduled_at")
 DESCRIPTIVE_FIELDS = (
-    "summary", "description", "instructions", "guidelines", "venue",
-    "organizer", "contact", "featured", "references",
+    "description", "venue", "references",
 )
 EDIT_FIELDS = (
-    "title", "reference_code", *DESCRIPTIVE_FIELDS, "wing", "category", "term", "reporting_period", *DATE_FIELDS,
-    "target_type", "target_mode", "cluster_ids", "unit_ids", "scoring_override", "submission_override",
+    "title", *DESCRIPTIVE_FIELDS, "wing", "default_points", *DATE_FIELDS,
+    "target_type", "target_mode", "cluster_ids", "unit_ids",
 )
 
 
@@ -33,12 +30,6 @@ def format_text(value):
         raise serializers.ValidationError("Use headings, lists and bold text. HTML markup is unavailable.")
     if any(ord(char) < 32 and char not in "\r\n\t" for char in value):
         raise serializers.ValidationError("Remove unsupported control characters.")
-    return value
-
-
-def code_is_available(value, pk=None):
-    if Event.objects.filter(reference_code__iexact=value).exclude(pk=pk).exists():
-        raise serializers.ValidationError("This event reference code is already in use.")
     return value
 
 
@@ -86,36 +77,21 @@ class ZoneDateTimeField(serializers.DateTimeField):
 
 class EventInput(StrictInput, serializers.ModelSerializer):
     start_at = ZoneDateTimeField()
-    end_at = ZoneDateTimeField()
+    end_at = ZoneDateTimeField(required=False, allow_null=True)
+    default_points = serializers.DecimalField(max_digits=11, decimal_places=2, min_value=0, required=False, allow_null=True)
     submission_opens_at = ZoneDateTimeField()
     deadline_at = ZoneDateTimeField()
     scheduled_at = ZoneDateTimeField(required=False, allow_null=True)
     description = serializers.CharField(max_length=12000, validators=[format_text])
-    instructions = serializers.CharField(max_length=8000, required=False, allow_blank=True, validators=[format_text])
-    guidelines = serializers.CharField(max_length=8000, required=False, allow_blank=True, validators=[format_text])
     references = ReferenceInput(many=True, max_length=20, required=False)
     target_type = serializers.ChoiceField(choices=ELIGIBILITY_TYPES, required=False)
     target_mode = serializers.ChoiceField(choices=TARGET_MODES, required=False)
     cluster_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=MAX_PK), required=False, max_length=2000)
     unit_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=MAX_PK), required=False, max_length=2000)
-    scoring_override = serializers.DictField(required=False, allow_null=True)
-    submission_override = serializers.DictField(required=False, allow_null=True)
 
     class Meta:
         model = Event
         fields = EDIT_FIELDS
-
-    def validate_reference_code(self, value):
-        return code_is_available(value, self.instance.pk if self.instance else None)
-
-    def validate_scoring_override(self, value):
-        if value is None:
-            return None
-        # Event-specific overrides can expressly opt out of scoring.
-        return validated_settings(PolicyKind.SCORING, ActivityType.INDEPENDENT, value)
-
-    def validate_submission_override(self, value):
-        return None if value is None else validated_settings(PolicyKind.SUBMISSION, ActivityType.ASSIGNED, value)
 
 
 class PublishInput(StrictInput, serializers.Serializer):
@@ -138,7 +114,6 @@ class AssignmentInput(ReasonInput):
 
 class DuplicateInput(StrictInput, serializers.Serializer):
     title = serializers.CharField(max_length=150)
-    reference_code = serializers.SlugField(max_length=40, validators=[code_is_available])
 
 
 class AssetInput(StrictInput, serializers.Serializer):

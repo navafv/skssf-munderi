@@ -34,7 +34,6 @@ def _report_pdf(zone, meta, columns, rows, typography):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.utils import ImageReader
     from reportlab.pdfgen.canvas import Canvas
     from reportlab.platypus import LayoutError, LongTable, SimpleDocTemplate, Spacer, TableStyle
 
@@ -62,15 +61,7 @@ def _report_pdf(zone, meta, columns, rows, typography):
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#eef5f0")]),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6), ("TOPPADDING", (0, 0), (-1, -1), 6),
     ]))
-    logo = None
-    if zone.logo:
-        try:
-            with zone.logo.open("rb") as source:
-                logo = ImageReader(BytesIO(source.read()))
-        except (OSError, ValueError):
-            pass
-
-    brand_left = 64 if logo else 32
+    brand_left = 32
     brand_name = zone.name.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
     brand_line = ReportText(brand_name, brand, typography, single_line=True)
     brand_line.wrap(document.pagesize[0] - brand_left - 32, 16)
@@ -79,8 +70,6 @@ def _report_pdf(zone, meta, columns, rows, typography):
         width, height = doc.pagesize
         brand_line.drawOn(canvas, brand_left, height - 42)
         canvas.setFillColor(green)
-        if logo:
-            canvas.drawImage(logo, 32, height - 44, 24, 24, preserveAspectRatio=True, mask="auto")
         canvas.setFont("Helvetica", 8)
         canvas.drawRightString(width - 32, 18, f"Page {doc.page}")
 

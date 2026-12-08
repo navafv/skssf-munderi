@@ -18,8 +18,7 @@ import { OptionList } from '../components/ui'
 
 const endpoint = 'points/options/'
 const references = [
-  ['activity', 'Activity', 'activities'], ['event', 'Assigned event', 'events'], ['wing', 'Wing', 'wings'], ['category', 'Category', 'categories'],
-  ['term', 'Committee term', 'terms'], ['reporting_period', 'Reporting period', 'periods'],
+  ['activity', 'Activity', 'activities'], ['event', 'Assigned event', 'events'], ['wing', 'Wing', 'wings'], ['reporting_year', 'Reporting year', 'years'],
 ]
 const types = { award: 'Approval award', add: 'Manual addition', deduct: 'Manual deduction', reversal: 'Reversal' }
 const kindLabels = { cluster: 'Cluster', unit: 'Unit' }
@@ -45,9 +44,9 @@ export function PointsPage({ zone = false }) {
         {row.organization_name}</Button>
       <small>{kindLabels[row.organization_type]} · {row.organization_code}{row.parent_cluster && ` · ${row.parent_cluster}`}</small>
     </> }] : []),
-    { key: 'details', label: 'Activity and period', render: (row) => <>
+    { key: 'details', label: 'Activity and reporting year', render: (row) => <>
       {row.activity && <Button tone="quiet" to={activityLink(row.activity, zone)}>{row.activity_reference}{row.revision && ` · Revision ${row.revision}`}</Button>}
-      <small>{[row.term, row.reporting_period, row.wing || 'General', row.category].filter(Boolean).join(' · ')}</small>
+      <small>{[row.reporting_year || 'Unassigned year', row.wing || 'General'].filter(Boolean).join(' · ')}</small>
     </> },
     { key: 'amount', label: 'Points', render: (row) => <strong>{row.amount}</strong> },
     { key: 'reason', label: 'Reason', render: (row) => <>
@@ -104,12 +103,13 @@ function FilterChoice({ initial, ...props }) {
   const [value, setValue] = useState(initial || '')
   return <ActivityChoice {...props} value={value} onChange={setValue}
     fallbackLabel={props.options?.[props.lookup]?.find((item) => String(item.id) === value)?.name}
-    extra={props.name === 'wing' ? <option value="general">General activity</option> : null} />
+    extra={props.name === 'wing' ? <option value="general">General activity</option> :
+      props.name === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />
 }
 
 const blank = {
-  organization_type: 'cluster', organization: '', term: '', reporting_period: '', wing: '',
-  category: '', activity: '', original: '', amount: '', reason: '',
+  organization_type: 'cluster', organization: '', reporting_year: '', wing: '',
+  activity: '', original: '', amount: '', reason: '',
 }
 
 export function PointsAdjustmentPage() {
@@ -128,7 +128,6 @@ function PointsAdjustment({ id }) {
   const [posted, setPosted] = useState(null)
   const { busy, submit } = useSubmission()
   const options = useData(reversal ? null : endpoint + '?editor=1')
-  const periods = useData(!reversal && input.term ? endpoint + '?editor=1&filter=periods&term=' + input.term : null)
   const related = useData(!reversal && input.organization ? endpoint + '?' + new URLSearchParams({
     editor: '1', filter: 'activities', organization: input.organization, organization_type: input.organization_type,
   }) : null)
@@ -142,7 +141,7 @@ function PointsAdjustment({ id }) {
 
   function update(key, value) {
     setRequestKey(crypto.randomUUID())
-    setInput((current) => ({ ...current, [key]: value, ...(key === 'term' ? { reporting_period: '', activity: '' } : {}),
+    setInput((current) => ({ ...current, [key]: value,
       ...(key === 'organization_type' ? { organization: '', activity: '' } : {}), ...(key === 'organization' ? { activity: '' } : {}) }))
   }
 
@@ -181,7 +180,7 @@ function PointsAdjustment({ id }) {
     {reversal && !transaction.data && !transaction.error && <Skeleton label="Loading the original transaction…" />}
     {reversal && transaction.data && blocked && <Alert tone="warning">This transaction is unavailable for manual reversal.</Alert>}
     {source && <Alert>{source.reference} · {source.organization_name} · {source.amount} points</Alert>}
-    {[options, periods, related].map((item, index) => item.error && <EventError key={index} error={item.error} retry={item.reload} />)}
+    {[options, related].map((item, index) => item.error && <EventError key={index} error={item.error} retry={item.reload} />)}
     {!blocked && <Card className="stack">
       <form className="stack" onSubmit={makePreview}>
         {!preview && <FormError error={error} />}
@@ -191,10 +190,8 @@ function PointsAdjustment({ id }) {
               <OptionList entries={kindLabels} />
             </Select>
             {choice('organization', kindLabels[input.organization_type], input.organization_type + 's', { required: true, key: input.organization_type })}
-            {choice('term', 'Committee term', 'terms', { required: true })}
-            {choice('reporting_period', 'Reporting period', 'periods', { required: true, options: periods.data, queryParams: { term: input.term }, key: input.term })}
+            {choice('reporting_year', 'Reporting year', 'years', { required: !input.activity })}
             {choice('wing', 'Wing (optional)', 'wings')}
-            {choice('category', 'Category (optional)', 'categories')}
             {choice('activity', 'Activity (optional)', 'activities', { options: related.data, key: input.organization,
               queryParams: { organization: input.organization, organization_type: input.organization_type } })}
             <Input label="Original transaction ID (optional)" type="number" min="1" step="1" value={input.original}
@@ -213,6 +210,7 @@ function PointsAdjustment({ id }) {
       <div className="stack">
         <FormError error={error} />
         <strong>{preview.organization} · {preview.organization_code}</strong>
+        <p>{preview.reporting_year || "Unassigned reporting year"}</p>
         <dl className="detail-grid">{[['Existing balance', preview.balance], ['Transaction', preview.amount], ['Resulting balance', preview.resulting_balance]]
           .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <p className="preserve-lines">{preview.reason}</p>

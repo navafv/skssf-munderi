@@ -10,7 +10,7 @@ from .models import PointsKind, PointsTransaction
 from .scoring import ZERO
 
 
-RELATIONS = ("cluster", "unit", "parent_cluster", "activity", "revision", "event", "wing", "category", "term", "reporting_period")
+RELATIONS = ("cluster", "unit", "parent_cluster", "activity", "revision", "event", "wing", "reporting_year")
 LABELS = ("owner_label", "owner_code", "parent_label")
 
 
@@ -74,7 +74,7 @@ def points_audit(actor, entry):
 
 
 def validate_related(values, dimensions, field):
-    for key in ("cluster", "unit", "activity", "term", "reporting_period", "wing", "category"):
+    for key in ("cluster", "unit", "activity", "reporting_year", "wing"):
         supplied = values.get(f"{key}_id")
         required = dimensions[f"{key}_id"]
         if supplied != required:

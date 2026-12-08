@@ -6,8 +6,7 @@ from .models import RevisionAsset, SubmissionRevision
 
 
 CONTENT_FIELDS = (
-    "title", "summary", "report", "start_date", "end_date", "venue",
-    "participant_count", "organizer", "contact", "references",
+    "title", "report", "start_date", "end_date", "venue", "participant_count", "references",
 )
 MEDIA_FIELDS = ("kind", "title", "caption", "display_order", "is_cover", "original_size")
 

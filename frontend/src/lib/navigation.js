@@ -9,8 +9,6 @@ const myReports = { ...reports, label: 'My Reports' }
 const dashboard = { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard }
 const clusters = { path: '/clusters', label: 'Clusters', icon: Network }
 const units = { path: '/units', label: 'Units', icon: Building2 }
-const committees = { path: "/committees", label: "Committees", icon: UsersRound }
-const myCommittee = { ...committees, label: 'My Committee' }
 const accounts = { path: '/accounts', label: 'Accounts', icon: UsersRound }
 const events = { path: "/events", label: "Events", icon: CalendarDays }
 const zoneCalendar = { path: '/events/calendar', label: 'Calendar', icon: CalendarDays }
@@ -34,14 +32,14 @@ export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
 
 const zoneGroups = [
   { title: 'Workspace', items: [dashboard] },
-  { title: 'Organization', items: [clusters, units, committees, accounts] },
+  { title: 'Organization', items: [clusters, units, accounts] },
   { title: 'Programs', items: [events, zoneCalendar, submittedActivities, configuration] },
   { title: 'Performance', items: [points, rankings, analytics, reports] },
   { title: 'Communications', items: [announcements, notifications] },
   { title: 'Administration', items: [activity, zoneSettings, accountSettings] },
 ]
 const localGroups = [
-  { title: 'Workspace', items: [dashboard, profile, myCommittee] },
+  { title: 'Workspace', items: [dashboard, profile] },
   { title: 'Programs', items: [assignedEvents, eventCalendar, myActivities] },
   { title: 'Performance', items: [myPoints, rankings, performance, myReports] },
   { title: 'Communications', items: [announcements, notifications] },
@@ -55,8 +53,7 @@ export function navigationFor(user) {
 }
 
 export function breadcrumbsFor(path, temporary, role) {
-  const committee = role === 'zone' ? committees : myCommittee
-  const item = [dashboard, clusters, units, committee, events, zoneCalendar, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
+  const item = [dashboard, clusters, units, events, zoneCalendar, assignedEvents, eventCalendar, myActivities, myPoints, submittedActivities, rankings, analytics, points, accounts,
     configuration, activity, zoneSettings, profile, performance, notifications, announcements, role === 'zone' ? reports : myReports, accountSettings, password]
     .find((entry) => entry.path === path)
   if (!item) {
@@ -67,9 +64,9 @@ export function breadcrumbsFor(path, temporary, role) {
       if (path === entry.path) return [dashboard, configuration, entry]
       return [dashboard, configuration, entry, { path, label: path.endsWith('/edit') ? 'Edit' : path.endsWith('/new') ? 'Create' : 'Details' }]
     }
-    const root = [clusters, units, committee, events, assignedEvents, myActivities, submittedActivities, points, notifications, announcements].find((entry) => path.startsWith(entry.path + '/'))
+    const root = [clusters, units, events, assignedEvents, myActivities, submittedActivities, points, notifications, announcements].find((entry) => path.startsWith(entry.path + '/'))
     if (!root) return []
-    const label = { "/events/calendar": "Calendar", "/committees/terms": "Terms", "/committees/designations": "Designations", "/committees/transition": "Copy members", "/points/adjust": "Post adjustment", "/notifications/reminders": "Reminder settings" }[path]
+    const label = { "/events/calendar": "Calendar", "/points/adjust": "Post adjustment" }[path]
       || (path.endsWith("/reverse") ? "Reverse adjustment" : path.endsWith("/correction") ? "Correction draft" : path.endsWith("/edit") ? "Edit" : path.endsWith("/new") ? "Create" : "Details")
     return [dashboard, root, { path, label }]
   }

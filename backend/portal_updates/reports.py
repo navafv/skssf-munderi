@@ -15,9 +15,8 @@ from accounts.permissions import PortalAccess
 from accounts.security import audit
 from activities.models import SubmissionStatus
 from activity_config.models import ActivityType
-from committees.models import Appointment
-from committees.views import optional_id
-from organizations.models import CommitteeTermStatus, Zone
+from config.inputs import optional_id
+from organizations.models import ReportingYear, Zone
 from reviews.analytics import (
     DIMENSIONS, ORGS, available_assignments, bounds, date_filters, dated, eligible_places, event_outcomes, filters,
     participation, submission_stats, submissions, with_receipt,
@@ -35,25 +34,26 @@ PAGE = 25
 CATALOG = {
     "clusters": "Cluster directory", "units": "Unit directory", "profile": "Organization profile",
     "org_status": "Organization status summary", "unit_distribution": "Unit distribution by Cluster",
-    "committee_current": "Current committee directory", "committee": "Historical and organization committee lists",
-    "designation": "Committee members by designation", "events": "Published event register",
+    "events": "Published event register",
     "recipients": "Event recipient and participation register", "outstanding": "Outstanding event submissions",
     "completion": "Event completion and approval", "timeliness": "On-time and late submissions",
     "activities": "Activity submission history", "assigned": "Assigned-event submissions",
-    "independent": "Independent activities", "activity_groups": "Wing and category activity distribution",
+    "independent": "Independent activities", "activity_groups": "Wing activity distribution",
     "statuses": "Submission and review status summary", "approved": "Approved activities", "rejected": "Rejected activities",
     "points": "Organization points statement", "awards": "Approval awards", "adjustments": "Manual adjustments and deductions",
-    "reversals": "Reversal transactions", "points_groups": "Wing and category points and net totals",
-    "event_points": "Event-specific points", "wing_performance": "Wing-wise performance", "rankings": "Same-type leaderboard",
+    "reversals": "Reversal transactions", "points_groups": "Wing points and net totals",
+    "event_points": "Event-specific points", "wing_performance": "Wing-wise performance",
+    "rankings": "Same-type leaderboard", "annual_summary": "Annual summary",
 }
-LOCAL = {"profile", "committee_current", "committee", "designation", "recipients", "completion", "activities",
-         "statuses", "points", "points_groups", "wing_performance", "rankings"}
+LOCAL = {"profile", "recipients", "completion", "activities",
+         "statuses", "points", "points_groups", "wing_performance", "rankings", "annual_summary"}
 DETAIL = ("Organization", "Units or Clusters", "Code", "Status")
 DEFINITIONS = [
     "Reports count logical activities once, regardless of revisions.",
     "Completion is reports from eligible event–organization places divided by eligible places. Withdrawn and cancelled places are excluded.",
     "Approval is approved divided by approved and rejected. A zero denominator has no rate.",
     "Net points sum signed transactions, including adjustments and reversals. Dates use the configured Zone timezone.",
+    "Selecting a named year excludes unassigned history. Use Unassigned or leave the year blank to include it.",
 ]
 EVENT_DEFINITIONS = {
     "recipients": ["The date filter uses event start dates. Receipt means a finalized assigned-event report for that organization and event, regardless of when it was first submitted."],
@@ -103,7 +103,7 @@ def dataset(actor, key, params):
     limits = bounds(*date_filters(params), tz)
     if key == "profile":
         org = actor.organization
-        return ("Organization", "Type", "Code", "Status", "Address"), [(org.name, actor.role, org.code, org.status, org.address)], {}, None
+        return ("Organization", "Type", "Code", "Status", "Current parent"), [(org.name, actor.role, org.code, org.status, org.cluster.name if actor.role == User.Role.UNIT else "")], {}, None
     if key in {"clusters", "units", "org_status", "unit_distribution"}:
         kind = "cluster" if key in {"clusters", "unit_distribution"} else "unit" if key == "units" else organization_kind(actor, params.get("kind"))
         rows = population(params, kind)
@@ -117,34 +117,6 @@ def dataset(actor, key, params):
         return (*DETAIL, "Current parent"), rows, {}, lambda row: (
             row.name, kind, row.code, row.status, row.cluster.name if kind == "unit" else "",
         )
-    if key in {"committee", "committee_current", "designation"}:
-        term = values.get("term_id")
-        rows = Appointment.objects.select_related(
-            "member__term", "member__zone", "member__unit", "member__cluster", "member__unit__cluster",
-        ).order_by("designation_label" if key == "designation" else "member__full_name", "pk")
-        if term:
-            rows = rows.filter(member__term_id=term)
-        if key == "committee_current":
-            rows = rows.filter(member__term__status=CommitteeTermStatus.ACTIVE, ended_at__isnull=True, member__status="active")
-        if actor.role != User.Role.ZONE:
-            rows = rows.filter(**{f"member__{actor.role}_id": actor.organization.pk})
-        else:
-            if params.get("kind"):
-                kind = organization_kind(actor, params["kind"])
-                rows = rows.filter(**{f"member__{kind}__isnull": False})
-            for kind in ORGS:
-                if pk := optional_id(params.get(kind), kind):
-                    get_object_or_404(ORGS[kind], pk=pk)
-                    rows = rows.filter(**{f"member__{kind}_id": pk})
-        if "wing_id" in values:
-            rows = rows.filter(wing_id=values["wing_id"])
-        if values.get("wing__isnull"):
-            rows = rows.filter(wing__isnull=True)
-        rows = dated(rows, "created_at", limits)
-        return ("Member", "Organization", "Term", "Designation", "Wing", "Member status", "Appointment ended"), rows, {}, lambda row: (
-            row.member.full_name, row.member.organization.name, row.member.term.name, row.designation_label,
-            row.wing_label, row.member.status, row.ended_at,
-        )
     if key == "rankings":
         kind = organization_kind(actor, params.get("kind"))
         scope = ranking_scope(values, params, tz)
@@ -155,6 +127,33 @@ def dataset(actor, key, params):
     event_cohort = dated(available_assignments(actor, values), "event__start_at", limits)
     assignments = scope_rows(event_cohort, actor, params, has_parent=True)
     points = dated(scope_rows(ledger_for(actor).filter(**values), actor, params, has_parent=True), "created_at", limits)
+    if key == "annual_summary":
+        kinds = [organization_kind(actor, params.get("kind"))] if params.get("kind") or actor.role != User.Role.ZONE else ORGS
+        year_ids = (
+            set(reports.order_by().values_list("reporting_year_id", flat=True).distinct())
+            | set(points.order_by().values_list("reporting_year_id", flat=True).distinct())
+            | set(assignments.order_by().values_list("event__reporting_year_id", flat=True).distinct())
+        )
+        if selected_year := values.get("reporting_year_id"):
+            year_ids.add(selected_year)
+        years = ReportingYear.objects.in_bulk(set(year_ids) - {None})
+        ordered_years = sorted(years.values(), key=lambda year: year.start_date, reverse=True)
+        slices = [(year.pk, year.name) for year in ordered_years]
+        if None in year_ids:
+            slices.append((None, "Unassigned historical records"))
+        result = []
+        now = timezone.now()
+        for year_id, label in slices:
+            for kind in kinds:
+                year_reports = reports.filter(reporting_year_id=year_id, **{f"{kind}__isnull": False})
+                year_points = points.filter(reporting_year_id=year_id, **{f"{kind}__isnull": False})
+                cohort = participation(assignments.filter(event__reporting_year_id=year_id), actor, kind, now)
+                stats = submission_stats(year_reports)
+                net = year_points.aggregate(value=Sum("amount", default=Decimal("0.00")))["value"]
+                result.append((label, kind, cohort["eligible"], cohort["completed"], cohort["completion_rate"],
+                               stats["reports"], stats["approved"], stats["rejected"], stats["late"], net))
+        return ("Reporting year", "Organization type", "Eligible places", "Completed places", "Completion %",
+                "Reports", "Approved", "Rejected", "Late", "Net points"), result, {}, None
     if key == "wing_performance":
         from organizations.models import Wing
         from reviews.scoring import ZERO
@@ -250,16 +249,15 @@ def dataset(actor, key, params):
             points = points.filter(event__isnull=False)
         summary = {key: Decimal(value) for key, value in totals(points).items()}
         if key == "points_groups":
-            rows = points.values("wing__name", "category__name").annotate(net=Sum("amount"), count=Count("pk")).order_by("wing__name", "category__name")
-            return ("Wing", "Category", "Net points", "Transactions"), rows, summary, lambda row: (
-                row["wing__name"] or "General", row["category__name"] or "", row["net"], row["count"],
+            rows = points.values("wing__name").annotate(net=Sum("amount"), count=Count("pk")).order_by("wing__name")
+            return ("Wing", "Net points", "Transactions"), rows, summary, lambda row: (
+                row["wing__name"] or "General", row["net"], row["count"],
             )
-        points = points.select_related("term", "reporting_period", "event", "wing", "category")
-        return ("Reference", "Organization", "Code", "Historical parent", "Type", "Points", "Event", "Wing", "Category",
-                "Term", "Period", "Posted"), points, summary, lambda row: (
+        points = points.select_related("reporting_year", "event", "wing")
+        return ("Reference", "Organization", "Code", "Historical parent", "Type", "Points", "Event", "Wing", "Reporting year", "Posted"), points, summary, lambda row: (
             str(row.reference), row.owner_label, row.owner_code, row.parent_label, row.get_kind_display(), row.amount,
             row.event.title if row.event_id else "", row.wing.name if row.wing_id else "General",
-            row.category.name if row.category_id else "", row.term.name, row.reporting_period.name if row.reporting_period_id else "", row.created_at,
+            row.reporting_year.name if row.reporting_year_id else "Unassigned", row.created_at,
         )
     if key in {"assigned", "independent"}:
         reports = reports.filter(activity_type=key)
@@ -270,23 +268,21 @@ def dataset(actor, key, params):
         rows = reports.values("status").annotate(count=Count("pk")).order_by("status")
         return ("Status", "Reports"), rows, summary, lambda row: (row["status"], row["count"])
     if key == "activity_groups":
-        rows = reports.values("wing__name", "category__name").annotate(count=Count("pk")).order_by("wing__name", "category__name")
-        return ("Wing", "Category", "Reports"), rows, summary, lambda row: (row["wing__name"] or "General", row["category__name"], row["count"])
-    reports = reports.select_related("current_revision", "event", "wing", "category", "term", "reporting_period").order_by("-submitted_at", "-pk")
-    return ("Reference", "Title", "Type", "Organization", "Code", "Historical parent", "Event", "Wing", "Category",
-            "Term", "Period", "Status", "Timing", "First submitted"), reports, summary, lambda row: (
+        rows = reports.values("wing__name").annotate(count=Count("pk")).order_by("wing__name")
+        return ("Wing", "Reports"), rows, summary, lambda row: (row["wing__name"] or "General", row["count"])
+    reports = reports.select_related("current_revision", "event", "wing", "reporting_year").order_by("-submitted_at", "-pk")
+    return ("Reference", "Title", "Type", "Organization", "Code", "Historical parent", "Event", "Wing", "Reporting year", "Status", "Timing", "First submitted"), reports, summary, lambda row: (
         row.reference_code, row.current_revision.content.get("title") or row.title, row.activity_type,
         row.classification_snapshot["organization_name"], row.classification_snapshot["organization_code"],
         row.classification_snapshot.get("parent_cluster_name") or "", row.event.title if row.event_id else "",
-        row.wing.name if row.wing_id else "General", row.category.name if row.category_id else "", row.term.name,
-        row.reporting_period.name if row.reporting_period_id else "", row.get_status_display(),
+        row.wing.name if row.wing_id else "General",
+        row.reporting_year.name if row.reporting_year_id else "Unassigned", row.get_status_display(),
         "Late" if row.is_late else "On time", row.submitted_at,
     )
 
 
 def report_filters(key, params):
     orgs = {"clusters", "units", "org_status", "unit_distribution", "profile"}
-    committees = {"committee", "committee_current", "designation"}
     ledger = {"points", "awards", "adjustments", "reversals", "points_groups", "event_points"}
     events = {"events", "recipients", "outstanding", "completion"}
     allowed = {"page"}
@@ -297,8 +293,6 @@ def report_filters(key, params):
             allowed -= {"unit", "kind"}
         elif key == "units":
             allowed.discard("kind")
-    elif key in committees:
-        allowed |= {"term", "wing", "from", "through"}
     else:
         allowed |= {*DIMENSIONS, "event"}
         if key == "rankings":
@@ -308,7 +302,7 @@ def report_filters(key, params):
             allowed |= {"from", "through"}
             if key in ledger:
                 allowed.add("transaction_type")
-            elif key not in events and key != "wing_performance":
+            elif key not in events and key not in {"wing_performance", "annual_summary"}:
                 allowed |= {"activity_type", "status"}
     unknown = {field for field in params if params.get(field) and field not in allowed}
     if unknown:
@@ -320,7 +314,9 @@ def selected_labels(selected):
     sources = {**ORGS, **DIMENSIONS, "event": Event}
     output = {}
     for name, value in selected.items():
-        if name in sources and value != "general":
+        if name == "reporting_year" and value == "unassigned":
+            output[name] = "Unassigned historical records"
+        elif name in sources and value != "general":
             item = get_object_or_404(sources[name], pk=optional_id(value, name))
             output[name] = item.title if name == "event" else item.name
         else:
@@ -382,7 +378,7 @@ class Report(APIView):
         now = timezone.now().astimezone(tz)
         data = [normalize(row, tz, not export) for row in data]
         selected = {name: params[name] for name in (
-            "kind", "cluster", "unit", "term", "reporting_period", "wing", "category", "event", "from", "through",
+            "kind", "cluster", "unit", "reporting_year", "wing", "event", "from", "through",
             "activity_type", "status", "transaction_type", "population", "year", "month", "search",
         ) if params.get(name)}
         if not export:

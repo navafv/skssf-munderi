@@ -1,13 +1,12 @@
 from rest_framework import serializers
 
-from activity_config.models import EventCategory, ReportingPeriod
-from committees.serializers import StrictInput
-from organizations.models import CommitteeTerm, Wing
+from config.inputs import StrictInput
+from organizations.models import Wing
 from zone_events.serializers import ReferenceInput, format_text
 
 from .models import MediaKind
 
-CLASSIFICATION_FIELDS = ("wing", "category", "term", "reporting_period")
+CLASSIFICATION_FIELDS = ("wing",)
 
 
 class DraftReferenceInput(ReferenceInput):
@@ -21,18 +20,12 @@ class DraftReferenceInput(ReferenceInput):
 
 class DraftFields(StrictInput, serializers.Serializer):
     title = serializers.CharField(max_length=150, allow_blank=True, required=False)
-    summary = serializers.CharField(max_length=500, allow_blank=True, required=False)
     report = serializers.CharField(max_length=16000, allow_blank=True, required=False, validators=[format_text])
     wing = serializers.PrimaryKeyRelatedField(queryset=Wing.objects.all(), allow_null=True, required=False)
-    category = serializers.PrimaryKeyRelatedField(queryset=EventCategory.objects.all(), allow_null=True, required=False)
-    term = serializers.PrimaryKeyRelatedField(queryset=CommitteeTerm.objects.all(), allow_null=True, required=False)
-    reporting_period = serializers.PrimaryKeyRelatedField(queryset=ReportingPeriod.objects.all(), allow_null=True, required=False)
     start_date = serializers.DateField(allow_null=True, required=False)
     end_date = serializers.DateField(allow_null=True, required=False)
     venue = serializers.CharField(max_length=180, allow_blank=True, required=False)
     participant_count = serializers.IntegerField(min_value=0, max_value=2147483647, allow_null=True, required=False)
-    organizer = serializers.CharField(max_length=150, allow_blank=True, required=False)
-    contact = serializers.CharField(max_length=180, allow_blank=True, required=False)
     references = DraftReferenceInput(many=True, max_length=20, required=False)
 
     def to_internal_value(self, data):

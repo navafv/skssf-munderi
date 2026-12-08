@@ -16,10 +16,11 @@ from rest_framework.views import APIView
 from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from accounts.security import audit
-from activity_config.models import ActivityType, CategoryStatus, EventCategory, PeriodStatus, ReportingPeriod
-from committees.services import lock_actor
-from committees.views import optional_id
-from organizations.models import Cluster, CommitteeTerm, CommitteeTermStatus, Unit, Wing
+from activity_config.models import ActivityType
+from accounts.security import lock_actor
+from config.inputs import optional_id
+from organizations.models import Cluster, ReportingYear, Unit, Wing, WingStatus
+from organizations.reporting import year_for_dates
 from organizations.views import paginate
 from reviews.revisions import initial_revision
 from zone_events.models import Event, EventStatus
@@ -68,10 +69,12 @@ class Directory(ActivityRead):
                                        | Q(event__title__icontains=search)
                                        | (Q(classification_snapshot__organization_name__icontains=search)
                                           if user.role == User.Role.ZONE else Q()))
-        for field in ("wing", "category", "term", "reporting_period", "event"):
+        for field in ("wing", "reporting_year", "event"):
             value = params.get(field, "")
             if field == "wing" and value == "general":
                 queryset = queryset.filter(wing__isnull=True)
+            elif field == "reporting_year" and value == "unassigned":
+                queryset = queryset.filter(reporting_year__isnull=True)
             elif value:
                 queryset = queryset.filter(**{f"{field}_id": optional_id(value, field)})
         kind = params.get("activity_type", "")
@@ -139,17 +142,11 @@ class Options(ActivityRead):
             raise NotFound()
         queryset = activity_queryset(actor).order_by()
         if editor:
-            sources = {
-                "wings": (Wing.objects.filter(is_active=True), "name"),
-                "categories": (EventCategory.objects.filter(status=CategoryStatus.ACTIVE), "name"),
-                "terms": (CommitteeTerm.objects.filter(status=CommitteeTermStatus.ACTIVE), "name"),
-                "periods": (ReportingPeriod.objects.filter(status=PeriodStatus.OPEN, term__status=CommitteeTermStatus.ACTIVE), "name"),
-            }
+            sources = {"wings": (Wing.objects.filter(status=WingStatus.ACTIVE), "name")}
         else:
             sources = {
                 key: (model.objects.filter(pk__in=queryset.values(field)), name) for key, model, field, name in (
-                    ("wings", Wing, "wing_id", "name"), ("categories", EventCategory, "category_id", "name"),
-                    ("terms", CommitteeTerm, "term_id", "name"), ("periods", ReportingPeriod, "reporting_period_id", "name"),
+                    ("wings", Wing, "wing_id", "name"), ("years", ReportingYear, "reporting_year_id", "name"),
                 )
             }
             if actor.role == User.Role.ZONE:
@@ -166,8 +163,6 @@ class Options(ActivityRead):
             if selected and selected != key:
                 continue
             fields = [name]
-            if editor and key in {"terms", "periods"}:
-                fields += ["start_date", "end_date"] + (["term_id"] if key == "periods" else [])
             rows = list(choices.filter(**{name + "__icontains": search}).order_by(name, "pk").values("id", *fields)[:41])
             result[key] = [{"name": row[name], **row} for row in rows[:40]]
             more[key] = len(rows) > 40
@@ -277,23 +272,30 @@ class Submission(OrganizationWrite):
             raise ValidationError({"detail": "This draft does not meet all submission requirements. Review the preview."})
         if not constant_time_compare(preview["token"], supplied.validated_data["token"]):
             raise DraftConflict("The deadline, policy or activity changed. Review a new preview.")
-        labels = classified_as(record)
         organization = actor.organization
         parent = organization.cluster if actor.role == User.Role.UNIT else None
-        record.parent_cluster = parent
-        ranges = [related for related in (record.term, record.reporting_period) if related is not None]
-        record.classification_snapshot = {
-            **labels, "date_ranges": [[item.start_date.isoformat(), item.end_date.isoformat()] for item in ranges], "organization_name": organization.name, "organization_code": organization.code,
-            "parent_cluster_name": parent.name if parent else None,
-            "event_title": record.event.title if record.event_id else None,
-            "timezone": (event_zone(record.event) if record.event_id else zone_timezone()).key,
-        }
+        parent_name = parent.name if parent else None
         if record.event_id:
             assignment = active_assignment(actor, record.event)
             if assignment is None or assignment.pk != record.current_assignment_id:
                 raise DraftConflict("The event assignment is no longer active.")
             record.assignment = assignment
+            record.reporting_year = record.event.reporting_year
             record.submitted_deadline_at = record.event.deadline_at
+            parent = assignment.parent_cluster
+            parent_name = assignment.parent_cluster_name
+        else:
+            record.reporting_year = year_for_dates(record.start_date, record.end_date, required=True)
+        record.parent_cluster = parent
+        year = record.reporting_year
+        record.classification_snapshot = {
+            **classified_as(record),
+            "date_ranges": [[year.start_date.isoformat(), year.end_date.isoformat()]] if year else [],
+            "organization_name": organization.name, "organization_code": organization.code,
+            "parent_cluster_name": parent_name,
+            "event_title": record.event.title if record.event_id else None,
+            "timezone": (event_zone(record.event) if record.event_id else zone_timezone()).key,
+        }
         record.scoring_snapshot = preview["policies"]["scoring"]
         record.submission_snapshot = preview["policies"]["submission"]
         record.submitted_at = now

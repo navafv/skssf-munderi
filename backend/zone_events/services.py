@@ -10,9 +10,10 @@ from rest_framework.exceptions import ValidationError
 
 from accounts.models import User
 from accounts.security import audit
-from activity_config.models import ActivityType, CategoryStatus, PeriodStatus, PolicyKind
-from activity_config.services import policy_snapshot, resolve_eligibility, resolve_scoring, resolve_submission, validated_settings
-from organizations.models import CommitteeTermStatus, ZoneSettings
+from activity_config.models import ActivityType
+from activity_config.services import resolve_eligibility, reviewer_scoring, standard_submission
+from organizations.models import Zone
+from organizations.reporting import year_for_dates
 
 from .models import AssetKind, Event, EventAsset, EventAssignment, EventStatus
 from .serializers import EDIT_FIELDS, EventInput
@@ -21,7 +22,7 @@ SHARED_STATUSES = (EventStatus.PUBLISHED, EventStatus.CLOSED, EventStatus.CANCEL
 
 
 def zone_timezone():
-    value = ZoneSettings.objects.values_list("timezone", flat=True).first() or settings.TIME_ZONE
+    value = Zone.objects.filter(singleton=True).values_list("timezone", flat=True).first() or settings.TIME_ZONE
     return ZoneInfo(value)
 
 
@@ -34,7 +35,7 @@ def event_dates(event, local_zone):
 
 
 def visible_events(actor, *, detail=False, now=None):
-    queryset = Event.objects.select_related("wing", "category", "term", "reporting_period")
+    queryset = Event.objects.select_related("wing", "reporting_year")
     assets = EventAsset.objects.filter(removed_at__isnull=True)
     if actor.role != User.Role.ZONE:
         if actor.role not in {User.Role.CLUSTER, User.Role.UNIT} or not actor.has_active_organization():
@@ -49,39 +50,23 @@ def visible_events(actor, *, detail=False, now=None):
         queryset = with_activity_progress(queryset, actor)
         assets = assets.filter(zone_only=False)
     if not detail:
-        queryset = queryset.defer("description", "instructions", "guidelines", "venue", "organizer", "contact", "references")
+        queryset = queryset.defer("venue", "references")
         assets = assets.filter(kind=AssetKind.COVER)
     return queryset.prefetch_related(Prefetch("assets", queryset=assets, to_attr="visible_assets"))
-
-
-def validate_classification_dates(event, local_zone):
-    start, end = event_dates(event, local_zone)
-    if not event.term.start_date <= start <= end <= event.term.end_date:
-        raise ValidationError({"term": "Both event dates must fall inside the committee term in the Zone timezone."})
-    period = event.reporting_period
-    if period and (period.term_id != event.term_id or not period.start_date <= start <= end <= period.end_date):
-        raise ValidationError({"reporting_period": "Select a period of the same term that contains both event dates."})
 
 
 def validate_dates(event, local_zone, *, publishing=False):
     if event.end_at < event.start_at:
         raise ValidationError({"end_at": "The event cannot end before it starts."})
     if event.deadline_at < max(event.submission_opens_at, event.end_at):
-        raise ValidationError({"deadline_at": "The deadline must be on or after both submission opening and event end."})
+        raise ValidationError({"deadline_at": "The deadline must be on or after submission opening and event end."})
     if event.scheduled_at and event.scheduled_at > event.submission_opens_at:
         raise ValidationError({"scheduled_at": "Scheduled visibility must be on or before submission opening."})
-    validate_classification_dates(event, local_zone)
-    if event.term.status in {CommitteeTermStatus.CLOSED, CommitteeTermStatus.ARCHIVED}:
-        raise ValidationError({"term": "Select a draft or active committee term."})
-    period = event.reporting_period
-    if period and period.status != PeriodStatus.OPEN:
-        raise ValidationError({"reporting_period": "Select an open reporting period."})
-    if event.category.status != CategoryStatus.ACTIVE:
-        raise ValidationError({"category": "Select an active event category."})
     if event.wing_id and not event.wing.is_active:
-        raise ValidationError({"wing": "Select an active wing or leave it blank for general activity."})
+        raise ValidationError({"wing": "Select an active Wing or General."})
     if publishing and event.deadline_at <= timezone.now():
         raise ValidationError({"deadline_at": "Extend the draft deadline before publishing this event."})
+    return year_for_dates(*event_dates(event, local_zone), required=publishing)
 
 
 def targets(event, *, selected=None):
@@ -139,30 +124,13 @@ def create_assignments(event, querysets, actor, assigned_at):
 
 
 def policy_preview(event):
-    scoring = policy_snapshot(resolve_scoring(ActivityType.ASSIGNED, wing_id=event.wing_id, category_id=event.category_id))
-    submission = policy_snapshot(resolve_submission(ActivityType.ASSIGNED))
-    if event.scoring_override is not None:
-        scoring = {"source": "event_override", "name": "Event scoring override", "settings": event.scoring_override}
-    elif scoring is None:
-        scoring = {"source": "built_in", "name": "No scoring default", "settings": {"eligible": False}}
-    else:
-        scoring["source"] = "configuration"
-    if event.submission_override is not None:
-        submission = {"source": "event_override", "name": "Event submission override", "settings": event.submission_override}
-    elif submission is None:
-        submission = {"source": "built_in", "name": "Standard submission requirements",
-                      "settings": validated_settings(PolicyKind.SUBMISSION, ActivityType.ASSIGNED, {})}
-    else:
-        submission["source"] = "configuration"
-    return {"scoring": scoring, "submission": submission}
+    return {"scoring": reviewer_scoring(event.default_points), "submission": standard_submission(ActivityType.ASSIGNED)}
 
 
 def classification_snapshot(event):
     return {
         "wing_name": event.wing.name if event.wing_id else None,
-        "category_name": event.category.name,
-        "term_name": event.term.name,
-        "reporting_period_name": event.reporting_period.name if event.reporting_period_id else None,
+        "reporting_year_name": event.reporting_year.name if event.reporting_year_id else None,
     }
 
 
@@ -170,7 +138,7 @@ def preview_publication(event):
     if event.status != EventStatus.DRAFT:
         raise ValidationError({"detail": "Only drafts can be published."})
     local_zone = zone_timezone()
-    validate_dates(event, local_zone, publishing=True)
+    event.reporting_year = validate_dates(event, local_zone, publishing=True)
     querysets = targets(event)
     counts, samples, checksum = recipient_plan(querysets)
     if not sum(counts.values()):
@@ -193,10 +161,13 @@ def audit_event(actor, action, event, **details):
 
 def store_event(values, existing=None):
     record = existing or Event()
+    single_instant = record.end_at == record.start_at
     for field, value in values.items():
         setattr(record, field, value)
     if record.status == EventStatus.DRAFT:
-        validate_dates(record, zone_timezone())
+        if record.end_at is None or (single_instant and "start_at" in values and "end_at" not in values):
+            record.end_at = record.start_at
+        record.reporting_year = validate_dates(record, zone_timezone())
         targets(record)
     record.save()
     return record
@@ -208,7 +179,7 @@ def editable_values(event):
 
 def audit_changes(event, before, fields):
     after = EventInput(event).data
-    safe_values = {"title", "reference_code", "wing", "category", "term", "reporting_period", "featured",
+    safe_values = {"title", "wing", "default_points",
                    "start_at", "end_at", "submission_opens_at", "deadline_at", "scheduled_at", "target_type", "target_mode"}
     return {key: {"from": before[key], "to": after[key]} if key in safe_values else {"redacted": True}
             for key in fields if before[key] != after[key]}

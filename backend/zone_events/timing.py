@@ -26,7 +26,6 @@ def assigned_views(now):
         "deadline_passed": published & deadlines["passed"],
         "closed": Q(status=EventStatus.CLOSED),
         "cancelled": Q(status=EventStatus.CANCELLED),
-        "featured": Q(featured=True),
     }
 
 

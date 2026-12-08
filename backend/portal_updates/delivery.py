@@ -50,8 +50,6 @@ TRACKED = {
     "review.reject": "Activity rejected", "review.reverse": "Approval reversed",
     "points.award": "Points awarded", "points.add": "Points added", "points.deduct": "Points deducted",
     "points.reversal": "Points reversal posted",
-    "committee.term_activated": "Committee term activated", "committee.term_closed": "Committee term closed",
-    "committee.term_archived": "Committee term archived", "committee.term_updated": "Committee term updated",
 }
 
 
@@ -124,10 +122,3 @@ def deliver_audit(entry):
         row = PointsTransaction.objects.get(pk=pk)
         send(recipients(clusters=[row.cluster_id] if row.cluster_id else None, units=[row.unit_id] if row.unit_id else None),
              key, title, f"{row.amount} points", "points", "points", pk)
-    else:
-        if event in {"committee.term_closed", "committee.term_archived"} or "end_date" in entry.details.get("fields", ()):
-            Notification.objects.filter(resource="committee", resource_id=pk, category="reminder",
-                                        expires_at__gt=now).update(expires_at=now)
-        orgs = eligible_querysets("both")
-        send(recipients(zone=True, clusters=orgs["clusters"].values("pk"), units=orgs["units"].values("pk")),
-             key, title, entry.subject_label, "committee", "committee", pk)

@@ -17,9 +17,8 @@ from accounts.permissions import PortalAccess, ZoneAccess
 from accounts.security import audit, audit_details
 from accounts.serializers import account_organization_access
 
-from .logos import logo_response
-from .models import Cluster, OrganizationStatus as Status, Unit, Zone, ZoneSettings
-from .serializers import ClusterSerializer, UnitSerializer, ZoneSerializer, ZoneSettingsSerializer
+from .models import Cluster, OrganizationStatus as Status, Unit, Zone
+from .serializers import ClusterSerializer, UnitSerializer, ZoneSerializer
 from .services import audit_organization, revoke_organization_sessions
 
 ORGANIZATIONS = {"cluster": (Cluster, ClusterSerializer), "unit": (Unit, UnitSerializer)}
@@ -72,7 +71,7 @@ class OrganizationDirectory(ZoneView):
         if ordering not in {"name", "-name", "code", "-code", "-updated_at"}:
             raise ValidationError({"sort": "Select a valid sort order."})
         if search:
-            query = Q(name__icontains=search) | Q(code__icontains=search) | Q(contact_name__icontains=search)
+            query = Q(name__icontains=search) | Q(code__icontains=search)
             if kind == "unit":
                 query |= Q(cluster__name__icontains=search)
             queryset = queryset.filter(query)
@@ -110,8 +109,6 @@ class OrganizationDetail(ZoneView):
         data["lifecycle_actions"] = [action for action in TRANSITIONS if not lifecycle_unavailable(record, action)]
         if record.status == Status.SUSPENDED:
             data["activation_unavailable_reason"] = lifecycle_unavailable(record, "activate")
-        from committees.services import committee_summary
-        data["committee"] = committee_summary(kind, record)
         if kind == "cluster":
             data["unit_count"] = record.units.count()
         return Response(data)
@@ -192,7 +189,8 @@ class OrganizationLifecycle(ZoneView):
 
 
 def activity_row(entry):
-    details = audit_details(entry.details)
+    retired = entry.event.startswith("committee.")
+    details = {} if retired else audit_details(entry.details)
     if "changes" in details:
         for field in ("summary", "description", "instructions", "guidelines", "references", "venue"):
             if field in details["changes"]:
@@ -202,7 +200,7 @@ def activity_row(entry):
         "actor": entry.actor.username if entry.actor else None,
         "account": entry.target.username if entry.target else None,
         "subject_type": entry.subject_type,
-        "subject": entry.subject_label or (entry.target.username if entry.target else ""),
+        "subject": "Historical committee action" if retired else entry.subject_label or (entry.target.username if entry.target else ""),
         "details": details,
     }
 
@@ -232,14 +230,14 @@ class ActivityLog(ZoneView):
             if category == "security":
                 queryset = queryset.filter(Q(event__startswith="login.") | Q(event__startswith="password.") | Q(event="logout"))
             elif category not in prefixes:
-                raise ValidationError({"category": "Select a valid event category."})
+                raise ValidationError({"category": "Select a valid audit group."})
             else:
                 queryset = queryset.filter(event__startswith=prefixes[category])
         event = request.query_params.get("event", "").strip()[:32]
         if event:
             queryset = queryset.filter(event=event)
         if search:
-            queryset = queryset.filter(Q(event__icontains=search) | Q(subject_label__icontains=search) |
+            queryset = queryset.filter(Q(event__icontains=search) | (~Q(event__startswith="committee.") & Q(subject_label__icontains=search)) |
                                        Q(actor__username__icontains=search) | Q(target__username__icontains=search) | Q(details__member_name__icontains=search))
         return paginate(self, request, queryset, lambda page: [activity_row(entry) for entry in page])
 
@@ -276,10 +274,8 @@ class ZoneDashboard(ZoneView):
 
 def own_organization_identity(user):
     record = user.organization
-    serializer = ORGANIZATIONS[user.role][1]()
     return {
         "name": record.name, "code": record.code, "kind": user.role,
-        "logo_url": serializer.get_logo_url(record),
         "parent_cluster_name": record.cluster.name if user.role == User.Role.UNIT else None,
     }
 
@@ -292,60 +288,26 @@ class OwnOrganization(APIView):
         if user.role not in ORGANIZATIONS:
             raise NotFound()
         data = dict(ORGANIZATIONS[user.role][1](user.organization).data)
-        from committees.services import committee_summary
-        data["committee"] = committee_summary(user.role, user.organization)
         for field in ("cluster", "cluster_name", "cluster_status"):
             data.pop(field, None)
         data.update(own_organization_identity(user))
         return Response(data)
 
 
-class OrganizationLogo(APIView):
-    permission_classes = [PortalAccess]
-
-    def get(self, request, kind, pk):
-        user = request.user
-        if user.role == User.Role.ZONE:
-            record = get_object_or_404(records(kind, user.zone_id), pk=pk)
-        elif user.role == kind and user.organization.pk == pk:
-            record = user.organization
-        else:
-            raise NotFound()
-        return logo_response(record)
-
-
 class ZoneProfile(ZoneView):
     def get(self, request):
         zone = request.user.zone
-        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(
-            zone=zone, timezone=django_settings.TIME_ZONE,
-        )
-        return Response({"profile": ZoneSerializer(zone).data, "settings": ZoneSettingsSerializer(settings).data})
+        return Response({"profile": ZoneSerializer(zone).data, "settings": {"timezone": zone.timezone}})
 
     @transaction.atomic
     def patch(self, request):
         actor = locked_zone_actor(request.user)
-        zone = actor.zone
-        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(
-            zone=zone, timezone=django_settings.TIME_ZONE,
-        )
-        if not isinstance(request.data, Mapping):
-            raise ValidationError("Provide profile or settings fields.")
-        fields = ZoneSettingsSerializer.Meta.fields
-        profile_input = {key: request.data[key] for key in request.data if key not in fields}
-        settings_input = {key: request.data[key] for key in request.data if key in fields}
-        profile = ZoneSerializer(zone, data=profile_input, partial=True)
-        config = ZoneSettingsSerializer(settings, data=settings_input, partial=True)
+        profile = ZoneSerializer(actor.zone, data=request.data, partial=True)
         profile.is_valid(raise_exception=True)
-        config.is_valid(raise_exception=True)
-        if profile_input:
+        if profile.validated_data:
             profile.save()
-            audit_organization(actor, zone, "updated", fields=sorted(profile_input))
-        if settings_input:
-            config.save()
-            audit("zone.settings_updated", actor=actor, subject_type="zone", subject_id=zone.pk,
-                  subject_label=zone.name, details={"fields": sorted(settings_input)})
-        return Response({"profile": profile.data, "settings": config.data})
+            audit_organization(actor, actor.zone, "updated", fields=sorted(profile.validated_data))
+        return Response({"profile": profile.data, "settings": {"timezone": actor.zone.timezone}})
 
 
 class Branding(APIView):
@@ -353,19 +315,5 @@ class Branding(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        zone = Zone.objects.filter(singleton=True).first()
-        if zone is None:
-            return Response({})
-        settings = ZoneSettings.objects.filter(zone=zone).first() or ZoneSettings(
-            zone=zone, timezone=django_settings.TIME_ZONE,
-        )
-        return Response({
-            "name": zone.name, "portal_title": settings.portal_title, "portal_description": settings.portal_description,
-            "brand_color": settings.brand_color, "timezone": settings.timezone,
-            "logo_url": ZoneSerializer(zone).data["logo_url"],
-        })
-
-
-class BrandingLogo(Branding):
-    def get(self, request):
-        return logo_response(get_object_or_404(Zone, singleton=True), public=True)
+        zone = Zone.objects.filter(singleton=True).values("name", "timezone").first()
+        return Response(zone or {"timezone": django_settings.TIME_ZONE})

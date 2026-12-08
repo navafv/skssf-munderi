@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
   // Leave Django and raw storage requests entirely outside the service worker.
   if (/^\/(?:api|admin|media|private-media|static)(?:\/|$)/.test(path)) return
   if (request.mode === 'navigate') {
-    if (!/^\/(?:$|(?:login|dashboard|account|organization|activity|events|assigned-events|points|my-points|my-activities|activities|activity-configuration|performance|analytics|rankings|clusters|units|committees|settings|accounts|reports|announcements|notifications)(?:\/|$))/.test(path)) return
+    if (!/^\/(?:$|(?:login|dashboard|account|organization|activity|events|assigned-events|points|my-points|my-activities|activities|activity-configuration|performance|analytics|rankings|clusters|units|settings|accounts|reports|announcements|notifications)(?:\/|$))/.test(path)) return
     event.respondWith(fetch(request).catch(async () => {
       const cache = await caches.open(CACHE)
       return (await cache.match('/offline.html')) || Response.error()

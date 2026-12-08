@@ -2,7 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
-from committees.storage import member_photo_storage
+from config.private_media import private_media_storage
 from organizations.models import TimestampedRecord
 
 
@@ -41,8 +41,6 @@ class Announcement(TimestampedRecord):
     title = models.CharField(max_length=150)
     message = models.TextField()
     status = models.CharField(max_length=9, choices=Status.choices, default=Status.DRAFT)
-    priority = models.CharField(max_length=8, default="normal")
-    featured = models.BooleanField(default=False)
     target_type = models.CharField(max_length=7, default="both")
     target_mode = models.CharField(max_length=8, default="all")
     cluster_ids = models.JSONField(default=list)
@@ -56,7 +54,7 @@ class Announcement(TimestampedRecord):
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
 
     class Meta:
-        ordering = ("-featured", "-created_at", "-pk")
+        ordering = ("-created_at", "-pk")
         constraints = [
             models.CheckConstraint(condition=models.Q(status="draft", visible_at__isnull=True, published_at__isnull=True) |
                                    models.Q(status__in=("published", "archived"), published_at__isnull=False,
@@ -86,8 +84,8 @@ class AnnouncementAsset(models.Model):
     announcement = models.ForeignKey(Announcement, on_delete=models.PROTECT, related_name="assets")
     kind = models.CharField(max_length=8)
     title = models.CharField(max_length=120, blank=True)
-    file = models.FileField(storage=member_photo_storage, upload_to="announcements/")
-    thumbnail = models.FileField(storage=member_photo_storage, upload_to="announcements/", blank=True)
+    file = models.FileField(storage=private_media_storage, upload_to="announcements/")
+    thumbnail = models.FileField(storage=private_media_storage, upload_to="announcements/", blank=True)
 
     class Meta:
         ordering = ("pk",)

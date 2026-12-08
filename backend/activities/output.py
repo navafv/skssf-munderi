@@ -25,12 +25,11 @@ def activity_data(record, user, *, detail=False, now=None, current=True):
     owner = record.cluster or record.unit
     result = {
         "id": record.pk, "reference_code": record.reference_code, "activity_type": record.activity_type,
-        "status": record.status, "version": record.version, "title": record.title, "summary": record.summary,
+        "status": record.status, "version": record.version, "title": record.title,
         "event": record.event_id, "event_title": labels.get("event_title", record.event.title if record.event_id else None),
-        "wing": record.wing_id, "category": record.category_id, "term": record.term_id,
-        "reporting_period": record.reporting_period_id,
-        "wing_name": labels.get("wing_name"), "category_name": labels.get("category_name"),
-        "term_name": labels.get("term_name"), "reporting_period_name": labels.get("reporting_period_name"),
+        "wing": record.wing_id, "reporting_year": record.reporting_year_id,
+        "wing_name": labels.get("wing_name"),
+        "reporting_year_name": record.reporting_year.name if record.reporting_year_id else None,
         "start_date": record.start_date, "end_date": record.end_date,
         "submitted_at": record.submitted_at, "updated_at": record.updated_at, "is_late": record.is_late,
         "cover": next((item for item in media if item["is_cover"]), None),
@@ -47,7 +46,7 @@ def activity_data(record, user, *, detail=False, now=None, current=True):
     if detail:
         result.update(
             report=record.report, venue=record.venue, participant_count=record.participant_count,
-            organizer=record.organizer, contact=record.contact, references=record.references,
+            references=record.references,
             media=media,
             scoring_policy=record.scoring_snapshot if frozen else None,
             submission_policy=record.submission_snapshot if frozen else None,

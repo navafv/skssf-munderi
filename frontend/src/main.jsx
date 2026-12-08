@@ -16,7 +16,6 @@ const AnnouncementDetailPage = page(() => import('./pages/Announcements'), 'Anno
 const AnnouncementFormPage = page(() => import('./pages/Announcements'), 'AnnouncementFormPage')
 const AnnouncementPage = page(() => import('./pages/Announcements'), 'AnnouncementPage')
 const NotificationsPage = page(() => import('./pages/Notifications'), 'NotificationsPage')
-const RemindersPage = page(() => import('./pages/Notifications'), 'RemindersPage')
 const ReportsPage = page(() => import('./pages/Reports'), 'ReportsPage')
 const AnalyticsPage = page(() => import('./pages/Analytics'), 'AnalyticsPage')
 const RankingsPage = page(() => import('./pages/Analytics'), 'RankingsPage')
@@ -35,11 +34,6 @@ const ActivityConfigurationLayout = page(() => import('./pages/ActivityConfigPag
 const ActivityConfigDetailPage = page(() => import('./pages/ActivityConfigPage'), 'ActivityConfigDetailPage')
 const ActivityConfigListPage = page(() => import('./pages/ActivityConfigPage'), 'ActivityConfigListPage')
 const ActivityConfigFormPage = page(() => import('./pages/ActivityConfigForm'), 'ActivityConfigFormPage')
-const CommitteeConfigPage = page(() => import('./pages/CommitteeConfigPage'), 'CommitteeConfigPage')
-const CommitteeDirectory = page(() => import('./pages/CommitteeDirectory'), 'CommitteeDirectory')
-const CommitteeMemberDetailPage = page(() => import('./pages/CommitteeMemberPage'), 'CommitteeMemberDetailPage')
-const CommitteeMemberFormPage = page(() => import('./pages/CommitteeMemberPage'), 'CommitteeMemberFormPage')
-const CommitteeTransitionPage = page(() => import('./pages/CommitteeTransitionPage'), 'CommitteeTransitionPage')
 const OrganizationDetailPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationDetailPage')
 const OrganizationFormPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationFormPage')
 const OrganizationListPage = page(() => import('./pages/OrganizationsPage'), 'OrganizationListPage')
@@ -64,11 +58,6 @@ const router = createBrowserRouter([{
       { path: 'rankings', element: <RankingsPage /> },
       { path: 'account', element: <AccountSettingsPage /> },
       { path: 'organization', element: <OwnOrganizationPage /> },
-      { path: 'committees', element: <CommitteeDirectory /> },
-      { path: 'committees/new', element: <CommitteeMemberFormPage /> },
-      { path: 'committees/transition', element: <CommitteeTransitionPage /> },
-      { path: 'committees/:id', element: <CommitteeMemberDetailPage /> },
-      { path: 'committees/:id/edit', element: <CommitteeMemberFormPage /> },
     ] },
     { element: <ProtectedRoute organizationOnly />, children: [
       { path: "my-activities", element: <ActivityDirectoryPage /> },
@@ -83,7 +72,6 @@ const router = createBrowserRouter([{
       { path: 'assigned-events/:id', element: <EventDetailPage assigned /> },
     ] },
     { element: <ProtectedRoute zoneOnly />, children: [
-      { path: 'notifications/reminders', element: <RemindersPage /> },
       { path: 'announcements/new', element: <AnnouncementFormPage /> },
       { path: 'announcements/:id/edit', element: <AnnouncementFormPage /> },
       { path: "analytics", element: <AnalyticsPage zone /> },
@@ -106,8 +94,6 @@ const router = createBrowserRouter([{
         { path: ':id', element: <ActivityConfigDetailPage /> },
         { path: ':id/edit', element: <ActivityConfigFormPage /> },
       ] },
-      { path: 'committees/terms', element: <CommitteeConfigPage mode="terms" /> },
-      { path: 'committees/designations', element: <CommitteeConfigPage mode="designations" /> },
       { path: 'settings', element: <ZoneSettingsPage /> },
       ...['cluster', 'unit'].flatMap((kind) => [
         { path: kind + 's', element: <OrganizationListPage kind={kind} /> },

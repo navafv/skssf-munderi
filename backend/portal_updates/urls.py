@@ -7,7 +7,6 @@ urlpatterns = [
     path("notifications/badge/", n.Badge.as_view()),
     path("notifications/read-all/", n.ReadAll.as_view()),
     path("notifications/<int:pk>/read/", n.ReadNotice.as_view()),
-    path("reminders/", n.ReminderSettings.as_view()),
     path("announcements/", a.Announcements.as_view()),
     path("announcements/new/", a.CreateAnnouncement.as_view()),
     path("announcements/targets/", a.TargetChoices.as_view()),
