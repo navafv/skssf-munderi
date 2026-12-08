@@ -312,15 +312,15 @@ class AddAsset(APIView):
             with transaction.atomic():
                 actor = locked_zone_actor(request.user)
                 row = draft(pk, version)
-                kind = serializers.ChoiceField(choices=("cover", "document")).run_validation(request.data.get("kind"))
+                kind = serializers.ChoiceField(choices=("cover",)).run_validation(request.data.get("kind"))
                 title = serializers.CharField(max_length=120, allow_blank=True).run_validation(request.data.get("title", ""))
                 source = request.FILES.get("file")
                 if source is None:
                     raise ValidationError({"file": "Select a file."})
-                if row.assets.filter(kind=kind).count() >= (1 if kind == "cover" else 8):
+                if row.assets.filter(kind="cover").exists():
                     raise ValidationError({"file": "The announcement has reached its attachment limit."})
                 try:
-                    content, thumbnail = prepare_attachment("cover" if kind == "cover" else "document", source)
+                    content, thumbnail = prepare_attachment(source)
                 except DjangoValidationError as error:
                     raise ValidationError({"file": error.messages}) from error
                 item = AnnouncementAsset(announcement=row, kind=kind, title=title)

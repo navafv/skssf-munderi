@@ -59,7 +59,7 @@ class MediaValues(VersionInput):
 
 
 class AddMediaInput(MediaValues):
-    kind = serializers.ChoiceField(choices=MediaKind.choices)
+    kind = serializers.ChoiceField(choices=(MediaKind.PHOTO,))
     file = serializers.FileField()
 
 

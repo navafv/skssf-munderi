@@ -262,7 +262,16 @@ STATIC_ROOT = absolute_path("DJANGO_STATIC_ROOT", BASE_DIR / "staticfiles")
 MEDIA_URL = "/media/"
 upload_root = Path("/var/data") if RENDER_WEB else BASE_DIR
 MEDIA_ROOT = absolute_path("DJANGO_MEDIA_ROOT", upload_root / "media")
+# Existing file keys are read from this archive only. New writes use Cloudinary.
 PRIVATE_MEDIA_ROOT = absolute_path("DJANGO_PRIVATE_MEDIA_ROOT", upload_root / "private-media")
+CLOUDINARY_CLOUD_NAME = os.getenv("CLOUDINARY_CLOUD_NAME", "").strip()
+CLOUDINARY_API_KEY = os.getenv("CLOUDINARY_API_KEY", "").strip()
+CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET", "").strip()
+CLOUDINARY_MEDIA_PREFIX = os.getenv("CLOUDINARY_MEDIA_PREFIX", "skssf-munderi").strip()
+if not re.fullmatch(r"[a-zA-Z0-9_-]+", CLOUDINARY_MEDIA_PREFIX) or (
+    CLOUDINARY_CLOUD_NAME and not re.fullmatch(r"[a-zA-Z0-9_-]+", CLOUDINARY_CLOUD_NAME)
+):
+    raise ImproperlyConfigured("Use letters, digits, hyphens or underscores for the Cloudinary cloud name and media prefix.")
 if RENDER_WEB and any(path == upload_root or not path.is_relative_to(upload_root) for path in (MEDIA_ROOT, PRIVATE_MEDIA_ROOT)):
     raise ImproperlyConfigured("Render upload directories must be separate subdirectories of /var/data.")
 public_root = (BASE_DIR.parent / "frontend").resolve()

@@ -61,5 +61,5 @@ def activity_data(record, user, *, detail=False, now=None, current=True):
         if detail:
             evidence = evidence_record(record, revision.content, revision.shown_assets)
             window = {"can_submit": True, "reason": ""}
-            result["checks"] = submission_checks(evidence, record.submission_snapshot, window, frozen=True)[1:]
+            result["checks"] = submission_checks(evidence, record.submission_snapshot, window, frozen=True, historical=True)[1:]
     return result

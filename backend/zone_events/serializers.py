@@ -116,7 +116,7 @@ class DuplicateInput(StrictInput, serializers.Serializer):
 
 
 class AssetInput(StrictInput, serializers.Serializer):
-    kind = serializers.ChoiceField(choices=AssetKind.choices)
+    kind = serializers.ChoiceField(choices=(AssetKind.COVER, AssetKind.IMAGE))
     file = serializers.FileField()
     title = serializers.CharField(max_length=150, required=False, allow_blank=True)
     caption = serializers.CharField(max_length=500, required=False, allow_blank=True)

@@ -10,7 +10,7 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 from accounts.models import User
 from accounts.security import audit
 from activity_config.models import ActivityType
-from activity_config.serializers import MAX_ATTACHMENTS, MAX_FILE_MB, MAX_PHOTOS
+from activity_config.serializers import MAX_FILE_MB, MAX_PHOTOS
 from activity_config.services import reviewer_scoring, standard_submission
 from organizations.reporting import year_for_dates
 from reviews.models import RevisionAsset
@@ -141,15 +141,11 @@ def policies_for(record):
 
 
 def media_limits(settings):
-    return {
-        MediaKind.PHOTO: (min(settings.get("max_photos", MAX_PHOTOS), MAX_PHOTOS),
-                          min(settings.get("max_photo_mb", MAX_FILE_MB), MAX_FILE_MB) * MB),
-        MediaKind.DOCUMENT: (min(settings.get("max_attachments", MAX_ATTACHMENTS), MAX_ATTACHMENTS),
-                             min(settings.get("max_attachment_mb", MAX_FILE_MB), MAX_FILE_MB) * MB),
-    }
+    return (min(settings.get("max_photos", MAX_PHOTOS), MAX_PHOTOS),
+            min(settings.get("max_photo_mb", MAX_FILE_MB), MAX_FILE_MB) * MB)
 
 
-def submission_checks(record, policy, window, *, frozen=False):
+def submission_checks(record, policy, window, *, frozen=False, historical=False):
     settings = policy["settings"]
     checks = []
 
@@ -185,13 +181,13 @@ def submission_checks(record, policy, window, *, frozen=False):
     for key, label, value in required:
         if settings.get(key):
             check(label, value, f"Provide {label.lower()}.")
-    limits = media_limits(settings)
-    for kind, label in ((MediaKind.PHOTO, "Photos"), (MediaKind.DOCUMENT, "Supporting documents")):
-        rows = [item for item in record.shown_media if item.kind == kind]
-        minimum = max(settings.get("min_photos", 0), int(bool(settings.get("require_photos")))) if kind == MediaKind.PHOTO else int(bool(settings.get("require_documents")))
-        maximum, size = limits[kind]
-        check(label, minimum <= len(rows) <= maximum and all(item.original_size <= size for item in rows),
-              f"Provide {minimum}–{maximum} files within the {size // MB} MB per-file limit.")
+    photos = [item for item in record.shown_media if item.kind == MediaKind.PHOTO]
+    maximum, size = media_limits(settings)
+    if historical:
+        maximum = min(settings.get("max_photos", 20), 20)
+    minimum = min(maximum, max(settings.get("min_photos", 0), int(bool(settings.get("require_photos")))))
+    check("Photos", minimum <= len(photos) <= maximum and all(item.original_size <= size for item in photos),
+          f"Provide {minimum}–{maximum} photos within the {size // MB} MB per-file limit.")
     return checks
 
 

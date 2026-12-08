@@ -335,7 +335,7 @@ class WithdrawRecipient(ZoneEventView):
         return Response(assignment_row(assignment))
 
 
-ASSET_LIMITS = {AssetKind.COVER: 1, AssetKind.IMAGE: 12, AssetKind.DOCUMENT: 10}
+ASSET_LIMITS = {AssetKind.COVER: 1, AssetKind.IMAGE: 12}
 
 
 def validate_asset_changes(event):
@@ -357,8 +357,10 @@ def store_asset(actor, event, values, written, asset=None):
             raise ValidationError({"file": "The event has reached its limit for this file type. Edit or remove an existing file."})
         asset = EventAsset(event=event, kind=kind)
     if source is not None:
+        if kind == AssetKind.DOCUMENT:
+            raise ValidationError({"file": "Historical PDFs cannot be replaced."})
         try:
-            content, thumbnail = prepare_attachment(kind, source)
+            content, thumbnail = prepare_attachment(source)
         except DjangoValidationError as error:
             raise ValidationError({"file": error.messages}) from error
         if asset.pk:

@@ -1,8 +1,6 @@
 from datetime import timedelta
-from itertools import islice
-from pathlib import Path
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -22,27 +20,15 @@ class Command(BaseCommand):
         storage = private_media_storage()
         cutoff = timezone.now() - timedelta(hours=24)
         count = 0
-        for directory in PRIVATE_REFERENCES:
-            try:
-                _, filenames = storage.listdir(directory)
-            except FileNotFoundError:
-                continue
-            files = iter(filenames)
-            while batch := list(islice(files, 250)):
-                names = []
-                for filename in batch:
-                    if Path(filename).name != filename or "\\" in filename:
-                        continue
-                    name = f"{directory}/{filename}"
-                    try:
-                        if not Path(storage.path(name)).is_symlink() and storage.get_modified_time(name) < cutoff:
-                            names.append(name)
-                    except FileNotFoundError:
-                        continue
-                orphaned = set(names) - referenced_paths(directory, names)
-                count += len(orphaned)
-                for name in sorted(orphaned):
-                    self.stdout.write(name)
-                if options["apply"]:
-                    cleanup_private_files((storage, name) for name in orphaned)
-        self.stdout.write(f"Unreferenced private files older than 24 hours: {count}")
+        try:
+            for directory in PRIVATE_REFERENCES:
+                for names in storage.expired_image_batches(directory, cutoff):
+                    orphaned = set(names) - referenced_paths(directory, names)
+                    count += len(orphaned)
+                    for name in sorted(orphaned):
+                        self.stdout.write(name)
+                    if options["apply"]:
+                        cleanup_private_files((storage, name) for name in orphaned)
+        except OSError as error:
+            raise CommandError(str(error)) from None
+        self.stdout.write(f"Unreferenced Cloudinary images older than 24 hours: {count}")

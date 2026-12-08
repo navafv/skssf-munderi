@@ -109,7 +109,7 @@ export function EventMedia({ event, onChange }) {
 
   return <section className="stack">
     <SectionHeader title="Media and reference files"
-      description="One cover, up to 12 reference images and 10 static PDFs. Each upload may be up to 2 MB."
+      description="One cover and up to 12 reference images. Each image may be up to 2 MB."
       actions={editable && <Button icon={ImagePlus} disabled={busy} onClick={() => open(null)}>Add media</Button>} />
     {editor && <BottomSheet title={editor.asset ? `Edit ${kindNames[draft.kind].toLowerCase()}` : 'Add event media'}
       onClose={closeEditor} {...{ busy }}><form className="stack" onSubmit={save} key={editor.asset?.id ?? 'new'}>
@@ -122,7 +122,7 @@ export function EventMedia({ event, onChange }) {
           const kind = event.target.value
           setFile(null)
           setDraft((current) => ({ ...current, kind, zone_only: kind === 'cover' ? false : current.zone_only }))
-        }}>{Object.entries(kindNames).map(([kind, label]) => <option key={kind} value={kind} disabled={kind === 'cover' && Boolean(event.cover)}>{label}</option>)}</Select>}
+        }}>{Object.entries(kindNames).filter(([kind]) => kind !== 'document').map(([kind, label]) => <option key={kind} value={kind} disabled={kind === 'cover' && Boolean(event.cover)}>{label}</option>)}</Select>}
         <Input label="Title" value={draft.title} maxLength={150} onChange={(event) => update('title', event.target.value)} />
         <Input label="Caption" value={draft.caption} maxLength={500} onChange={(event) => update('caption', event.target.value)} />
         <Input label="Display order" type="number" value={draft.display_order} required min={0} max={2147483647}
@@ -130,11 +130,10 @@ export function EventMedia({ event, onChange }) {
       </fieldset>
       {draft.kind !== 'cover' && <Checkbox label="Restrict to Zone administrators" checked={draft.zone_only}
         disabled={busy} onChange={(event) => update('zone_only', event.target.checked)} />}
-      <FileUpload label={editor.asset ? 'Replacement file (optional)' : 'File'} key={draft.kind} required={!editor.asset}
-        disabled={busy}
-        accept={draft.kind === 'document' ? 'application/pdf,.pdf' : 'image/png,image/jpeg,image/webp'}
-        hint={draft.kind === 'document' ? 'Unencrypted static PDF. Up to 80 pages.' : 'PNG, JPEG or WebP. Up to 2048 × 2048 pixels.'}
-        onFiles={([source]) => setFile(source ?? null)} />
+      {draft.kind !== 'document' && <FileUpload label={editor.asset ? 'Replacement image (optional)' : 'Image'}
+        key={draft.kind} required={!editor.asset} disabled={busy} accept="image/png,image/jpeg,image/webp"
+        hint="PNG, JPEG or WebP. Up to 2048 × 2048 pixels."
+        onFiles={([source]) => setFile(source ?? null)} />}
       {preview && <div className="event-form-cover"><ImagePreview src={preview} alt="Selected image preview" /></div>}
       <FormActions><Button type="submit" busy={busy} disabled={Boolean(editor.asset ? !dirty : !file)}>Save media</Button>
         <Button tone="secondary" disabled={busy} onClick={closeEditor}>Cancel</Button></FormActions>
@@ -142,7 +141,7 @@ export function EventMedia({ event, onChange }) {
     <EventMediaGallery assets={event.assets} actions={editable ? (item) => <RowActions label={`Actions for ${item.title || kindNames[item.kind]}`}>
       {(close) => <>
         <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); open(item) }}>
-          <Pencil aria-hidden="true" />Edit or replace
+          <Pencil aria-hidden="true" />{item.kind === 'document' ? 'Edit details' : 'Edit or replace'}
         </button>
         <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); confirm(() => {
           setEditor(null); setFailure(null); setRemoval(item)

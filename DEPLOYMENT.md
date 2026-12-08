@@ -1,6 +1,6 @@
 # Deployment on Render, Vercel and Neon
 
-The frontend uses the Vercel origin for Django session authentication, private downloads, and exports. Render runs Django and Gunicorn. Neon stores the PostgreSQL database. Render's persistent disk holds uploaded media. Complete the staging smoke checks before inviting users.
+The frontend uses the Vercel origin for Django session authentication, private downloads, and exports. Render runs Django and Gunicorn. Neon stores the PostgreSQL database. Cloudinary stores new images. Upgrades retain the existing historical media archive. Complete the staging smoke checks before inviting users.
 
 ## Neon and migration
 
@@ -21,9 +21,19 @@ Import the Blueprint. Use `backend` as the service root. The build installs requ
 | `MIGRATION_DATABASE_URL` | Direct Neon URL for migrations and one-time provisioning. |
 | `DJANGO_ALLOWED_HOSTS` | Exact Vercel hostname and other approved hosts, comma-separated. The Render-provided Web Service hostname is also included. |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | Exact HTTPS Vercel origin and other approved origins without trailing slashes. |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary product environment name. |
+| `CLOUDINARY_API_KEY` | Cloudinary server API key. |
+| `CLOUDINARY_API_SECRET` | Cloudinary server API secret. |
+| `CLOUDINARY_MEDIA_PREFIX` | Defaults to `skssf-munderi`. Use a different prefix for development or staging and keep the production value stable. |
 | `DJANGO_ZONE_TIMEZONE` | Optional. Defaults to `Asia/Kolkata`. |
 
-Attach a writable disk at `/var/data`. The default roots are `/var/data/media` and `/var/data/private-media`. The Gunicorn startup guard requires the actual mount. The Blueprint uses a paid Web Service with disk storage. Check the service plan, media capacity and scheduling charges before creating resources.
+### Cloudinary and existing media
+
+Keep Cloudinary credentials in Render or the local backend environment. New PNG originals and thumbnails use Cloudinary's authenticated delivery type. Django retrieves them server-side after the existing account and record authorization checks and streams them through the original same-origin private URLs. PDF and Excel report exports still run in Django.
+
+For an upgrade, keep a backed-up copy of the existing private media tree and retain the mounted disk with its existing keys. The default historical path on Render is `/var/data/private-media`. Set `DJANGO_PRIVATE_MEDIA_ROOT` to the existing directory if it differs. The app only reads legacy files. Historical documents and finalized revisions remain accessible to authorized users. The application requires no migration for this change. The Blueprint keeps a persistent disk for upgrades. Omit the disk section before creating a fresh service with no historical uploads. Check plan and storage costs for Cloudinary, the Render disk and the reminder job.
+
+Activity uploads and correction submissions allow up to three photos, subject to any lower saved limit. An older draft with extra photos must be reduced before submission. A correction can remove photos from its own draft while the original revision retains them. New document uploads are disabled.
 
 After the first migration, run the following in a private shell for a new database:
 
@@ -42,14 +52,14 @@ Import the same repository with `frontend` as the root. Use the Vite preset, exi
 
 ## Backup and rollback
 
-Pause writes and reminders before a schema cutover. Keep a versioned copy of the previous code and configuration. Take a coordinated database and private-media backup, including legacy upload keys and both disk roots. Verify restoration and historical reports on staging. The forward simplification manages legacy storage and historical rows, so code rollback alone cannot reverse a schema migration. Use the matched database and media snapshots if rollback requires earlier data.
+Pause writes and reminders before a schema cutover. Keep a versioned copy of the previous code and configuration. Take a coordinated database and media backup, including the legacy tree and the Cloudinary authenticated images, thumbnails and public IDs. Verify restore with the same cloud name and prefix. A pre-Cloudinary release cannot read new Cloudinary keys, so freeze uploads during the cutover and retain the matching database snapshot for rollback. Verify restoration and historical reports on staging. The forward simplification manages legacy storage and historical rows, so code rollback alone cannot reverse a schema migration. Use the matched database and media snapshots if rollback requires earlier data.
 
 ## Staging smoke checks
 
 1. Verify Render startup, mount, direct Neon migration, Vercel proxy response and deep links. Confirm unknown API paths receive API error responses and raw media paths are rejected.
 2. Sign in with each role through Vercel. Check cookie flags, session restoration, temporary password change, sign-out, and rejection of missing CSRF or cross-organization access.
-3. Upload a supported document near the file limit, verify access by the intended recipient, and download it again after restart. Download large PDF and XLSX reports and check types, sizes and private cache headers.
+3. Upload a supported image near the file limit, verify access by the intended recipient, confirm unauthenticated delivery is denied, and download it again after restart. Check authorized reads of historical files on an upgraded installation. Download large PDF and XLSX reports and check types, sizes and private cache headers.
 4. Observe the scheduled reminder job and repeat it to confirm deduplication. Check installed PWA startup, service-worker updates, offline retry and private-cache exclusion.
 5. Confirm the restoration procedure, monitoring and a controlled rollback before release.
 
-The final audit records isolated runtime results. Cloud proxy behavior, Neon TLS connectivity, Render disk durability, reminder scheduling and physical-device installation require staged acceptance.
+The final audit records isolated runtime results. Cloudinary upload and delivery, cloud proxy behavior, Neon TLS connectivity, legacy Render disk durability, reminder scheduling and physical-device installation require staged acceptance.

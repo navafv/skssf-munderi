@@ -8,7 +8,7 @@ import { Badge, Button, FileUpload, FormActions, ImagePreview, Input, SectionHea
 import { apiRequest, apiUpload } from '../lib/api'
 import { useUnsaved } from '../lib/useUnsaved'
 
-const accepted = { photo: 'image/jpeg,image/png,image/webp', document: 'application/pdf,.pdf' }
+const accepted = { photo: 'image/jpeg,image/png,image/webp' }
 const names = { photo: 'Photo', document: 'Supporting PDF' }
 const maxBytes = 2 * 1024 * 1024
 const order = (rows) => [...rows].sort((a, b) => a.display_order - b.display_order || a.id - b.id)
@@ -106,24 +106,22 @@ export function ActivityMediaEditor({ record, correction, queue, setQueue, busy,
   const { confirm: discard } = useUnsaved(editingDirty)
   const locked = busy || disabled
   const uploaded = record?.media ?? []
-  const photoMax = Math.min(20, settings?.max_photos ?? 20)
-  const documentMax = Math.min(10, settings?.max_attachments ?? 10)
+  const photoMax = Math.min(3, settings?.max_photos ?? 3)
   const editorAvailable = !editor || uploaded.some(({ id }) => id === editor.asset.id)
   const removalAvailable = !removal || uploaded.some(({ id }) => id === removal.id)
   const pending = queue.filter(({ state }) => state === 'pending')
 
-  function append(files, kind, input) {
+  function append(files, input) {
     input.value = ''
-    const max = kind === 'photo' ? photoMax : documentMax
-    const bytes = Math.min(maxBytes, (kind === 'photo' ? settings?.max_photo_mb : settings?.max_attachment_mb) * 1024 * 1024 || maxBytes)
-    const slots = Math.max(0, max - [...queue, ...uploaded].filter((item) => item.kind === kind).length)
+    const bytes = Math.min(maxBytes, settings?.max_photo_mb * 1024 * 1024 || maxBytes)
+    const slots = Math.max(0, photoMax - [...queue, ...uploaded].filter((item) => item.kind === 'photo').length)
     const acceptedFiles = files.filter((file) => file.size <= bytes)
     const next = acceptedFiles.slice(0, slots).map((file) =>
-      ({ key: crypto.randomUUID(), file, kind, caption: '', state: 'pending' }))
+      ({ key: crypto.randomUUID(), file, kind: 'photo', caption: '', state: 'pending' }))
     setQueue((items) => [...items, ...next])
     const output = []
     if (acceptedFiles.length < files.length) output.push(`Skipped ${files.length - acceptedFiles.length} over the ${bytes / 1024 / 1024} MB limit.`)
-    if (next.length < acceptedFiles.length) output.push(`There is space for ${slots} more ${kind === 'photo' ? 'photos' : 'PDFs'}.`)
+    if (next.length < acceptedFiles.length) output.push(`There is space for ${slots} more photos.`)
     setSelectionMessage(output.join(' '))
   }
   function openEditor(asset) {
@@ -177,15 +175,13 @@ export function ActivityMediaEditor({ record, correction, queue, setQueue, busy,
   </div> : <FileText aria-hidden="true" className="evidence-icon" />
 
   return <section className="activity-form-section stack" aria-label="Photos and supporting evidence">
-    <SectionHeader title="Photos and supporting evidence" description="Choose photos from your gallery or use your camera. Supporting documents use PDF." />
+    <SectionHeader title="Photos and supporting evidence" description="Choose photos from your gallery or use your camera." />
     <div className="evidence-pickers">
-      <FileUpload label="Choose photos" multiple disabled={locked} accept={accepted.photo} onFiles={(files, input) => append(files, 'photo', input)} />
+      <FileUpload label="Choose photos" multiple disabled={locked} accept={accepted.photo} onFiles={(files, input) => append(files, input)} />
       <FileUpload label="Take a photo" className="input file-field" capture="environment" disabled={locked} accept="image/*"
-        onFiles={(files, input) => append(files, 'photo', input)} />
-      <FileUpload label="Choose PDFs (optional)" multiple disabled={locked} accept={accepted.document}
-        onFiles={(files, input) => append(files, 'document', input)} />
+        onFiles={(files, input) => append(files, input)} />
     </div>
-    <p className="muted">JPEG, PNG or WebP photos and static PDFs. Each file may be up to 2 MB. Saved photos are resized by the portal.</p>
+    <p className="muted">Up to {photoMax} photos. Use JPEG, PNG or WebP, up to 2 MB per photo.</p>
     {selectionMessage && <p className="activity-warning-text" role="status">{selectionMessage}</p>}
     {queue.length > 0 && <ul className="evidence-list" aria-label="Files awaiting upload">
       {queue.map((item) => <QueuedEvidence key={item.key} {...{ item, setQueue }} busy={locked}
@@ -210,7 +206,7 @@ export function ActivityMediaEditor({ record, correction, queue, setQueue, busy,
             <Button href={item.url} target="_blank" rel="noopener noreferrer" tone="ghost">Open file</Button>
             <RowActions label={`Actions for ${item.title || names[item.kind]}`}>{(close) => <>
               <button type="button" className="menu-item" disabled={locked} onClick={() => { close(); openEditor(item) }}>
-                <Pencil aria-hidden="true" />Edit or replace file
+                <Pencil aria-hidden="true" />{item.kind === 'photo' ? 'Edit or replace photo' : 'Edit details'}
               </button>
               {item.kind === 'photo' && !item.is_cover && <button type="button" className="menu-item" disabled={locked}
                 onClick={() => { close(); change(item, { is_cover: true }) }}><Star aria-hidden="true" />Use as cover</button>}
@@ -235,8 +231,8 @@ export function ActivityMediaEditor({ record, correction, queue, setQueue, busy,
           <Input label="Display order" type="number" min={0} max={2147483647} required
             value={editor.fields.display_order} error={fieldError(failure, 'display_order')}
             onChange={(event) => setEditor((current) => ({ ...current, fields: { ...current.fields, display_order: event.target.value } }))} />
-          <FileUpload label="Replacement file (optional)" accept={accepted[editor.asset.kind]} error={fieldError(failure, 'file')}
-            onFiles={([file]) => setEditor((current) => ({ ...current, file }))} />
+          {editor.asset.kind === 'photo' && <FileUpload label="Replacement photo (optional)" accept={accepted.photo} error={fieldError(failure, 'file')}
+            onFiles={([file]) => setEditor((current) => ({ ...current, file }))} />}
         </fieldset>
         {editor.file?.size > maxBytes && <p className="activity-warning-text">Choose a replacement of 2 MB or less.</p>}
         {editor.file && editor.asset.kind === 'photo' && <div className="evidence-edit-preview"><LocalPhoto file={editor.file} /></div>}

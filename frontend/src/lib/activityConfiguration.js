@@ -14,14 +14,14 @@ export const requestFields = {
   require_title: 'Activity title', require_description: 'Description',
   require_activity_date: 'Activity date', require_venue: 'Venue',
   require_participant_count: 'Participant count', require_photos: 'Photos',
-  require_instagram: 'Instagram reference links', require_documents: 'Supporting documents',
+  require_instagram: 'Instagram reference links',
 }
 export const settingLabels = {
   eligible: 'Eligible for points', default_points: 'Suggested points', mode: 'Scoring mode', fixed_points: 'Fixed points',
   max_points: 'Maximum points', late_deduction: 'Late-submission deduction',
   ...requestFields, min_photos: 'Minimum photos', max_photos: 'Maximum photos',
-  max_attachments: 'Maximum supporting documents', max_photo_mb: 'Photo size limit (MB)',
-  max_attachment_mb: 'Document size limit (MB)', late_policy: 'Late-submission policy',
+  max_photo_mb: 'Photo size limit (MB)',
+  late_policy: 'Late-submission policy',
   grace_days: 'Grace days', allow_corrections: 'Allow corrections', allow_resubmission: 'Allow resubmission',
 }
 

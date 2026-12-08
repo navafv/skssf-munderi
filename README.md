@@ -4,7 +4,7 @@ Manage Zone operations, Cluster and Unit activity reports, events, calendars, po
 
 ## Local development
 
-Use Python 3.12, PostgreSQL 16 and Node.js 24 with npm 11. Create a local database and login role. Copy `.env.example` to `.env` in the repository root, and replace the PostgreSQL values with your local settings.
+Use Python 3.12, PostgreSQL 16 and Node.js 24 with npm 11. Create a local database and login role. Copy `.env.example` to `.env` in the repository root, and set your local PostgreSQL values and Cloudinary credentials. Use a separate Cloudinary media prefix for development.
 
 From the repository root, create a virtual environment with `python -m venv .venv`. Activate it with `source .venv/bin/activate` on Linux/macOS or `.venv\Scripts\Activate.ps1` in Windows PowerShell. Then run:
 

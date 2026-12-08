@@ -3,6 +3,7 @@ from rest_framework.exceptions import ValidationError
 from organizations.models import Cluster, OrganizationStatus, Unit
 
 from .models import ActivityType
+from .serializers import MAX_PHOTOS
 
 ELIGIBILITY_TYPES = ("cluster", "unit", "both")
 TARGET_MODES = ("all", "selected")
@@ -49,10 +50,8 @@ def standard_submission(activity_type):
         "require_title": True,
         "require_description": True,
         "require_activity_date": True,
-        "max_photos": 10,
-        "max_attachments": 5,
+        "max_photos": MAX_PHOTOS,
         "max_photo_mb": 2,
-        "max_attachment_mb": 2,
         "allow_corrections": True,
         "allow_resubmission": True,
     }
@@ -72,8 +71,8 @@ def reviewer_scoring(default_points=None):
 POLICY_DISPLAY_FIELDS = frozenset((
     "eligible", "mode", "default_points", "fixed_points", "max_points", "late_deduction",
     "require_title", "require_description", "require_activity_date", "require_venue",
-    "require_participant_count", "require_photos", "require_instagram", "require_documents",
-    "min_photos", "max_photos", "max_attachments", "max_photo_mb", "max_attachment_mb",
+    "require_participant_count", "require_photos", "require_instagram",
+    "min_photos", "max_photos", "max_photo_mb",
     "allow_corrections", "allow_resubmission", "late_policy", "grace_days",
 ))
 
@@ -81,6 +80,9 @@ POLICY_DISPLAY_FIELDS = frozenset((
 def policy_display(snapshot):
     if not snapshot:
         return None
-    return {"name": snapshot.get("name"), "source": snapshot.get("source"),
-            "settings": {key: value for key, value in snapshot.get("settings", {}).items()
-                         if key in POLICY_DISPLAY_FIELDS}}
+    values = {key: value for key, value in snapshot.get("settings", {}).items() if key in POLICY_DISPLAY_FIELDS}
+    if "max_photos" in values:
+        values["max_photos"] = min(values["max_photos"], MAX_PHOTOS)
+    if "min_photos" in values:
+        values["min_photos"] = min(values["min_photos"], values.get("max_photos", MAX_PHOTOS))
+    return {"name": snapshot.get("name"), "source": snapshot.get("source"), "settings": values}

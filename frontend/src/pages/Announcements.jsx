@@ -482,8 +482,8 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
         <BackLink tone="outline" to={cancel} disabled={busy}>Cancel</BackLink>
       </FormActions>
     </form>
-    {!initial ? <p className="muted">Save the draft before adding attachments or previewing publication.</p> : <Card className="stack">
-      <div ref={mediaHeading} tabIndex={-1}><SectionHeader title="Cover and attachments" description={dirty ? 'Save changes before managing files.' : 'One cover image and up to eight PDFs.'} /></div>
+    {!initial ? <p className="muted">Save the draft before adding a cover image or previewing publication.</p> : <Card className="stack">
+      <div ref={mediaHeading} tabIndex={-1}><SectionHeader title="Announcement media" description={dirty ? 'Save changes before managing files.' : 'One cover image.'} /></div>
       {mediaProblem && <Alert tone="warning" action={<Button tone="quiet" busy={busy}
         onClick={mediaProblem.reload ? () => guard.confirm(refresh) : () => submit(verifyDraft)}>
         {mediaProblem.reload ? 'Reload draft' : 'Retry draft refresh'}
@@ -491,8 +491,6 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
       <div className="form-grid">
         <FileUpload label="Cover image" accept="image/png,image/jpeg,image/webp" disabled={mediaDisabled || media.assets.some((asset) => asset.kind === 'cover')}
           onFiles={([source], control) => file('cover', source, control)} />
-        <FileUpload label="PDF attachment" accept="application/pdf,.pdf" disabled={mediaDisabled || media.assets.filter((asset) => asset.kind === 'document').length >= 8}
-          onFiles={([source], control) => file('document', source, control)} />
       </div>
       {progress != null && <UploadProgress value={progress}>{queued?.source.name} · {progress === 100 ? 'Checking file…' : `${progress}%`}</UploadProgress>}
       {queued && !busy && <div className="stack compact-stack"><FormError {...{ error }} /><div className="actions"><small>{queued.source.name}</small>

@@ -3,8 +3,7 @@ from rest_framework import serializers
 from config.inputs import StrictInput
 from organizations.models import ReportingYear, Wing
 
-MAX_PHOTOS = 20
-MAX_ATTACHMENTS = 10
+MAX_PHOTOS = 3
 MAX_FILE_MB = 2
 
 

@@ -28,15 +28,17 @@ def update_media(actor, record, values, written, item=None, *, settings=None, se
     if values.get("is_cover") and kind != MediaKind.PHOTO:
         raise ValidationError({"is_cover": "Choose a photo for the cover."})
     if source is not None:
+        if kind != MediaKind.PHOTO:
+            raise ValidationError({"file": "Historical PDFs cannot be replaced."})
         policy_settings = settings if settings is not None else policies_for(record)["submission"]["settings"]
-        maximum, byte_limit = media_limits(policy_settings)[kind]
+        maximum, byte_limit = media_limits(policy_settings)
         siblings = record.media.filter(kind=kind).exclude(pk=item.pk)
         if siblings.count() >= maximum:
             raise ValidationError({"file": "The draft has reached the allowed number of files of this type."})
         if not 0 < source.size <= byte_limit:
             raise ValidationError({"file": f"Upload a file no larger than {byte_limit // (1024**2)} MB."})
         try:
-            content, thumbnail = prepare_attachment("document" if kind == MediaKind.DOCUMENT else "image", source)
+            content, thumbnail = prepare_attachment(source)
         except DjangoValidationError as error:
             raise ValidationError({"file": error.messages}) from error
         item.original_size = source.size

@@ -217,7 +217,7 @@ function ActivityForm({ initial, event, correction }) {
   const optionalError = optionalFields.some((key) => fieldError(error, key))
   const requiredEvidence = [
     settings?.require_photos || settings?.min_photos > 0 ? `${Math.max(1, settings.min_photos || 0)} photo(s)` : null,
-    settings?.require_documents ? 'supporting PDF' : null, settings?.require_instagram ? 'Instagram link' : null,
+    settings?.require_instagram ? 'Instagram link' : null,
   ].filter(Boolean)
   return <PageContainer as="section" width="form" className="stack activity-workspace">
     <PageHeader title={title} description={record && 'Draft'} actions={<BackLink to={detail || (event ? eventLink(event.id, '', true) : '/my-activities')} />} />
@@ -277,7 +277,7 @@ function ActivityForm({ initial, event, correction }) {
       </form>
       {requiredEvidence.length > 0 && <p className="activity-evidence-requirements">Required for submission · {requiredEvidence.join(', ')}</p>}
       <ActivityMediaEditor {...{ record, correction, queue, setQueue, busy, submit, originalIds }} disabled={blocked}
-        settings={settings || (!assigned ? { max_photos: 10, max_attachments: 5 } : undefined)}
+        settings={settings}
         onRecord={setRecord} onConflict={setConflict} onRecover={refresh}
         onUpload={(files) => { if (!locked && record) submit(() => upload(record, files)) }} />
     </Card>

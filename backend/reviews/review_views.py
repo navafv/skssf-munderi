@@ -189,7 +189,7 @@ class RevisionDetail(APIView):
         return Response({
             **revision_row(revision, request.user.role == User.Role.ZONE),
             "activity": {**data, "media": media, "cover": next((item for item in media if item["is_cover"]), None)},
-            "checks": submission_checks(evidence, record.submission_snapshot, window, frozen=True)[1:],
+            "checks": submission_checks(evidence, record.submission_snapshot, window, frozen=True, historical=True)[1:],
         })
 
 
