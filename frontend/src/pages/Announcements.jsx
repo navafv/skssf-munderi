@@ -90,21 +90,21 @@ export function AnnouncementPage() {
   const origin = useListOrigin()
   const { values, update, clear } = useDirectoryQuery({ page: 1, search: '', ...(zone && { status: '' }) })
   const request = values.status === 'scheduled' ? 'published' : values.status || ''
-  const phase = zone && ['scheduled', 'published'].includes(values.status) ? values.status : ''
-  const result = useData(path + '?' + new URLSearchParams({ page: values.page, search: values.search, status: request }),
+  const visibility = values.status === 'scheduled' ? 'scheduled' : values.status === 'published' ? 'visible' : ''
+  const result = useData(path + '?' + new URLSearchParams({ page: values.page, search: values.search, status: request,
+    ...(visibility && { visibility }) }),
     { delay: values.search.trim() ? 250 : 0 })
-  const rows = result.data?.results.filter((row) => !phase || announcementStatus(row) === phase)
+  const rows = result.data?.results
   return <section className="stack office-workspace">
     <PageHeader title="Announcements" actions={zone && <Button to="/announcements/new" state={origin} icon={Plus}>New announcement</Button>} />
     {zone && <LinkTabs label="Announcement status" current={values.status || 'all'} items={Object.entries(announcementViews).map(([id, label]) => ({
       id, label, to: '/announcements?' + new URLSearchParams({ ...(id !== 'all' && { status: id }), ...(values.search && { search: values.search }) }),
     }))} />}
     <DirectorySearch label="Search announcements" placeholder="Title or message" value={values.search} onSearch={(search) => update({ search, page: 1 })} />
-    {phase && <p className="muted">Visibility status applies to each page of published records. Use pagination to see more.</p>}
     {result.error && <EventError error={result.error} retry={() => values.page === 1 ? result.reload() : update({ page: 1 })} />}
     {!result.data && !result.error && <Skeleton label="Loading announcements…" />}
-    {rows?.length === 0 && <EmptyState title={phase ? `No ${phase} announcements on this page` :
-      values.search ? 'No announcements match your search' : 'No announcements'}
+    {rows?.length === 0 && <EmptyState title={values.search ? 'No announcements match your search' :
+      visibility ? `No ${values.status} announcements` : 'No announcements'}
       action={values.search && <Button tone="outline" onClick={clear}>Clear search</Button>} />}
     {rows?.length > 0 && <ul className="office-notice-list">{rows.map((item) =>
       <li key={item.id}><AnnouncementCard {...{ item, zone, origin }} open={expanded === item.id}

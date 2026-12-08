@@ -5,6 +5,7 @@ from .models import Cluster, ReportingYear, Unit, Wing, Zone
 
 class OrganizationReadAdmin(admin.ModelAdmin):
     """Use the portal for writes so lifecycle locks and audit always apply."""
+    search_fields = ("name",)
 
     def has_view_permission(self, request, obj=None):
         user = request.user

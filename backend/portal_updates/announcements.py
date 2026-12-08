@@ -146,6 +146,12 @@ class Announcements(PortalResource):
             if state not in Announcement.Status.values:
                 raise ValidationError({"status": "Select a valid announcement status."})
             rows = rows.filter(status=state)
+        visibility = request.query_params.get("visibility")
+        if visibility:
+            if state != Announcement.Status.PUBLISHED or visibility not in {"scheduled", "visible"}:
+                raise ValidationError({"visibility": "Choose a visibility filter for published announcements."})
+            lookup = "visible_at__gt" if visibility == "scheduled" else "visible_at__lte"
+            rows = rows.filter(**{lookup: timezone.now()})
         if search := request.query_params.get("search", "").strip()[:150]:
             rows = rows.filter(Q(title__icontains=search) | Q(message__icontains=search))
         return paginate(self, request, rows, lambda page: [announcement_row(row) for row in page])

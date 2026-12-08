@@ -102,7 +102,7 @@ export function PointsPage({ zone = false }) {
     : zone ? overview ? 'Points overview' : 'Points transactions' : overview ? 'My points' : 'My transactions'
   return <section className="stack points-workspace">
     <PageHeader title={pageTitle} description={!zone && !transaction ? user.organization.name : undefined}
-      actions={transaction ? undefined : zone ? <Button to={adjust} state={origin} state={orgId ? { owner: selectedOwner.name } : undefined} icon={Plus}>Post adjustment</Button>
+      actions={transaction ? undefined : zone ? <Button to={adjust} state={{ ...origin, ...(orgId && { owner: selectedOwner.name }) }} icon={Plus}>Post adjustment</Button>
         : <Button tone="outline" to="/rankings">View ranking</Button>} />
     {!transaction && <div className="stack">
       {!overview && <DirectorySearch label="Search transactions" placeholder="Organization, activity or reason" value={values.search}

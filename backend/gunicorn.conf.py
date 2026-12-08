@@ -16,7 +16,7 @@ max_requests_jitter = 150
 # header for schemes or WSGI metadata. Access logging is disabled.
 forwarded_allow_ips = ""
 secure_scheme_headers = {}
-forwarder_headers = []
+forwarder_headers = ""
 accesslog = None
 errorlog = "-"
 
