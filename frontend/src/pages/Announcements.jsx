@@ -95,11 +95,11 @@ export function AnnouncementPage() {
   </section>
 }
 
-function AnnouncementRows({ result, zone = false, compact = false }) {
+function AnnouncementRows({ result, zone = false }) {
   const { timezone } = useBranding()
   if (result.error) return <EventError error={result.error} retry={result.reload} />
   if (!result.data) return <Skeleton label="Loading announcements…" />
-  const rows = compact ? result.data.results.slice(0, 3) : result.data.results
+  const rows = result.data.results
   if (!rows.length) return <EmptyState title="No announcements" />
   return <div className="stack">{rows.map((item) => <Card className="stack" key={item.id}>
     <SectionHeader title={item.title} description={item.visible_at ? formatActivityTime(item.visible_at, timezone) : null}
@@ -107,14 +107,6 @@ function AnnouncementRows({ result, zone = false, compact = false }) {
         {zone && <StatusIndicator status={item.status} />}</>} />
     <div><Button tone="secondary" to={link(item.id)}>Open announcement</Button></div>
   </Card>)}</div>
-}
-
-export function DashboardAnnouncements({ rows }) {
-  const result = { data: { results: rows } }
-  return <section className="stack">
-    <SectionHeader title="Zone announcements" actions={<Button tone="quiet" to="/announcements">All announcements</Button>} />
-    <AnnouncementRows {...{ result }} compact />
-  </section>
 }
 
 export function AnnouncementDetailPage() {

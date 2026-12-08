@@ -65,3 +65,15 @@ The paths in this table are relative to `frontend/src/components/`. Existing imp
 Static inspection covered JSX, local imports and re-exports, API call sites, route declarations, CSS tokens, contrast pairs, and the PWA asset and routing references. Backend files and migrations, frontend lockfile, generic mark and licensed Malayalam PDF fonts match M3 byte-for-byte. The archive preserves the current pages and workflows. Browser, keyboard and assistive-technology checks, 320 px through desktop layout inspection, device camera uploads and installed PWA updates remain pending.
 
 M5 can build the new shell using the navigation and overlay primitives. M6–M10 own the full dashboard, organization, event, activity, rankings, report and office page redesigns. M11 owns cross-page mobile adoption and device verification.
+
+## M6 shared feature adoption
+
+| Component | Source | Consumer |
+|---|---|---|
+| DashboardMetrics, ActionCentre, DashboardDeadlines, RecentAnnouncements, DashboardState | `frontend/src/components/dashboard/DashboardSections.jsx` | Zone and shared local dashboard layouts use consistent totals, action links, record rows and recovery states. |
+| DirectorySearch and useDirectoryQuery | `frontend/src/components/DirectorySearch.jsx` | Organizations and Accounts keep server-side search and filters in the URL, with shared controls. |
+| OrganizationDirectory, OrganizationOverview, ProfileForm and Lifecycle | `frontend/src/pages/OrganizationsPage.jsx` | Cluster and Unit listings, details, forms, lifecycle confirmations and own read-only profile. |
+| AccountForm, AccountFilters and TemporaryPassword | `frontend/src/pages/AccountsPage.jsx` | Global and organization-scoped account directories, editor sheet and one-time credential reveal. |
+| OrganizationPicker | `frontend/src/components/OrganizationPicker.jsx` | Lightweight choices shared by account enrollment, the Unit parent selector and the directory’s Cluster filter. |
+
+The dashboard-specific analytics wrapper and announcement-card adapter have been retired. The M4 chart, table and overlay primitives remain shared.

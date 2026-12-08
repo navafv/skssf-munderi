@@ -1,11 +1,13 @@
-import { AnalyticsPage } from "./Analytics"
-import { ArrowLeft, Building2, Pencil, Plus } from 'lucide-react'
+import { ArrowLeft, Pencil, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
-import { FormError } from '../components/AuthForm'
-import { ConfirmDialog } from '../components/overlays'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { fieldError, FormError } from '../components/AuthForm'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
+import { ConfirmDialog, RowActions } from '../components/overlays'
+import { OrganizationPicker } from '../components/OrganizationPicker'
 import { useToast } from '../components/Toast'
-import { Alert, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, Input, LinkTabs, Loading, PageHeader, Pagination, SearchField, SearchableSelect, SectionHeader, Select, Skeleton, StatusIndicator, Textarea } from '../components/ui'
+import { AccessDenied, Alert, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, FormActions, Input, LinkTabs, Loading,
+  NetworkError, PageContainer, PageHeader, Pagination, SectionHeader, Select, Skeleton, StatusIndicator, Textarea, TextLink } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -14,154 +16,171 @@ import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 import { AccountsPage } from './AccountsPage'
 import { ActivityPage } from './ActivityPage'
+import { AnalyticsPage } from './Analytics'
 
 const labels = { cluster: 'Cluster', unit: 'Unit' }
-const statuses = ['active', 'suspended', 'archived']
+const statuses = { active: 'Active', suspended: 'Suspended', archived: 'Archived' }
 const actionLabels = { activate: 'Activate', suspend: 'Suspend', archive: 'Archive', restore: 'Restore' }
 const apiRoot = (kind) => `organizations/${kind}/`
 const routeRoot = (kind) => `/${kind}s`
+const directory = (kind) => kind === 'cluster' ? '/organizations' : '/organizations?section=units'
 
 function Failure({ error, reload }) {
-  return <ErrorState description={error.message} action={<Button tone="secondary" onClick={reload}>Try again</Button>} />
+  if (error.status === 403) return <AccessDenied description="Your account cannot access this organization information." />
+  return navigator.onLine
+    ? <ErrorState description={error.message} retry={reload} />
+    : <NetworkError retry={reload} />
 }
 
-function ClusterPicker({ value, onChange, selectedName, activeOnly, required, name = 'cluster' }) {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [picked, setPicked] = useState(null)
-  const { data, error, reload } = useData(apiRoot('cluster') + '?' + new URLSearchParams({
-    search, page, ...(activeOnly ? { status: 'active' } : {}),
-  }), { delay: search ? 250 : 0 })
-  const options = data?.results ?? []
-  const searchProps = { label: 'Find a Cluster', placeholder: 'Search by name or code', value: search,
-    onChange: (event) => { setSearch(event.target.value); setPage(1) } }
-  return <SearchableSelect search={searchProps} label={required ? 'Parent Cluster' : 'Cluster filter'}
-    {...{ name, required, value }} onChange={(event) => {
-      const next = event.target.value
-      const record = options.find((item) => String(item.id) === next)
-      if (record) setPicked({ id: next, name: record.name })
-      onChange(next)
-    }} footer={<>
-      {!data && !error && <Loading label="Finding Clusters…" />}
-      {error && <Alert tone="danger" action={<Button tone="quiet" onClick={() => page === 1 ? reload() : setPage(1)}>Retry</Button>}>{error.message}</Alert>}
-      {data?.count === 0 && <p className="muted">No matching Clusters.</p>}
-      {(data?.previous || data?.next) && <Pagination {...data} {...{ page }} onChange={setPage} />}
-    </>}>
-    <option value="">{required ? 'Select a Cluster' : 'All Clusters'}</option>
-    {value && !options.some((item) => String(item.id) === String(value)) && <option value={value}>
-      {(picked?.id === String(value) && picked.name) || selectedName || 'Cluster #' + value}
-    </option>}
-    {options.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}
-  </SearchableSelect>
+function OrganizationFilters({ values, update, clear, showParent }) {
+  const [draft, setDraft] = useState({ status: values.status, cluster: values.cluster || '' })
+  const [parent, setParent] = useState(null)
+  useEffect(() => setDraft({ status: values.status, cluster: values.cluster || '' }), [values.status, values.cluster])
+  const activeFilters = []
+  if (values.status) activeFilters.push({ key: 'status', label: 'Status', value: statuses[values.status] || values.status })
+  if (values.cluster && showParent) activeFilters.push({ key: 'cluster', label: 'Parent', value: String(parent?.id) === values.cluster ? parent.name : 'Selected Cluster' })
+  return <FilterBar label="Directory filters" mobileSheet activeFilters={activeFilters} onClear={clear} onSubmit={(event) => {
+    event.preventDefault()
+    update({ ...draft, page: 1 })
+  }}>
+    <Select label="Status" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}>
+      <option value="">All statuses</option>{Object.entries(statuses).map(([value, label]) =>
+        <option value={value} key={value}>{label}</option>)}
+    </Select>
+    {showParent && <OrganizationPicker role="cluster" label="Parent Cluster" required={false} emptyLabel="All Clusters"
+      selected={draft.cluster} selectedOption={String(parent?.id) === draft.cluster ? parent : undefined} onSelect={(cluster, option) => {
+        setParent(option)
+        setDraft({ ...draft, cluster })
+      }} />}
+    <Button type="submit" tone="secondary">Apply filters</Button>
+  </FilterBar>
 }
 
-function OrganizationDirectory({ kind, cluster, clusterName, embedded }) {
+function OrganizationDirectory({ kind, linkedCluster, embedded }) {
   const label = labels[kind]
   const base = routeRoot(kind)
-  const [parent, setParent] = useState('')
-  const [filters, setFilters] = useState({ search: '', status: '', sort: 'name', page: 1 })
-  const { data, error, reload } = useData(apiRoot(kind) + '?' + new URLSearchParams({ ...filters, ...(cluster ? { cluster } : {}) }))
+  const showParent = kind === 'unit' && !linkedCluster
+  const { values, update, clear } = useDirectoryQuery({
+    search: '', status: '', sort: 'name', page: 1, ...(showParent ? { cluster: '' } : {}),
+  })
+  const requestParams = { ...values, ...(linkedCluster ? { cluster: linkedCluster.id } : {}) }
+  const { data, error, reload, refreshing } = useData(apiRoot(kind) + '?' + new URLSearchParams(requestParams),
+    { delay: values.search.trim() ? 260 : 0, keepOnReload: true })
   const columns = [
-    { key: 'name', label, rowHeader: true, render: (item) => <Button tone="quiet" to={`${base}/${item.id}`}>{item.name}</Button> },
-    { key: 'code', label: 'Code' },
-    ...(kind === 'unit' && !cluster ? [{ key: 'cluster_name', label: 'Parent Cluster' }] : []),
+    { key: 'name', label, rowHeader: true, sortable: true, render: (item) => <TextLink to={`${base}/${item.id}`}>{item.name}</TextLink> },
+    ...(showParent ? [{ key: 'cluster_name', label: 'Parent Cluster' }] : []),
     { key: 'status', label: 'Status', render: (item) => <><StatusIndicator status={item.status} />
       {item.status === 'active' && item.cluster_status && item.cluster_status !== 'active' && <small>Blocked by parent Cluster</small>}</> },
+    { key: 'actions', label: 'Actions', render: (item) => <RowActions label={`Actions for ${item.name}`}>{(close) => <>
+      <TextLink className="menu-item" onClick={close} to={`${base}/${item.id}`}>View details and status</TextLink>
+      <TextLink className="menu-item" onClick={close} to={`${base}/${item.id}/edit`}>Edit {label}</TextLink>
+    </>}</RowActions> },
   ]
-  const create = <Button to={`${base}/new${cluster ? `?cluster=${cluster}` : ''}`} icon={Plus}>Create {label}</Button>
-  return <section className="stack">
-    {cluster ? <SectionHeader title="Associated Units" description={clusterName} actions={create} /> : embedded ? <SectionHeader title={`${label}s`} actions={create} /> : <PageHeader title={`${label}s`} actions={create} />}
-    {kind === 'unit' && !cluster && <Card><ClusterPicker value={parent} onChange={(value) => {
-      setParent(value)
-      setFilters((previous) => ({ ...previous, cluster: value, page: 1 }))
-    }} /></Card>}
-    <FilterBar onSubmit={(event) => {
-      event.preventDefault()
-      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), ...(parent ? { cluster: parent } : {}), page: 1 })
-    }}>
-      <SearchField name="search" placeholder={`Search ${label.toLowerCase()}s`} maxLength={150} />
-      <Select label="Status" name="status"><option value="">All statuses</option>{statuses.map((value) =>
-        <option value={value} key={value}>{value}</option>)}</Select>
-      <Select label="Sort by" name="sort">
-        <option value="name">Name A–Z</option><option value="-name">Name Z–A</option>
-        <option value="code">Code A–Z</option><option value="-code">Code Z–A</option>
-        <option value="-updated_at">Recently updated</option>
-      </Select>
-      <Button type="submit" tone="secondary">Apply filters</Button>
-    </FilterBar>
-    {error && <Failure error={error} reload={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))} />}
-    {!data && !error && <Skeleton label={`Loading ${label.toLowerCase()}s…`} />}
-    {data?.results.length === 0 && <EmptyState title={`No ${label.toLowerCase()}s found`} />}
+  const create = !linkedCluster || linkedCluster.status === 'active'
+    ? <Button to={`${base}/new${linkedCluster ? '?cluster=' + linkedCluster.id : ''}`} icon={Plus}
+      state={linkedCluster ? { parent: { id: linkedCluster.id, name: linkedCluster.name } } : undefined}>Create {label}</Button> : undefined
+  const heading = linkedCluster ? 'Associated Units' : label + 's'
+  const filtered = values.search || values.status || values.cluster
+  return <section className="stack compact-stack">
+    {embedded || linkedCluster ? <SectionHeader title={heading} actions={create} /> : <PageHeader title={heading} actions={create} />}
+    <DirectorySearch label={`Search ${heading.toLowerCase()}`} placeholder={`Find by ${label.toLowerCase()} name`}
+      value={values.search} onSearch={(search) => update({ search, page: 1 })} />
+    <OrganizationFilters {...{ values, update, clear, showParent }} />
+    {error && <Failure error={error} reload={() => values.page === 1 ? reload() : update({ page: 1 })} />}
+    {!data && !error && <Skeleton label={`Loading ${heading.toLowerCase()}…`} />}
+    {data?.results.length === 0 && <EmptyState title={filtered ? 'No matching organizations' : `No ${heading.toLowerCase()} yet`}
+      action={filtered ? <Button tone="ghost" onClick={clear}>Clear filters</Button> : create} />}
     {data?.results.length > 0 && <Card className="directory">
-      <DataTable {...{ columns }} rows={data.results} label={`${label} directory`} />
-      <Pagination {...data} page={filters.page} onChange={(page) => setFilters((previous) => ({ ...previous, page }))} />
+      <DataTable label={`${label} directory`} rows={data.results} columns={columns} loading={refreshing}
+        sort={['name', '-name'].includes(values.sort) ? { key: 'name', direction: values.sort === '-name' ? 'desc' : 'asc' } : undefined}
+        onSort={(_, direction) => update({ sort: direction === 'desc' ? '-name' : 'name', page: 1 })} />
+      <Pagination {...data} page={values.page} onChange={(page) => update({ page })} />
     </Card>}
   </section>
 }
 
 export function OrganizationListPage({ kind, embedded }) {
-  return <OrganizationDirectory key={kind} kind={kind} embedded={embedded} />
+  return <OrganizationDirectory key={kind} {...{ kind, embedded }} />
 }
 
-function ProfileCard({ record, own = false }) {
-  return <Card className="stack">
-    <SectionHeader title="Organizational information" actions={<StatusIndicator status={record.status} />} />
-    {record.cluster_status && record.cluster_status !== 'active' && <Alert tone="warning">Access is blocked by the parent Cluster.</Alert>}
+function OrganizationOverview({ record, kind, own = false }) {
+  const parent = own ? record.parent_cluster_name : record.cluster_name
+  return <Card className="stack compact-stack">
+    <SectionHeader title="Organization summary" actions={<StatusIndicator status={record.status} />} />
     <dl className="detail-grid">
-      {[['Code', record.code],
-        ...(own ? [['Organization type', labels[record.kind]]] : []),
-        ...(own && record.parent_cluster_name ? [['Parent Cluster', record.parent_cluster_name]] : []),
-        ...(!own && record.cluster_name ? [['Parent Cluster', <Button to={`/clusters/${record.cluster}`} tone="quiet">{record.cluster_name}</Button>]] : [])
-      ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="preserve-lines">{value || 'Unspecified'}</dd></div>)}
+      <div><dt>Type</dt><dd>{labels[kind]}</dd></div>
+      {parent && <div><dt>Parent Cluster</dt><dd>{own ? parent : <TextLink to={`/clusters/${record.cluster}`}>{parent}</TextLink>}</dd></div>}
+      {record.unit_count != null && <div><dt>Associated Units</dt><dd><TextLink to="?tab=units">{record.unit_count}</TextLink></dd></div>}
+      {record.account_count != null && <div><dt>Accounts</dt><dd><TextLink to="?tab=accounts">{record.account_count}</TextLink></dd></div>}
     </dl>
+    {!own && record.cluster_status && record.cluster_status !== 'active' && <Alert tone="warning">Access is blocked by the parent Cluster.</Alert>}
+    {record.activation_unavailable_reason && <p className="muted">{record.activation_unavailable_reason}</p>}
   </Card>
 }
 
 export function OwnOrganizationPage({ embedded = false }) {
   const { user } = useAuth()
-  const { data: settings, error, reload } = useData(user.role === 'zone' ? null : 'settings/')
-  const data = settings?.profile
+  const { data, error, reload } = useData(user.role === 'zone' ? null : 'settings/')
   if (user.role === 'zone') return <Navigate to="/settings" replace />
   if (error) return <Failure {...{ error, reload }} />
-  return <section className="stack">{embedded ? <SectionHeader title={data?.name || 'My organization'} />
-    : <PageHeader title={data?.name || 'My Organization'} description={data ? `${labels[data.kind]} · ${data.code}` : undefined} />}
-    {data ? <ProfileCard record={data} own /> : <Skeleton label="Loading organization profile…" />}
+  if (!data) return <Skeleton label="Loading organization profile…" />
+  const profile = data.profile
+  return <section className="stack compact-stack">
+    {embedded ? <SectionHeader title={profile.name} /> : <PageHeader title={profile.name} />}
+    <OrganizationOverview record={profile} kind={profile.kind} own />
   </section>
+}
+
+function lifecycleConsequence(action, kind) {
+  if (action === 'restore') return 'Restore this organization to Suspended. Activate it separately to restore access.'
+  if (action === 'activate') return kind === 'cluster'
+    ? 'This restores eligibility for active Cluster accounts and active Units under this Cluster.'
+    : 'Active Unit accounts can sign in again while the parent Cluster remains active.'
+  return kind === 'cluster'
+    ? 'This revokes sessions for this Cluster and its Units. Units retain their recorded statuses.'
+    : 'This revokes the Unit’s sessions and blocks its accounts from signing in.'
 }
 
 function Lifecycle({ path, record, kind, action, onClose, onSaved }) {
   const url = `${path}lifecycle/`
-  const [failure, setFailure] = useState(null)
-  const { data, error, reload } = useData(url + "?action=" + action)
+  const { data, error, reload } = useData(url + '?action=' + action)
   const { busy, submit } = useSubmission()
-  const verb = actionLabels[action]
-  const title = `${verb} ${record.name}?`
+  const [failure, setFailure] = useState(null)
   const [reason, setReason] = useState('')
-  const [saved, setSaved] = useState(false)
-  const { confirm: discard } = useUnsaved(!saved && Boolean(reason))
-  function confirm() {
+  const { confirm: discard } = useUnsaved(Boolean(reason))
+  const verb = actionLabels[action]
+
+  function save() {
     submit(async () => {
       setFailure(null)
-      try { await apiRequest(url, { method: 'POST', body: { action, token: data.token, reason } }); setSaved(true); onSaved() }
-      catch (exception) {
+      try {
+        await apiRequest(url, { method: 'POST', body: { action, token: data.token, reason } })
+        onSaved()
+      } catch (exception) {
         setFailure(exception)
         if (exception.status === 409) reload()
       }
     })
   }
-  return <ConfirmDialog {...{ title, busy }} onClose={() => discard(onClose)} onConfirm={confirm}
-    description={action === 'restore' ? 'Restoration changes the record to suspended. Activate it separately to restore access.' :
-      kind === 'cluster' ? 'Units keep their recorded statuses. Their access also depends on this Cluster being active.' :
-        'Suspending or archiving this Unit revokes its active sessions.'}
-    confirmLabel={verb} disabled={!data || !reason.trim()} destructive={action === 'archive' || action === 'suspend'}>
-    <FormError error={failure || error} />
-    <Textarea label="Reason" maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
-    {!data && !error && <Loading label="Checking affected organizations…" />}
-    {data && <>
-      <p className="muted">New status: {data.target_status}. Review all {data.affected.length} affected organizations.</p>
-      <ul className="affected-list">{data.affected.map((item) =>
-        <li key={`${item.kind}-${item.id}`}><strong>{item.name}</strong> <span className="muted">({item.code}, {labels[item.kind]})</span> <StatusIndicator status={item.status} /></li>)}</ul>
-    </>}
+
+  return <ConfirmDialog title={`${verb} ${record.name}?`} description={lifecycleConsequence(action, kind)} busy={busy}
+    onClose={() => discard(onClose)} onConfirm={save}
+    confirmLabel={verb} disabled={!data || !reason.trim()} destructive={['archive', 'suspend'].includes(action)}>
+    <div className="stack compact-stack">
+      <FormError error={failure || error} />
+      {!data && !error && <Loading label="Checking affected organizations…" />}
+      {error && <Button tone="ghost" onClick={reload}>Check impact again</Button>}
+      {data && <>
+        <p>New status <StatusIndicator status={data.target_status} /></p>
+        <details open={data.affected.length <= 4} className="lifecycle-impact">
+          <summary>Affected organizations ({data.affected.length})</summary>
+          <ul className="affected-list">{data.affected.map((item) => <li key={`${item.kind}-${item.id}`}>
+            <strong>{item.name}</strong> <StatusIndicator status={item.status} />
+          </li>)}</ul>
+        </details>
+      </>}
+      <Textarea label="Reason" required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+    </div>
   </ConfirmDialog>
 }
 
@@ -176,36 +195,35 @@ function OrganizationDetail({ kind, id }) {
   const toast = useToast()
   const path = `${apiRoot(kind)}${id}/`
   const base = routeRoot(kind)
-  const { data, error, reload } = useData(path)
-  const tabs = [['profile', 'Profile'], ...(kind === 'cluster' ? [['units', 'Units']] : []),
-    ['accounts', 'Accounts'], ['history', 'History'], ['performance', 'Performance']]
+  const { data, error, reload, refreshing } = useData(path, { keepOnReload: true })
+  const tabs = [['profile', 'Overview'], ...(kind === 'cluster' ? [['units', 'Units']] : []),
+    ['accounts', 'Accounts'], ['history', 'Audit history'], ['performance', 'Performance']]
   const requestedTab = params.get('tab')
   const tab = tabs.some(([key]) => key === requestedTab) ? requestedTab : 'profile'
   if (error) return <Failure {...{ error, reload }} />
   if (!data) return <Skeleton label="Loading organization…" />
-  const scope = { id, kind }
-  const actions = data.lifecycle_actions ?? []
+  const scope = { id, kind, name: data.name, accountEligibility: data.account_eligibility }
+  const actions = (data.lifecycle_actions ?? []).filter((value) => Object.hasOwn(actionLabels, value))
   return <section className="stack">
-    <PageHeader title={data.name} description={`${labels[kind]} · ${data.code}`}
-      actions={<><Button to={kind === 'cluster' ? '/organizations' : '/organizations?section=units'} tone="quiet" icon={ArrowLeft}>Directory</Button><Button to={`${base}/${id}/edit`} icon={Pencil}>Edit profile</Button></>} />
+    <PageHeader title={data.name} description={labels[kind]}
+      actions={<><Button to={directory(kind)} className="desktop-back-action" tone="ghost" icon={ArrowLeft}>Directory</Button>
+        <Button to={`${base}/${id}/edit`} tone="secondary" icon={Pencil}>Edit</Button></>}
+      secondaryActions={actions.length && !refreshing ? (close) => actions.map((value) => <button key={value}
+        type="button" className="menu-item" onClick={() => { close(); setAction(value) }}>{actionLabels[value]}</button>) : undefined} />
     <LinkTabs label="Organization details" current={tab} items={tabs.map(([id, label]) => ({ id, label, to: `?tab=${id}` }))} />
-    {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={{ ...scope, accountEligibility: data.account_eligibility }} /> : tab === 'history' ? <ActivityPage scope={scope} /> :
-      tab === 'units' && kind === 'cluster' ? <OrganizationDirectory kind="unit" cluster={id} clusterName={data.name} /> : <>
-        <ProfileCard record={data} />
-        <Card className="stack">
-          <SectionHeader title="Lifecycle" />
-          {data.activation_unavailable_reason && <Alert tone="warning">{data.activation_unavailable_reason}</Alert>}
-          <div className="actions">{actions.map((value) =>
-            <Button key={value} tone={value === 'archive' ? 'danger' : 'secondary'} onClick={() => setAction(value)}>{actionLabels[value]}</Button>)}</div>
-        </Card>
-      </>}
+    {tab === 'performance' ? <AnalyticsPage zone scope={scope} /> : tab === 'accounts' ? <AccountsPage scope={scope} />
+      : tab === 'history' ? <ActivityPage scope={scope} />
+        : tab === 'units' ? <OrganizationDirectory kind="unit" linkedCluster={data} />
+          : <OrganizationOverview record={data} kind={kind} />}
     {action && <Lifecycle {...{ path, kind, action }} record={data} onClose={() => setAction(null)} onSaved={() => {
-      setAction(null); reload(); toast({ message: 'Organization status updated.' })
+      setAction(null)
+      reload()
+      toast({ message: 'Organization status updated.' })
     }} />}
   </section>
 }
 
-function ProfileForm({ kind, record = {}, path, initialCluster = '', embedded = false }) {
+function ProfileForm({ kind, record = {}, path, initialCluster = '', initialParent, embedded = false }) {
   const zone = kind === 'zone'
   const unit = kind === 'unit'
   const label = zone ? 'Zone profile' : labels[kind]
@@ -224,7 +242,7 @@ function ProfileForm({ kind, record = {}, path, initialCluster = '', embedded = 
   const [draft, setDraft] = useState(baseline)
   const dirty = JSON.stringify(baseline) !== JSON.stringify(draft)
   const { dialog } = useUnsaved(dirty)
-  const cancelUrl = zone ? '/dashboard' : record.id ? `${routeRoot(kind)}/${record.id}` : routeRoot(kind)
+  const cancelUrl = zone ? '/dashboard' : record.id ? `${routeRoot(kind)}/${record.id}` : directory(kind)
   const editing = zone || Boolean(record.id)
   const update = (key, value) => setDraft((previous) => ({ ...previous, [key]: value }))
 
@@ -257,34 +275,48 @@ function ProfileForm({ kind, record = {}, path, initialCluster = '', embedded = 
     else save()
   }
 
-  return <section className="stack">
+  return <PageContainer as="section" width="form" className="stack">
     {embedded ? <SectionHeader title={label} /> : <PageHeader title={zone ? label : `${record.id ? 'Edit' : 'Create'} ${label}`}
-      actions={<Button to={cancelUrl} tone="quiet" icon={ArrowLeft}>{zone ? 'Dashboard' : 'Back'}</Button>} />}
+      actions={<Button to={cancelUrl} tone="quiet" icon={ArrowLeft} className="desktop-back-action">{zone ? 'Dashboard' : 'Back'}</Button>} />}
     <Card>
       <form className="stack" onSubmit={submitForm}>
         <FormError error={error} />
-        <Input label="Name" name="name" required maxLength={150} value={draft.name} onChange={(event) => update('name', event.target.value)} />
-        {unit && <ClusterPicker required activeOnly value={draft.cluster} onChange={(value) => update('cluster', value)}
-          selectedName={String(record.cluster) === draft.cluster ? record.cluster_name : undefined} />}
-        <div className="actions"><Button type="submit" busy={busy} icon={Building2}
-          disabled={editing && !dirty}>Save {zone ? 'profile' : label}</Button></div>
+        <fieldset className="stack" disabled={busy}>
+          <Input label="Name" name="name" required maxLength={150} value={draft.name}
+            error={fieldError(error, 'name')} onChange={(event) => update('name', event.target.value)} />
+          {unit && (record.status === 'archived'
+            ? <p className="muted">Parent Cluster: {record.cluster_name}. Restore this Unit before moving it.</p>
+            : <OrganizationPicker role="cluster" label="Parent Cluster" accountAssignment="active"
+              name="cluster" fieldError={fieldError(error, 'cluster')} selected={draft.cluster}
+              selectedOption={record.cluster_name && String(record.cluster) === draft.cluster
+                ? { id: record.cluster, name: record.cluster_name, eligible_for_active_account: true }
+                : String(initialParent?.id) === draft.cluster
+                  ? { ...initialParent, eligible_for_active_account: true } : undefined}
+              onSelect={(value) => update('cluster', value)} />)}
+        </fieldset>
+        <FormActions sticky={!embedded}>
+          <Button type="submit" busy={busy} disabled={editing && !dirty}>Save {zone ? 'profile' : label}</Button>
+          {!embedded && <Button to={cancelUrl} tone="outline">Cancel</Button>}
+        </FormActions>
       </form>
     </Card>
     {move && <ConfirmDialog title={`Move ${record.name} to another Cluster?`}
       description={`The Unit will leave ${record.cluster_name}. Its accounts stay assigned to the Unit, and their existing sessions will be revoked.`}
       confirmLabel="Move Unit" busy={busy} onConfirm={save} onClose={() => setMove(false)}><FormError error={error} /></ConfirmDialog>}
     {dialog}
-  </section>
+  </PageContainer>
 }
 
 export function OrganizationFormPage({ kind }) {
   const { id } = useParams()
   const [params] = useSearchParams()
+  const { state } = useLocation()
   const path = id ? `${apiRoot(kind)}${id}/` : apiRoot(kind)
   const { data, error, reload } = useData(id ? path : null)
   if (error) return <Failure {...{ error, reload }} />
   if (id && !data) return <Skeleton label="Loading organization…" />
-  return <ProfileForm key={`${kind}-${id}`} {...{ kind, path }} record={data} initialCluster={params.get('cluster') || ''} />
+  return <ProfileForm key={`${kind}-${id}`} {...{ kind, path }} record={data}
+    initialCluster={params.get('cluster') || ''} initialParent={state?.parent} />
 }
 
 export function ZoneSettingsPage({ embedded = false }) {

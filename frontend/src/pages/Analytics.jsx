@@ -6,7 +6,6 @@ import { EventError } from '../components/EventParts'
 import { Badge, Button, Card, DataTable, DateRange, EmptyState, FilterBar, Input, PageHeader,
   Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
 import { useAuth } from '../lib/auth'
-import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
 
 const Chart = lazy(() => import('../components/AnalyticsChart').then((module) => ({ default: module.AnalyticsChart })))
@@ -200,7 +199,12 @@ export function AnalyticsPage({ zone = false, scope }) {
 }
 
 function PerformanceWorkspace({ zone, scope }) {
-  const [params, setParams] = useState(scope ? { scope: scope.kind, organization: scope.id } : {})
+  const [search] = useSearchParams()
+  const [params, setParams] = useState(() => {
+    if (scope) return { scope: scope.kind, organization: scope.id }
+    const year = search.get('reporting_year')
+    return year && /^(?:[1-9][0-9]{0,18}|unassigned)$/u.test(year) ? { reporting_year: year } : {}
+  })
   const [view, setView] = useState('performance')
   const options = useData(endpoint)
   const result = useData(view === 'performance' ? 'analytics/summary/?' + encode(params) : null)
@@ -283,49 +287,4 @@ export function EventPerformance({ id }) {
       <Metrics items={data.points} labels={balances} />
     </Card>)}
   </>}</Load>
-}
-
-export function DashboardPerformance({ zone = false, performance }) {
-  const result = { data: performance }
-  const { timezone } = useBranding()
-  return <section className="stack">
-    <SectionHeader title="Performance" actions={<Button to={zone ? '/analytics' : '/performance'} tone="quiet">View performance analysis</Button>} />
-    <Load {...{ result }} label="Loading performance…">{(data) => zone ? <>
-      <div className="event-metrics">
-        <StatCard title="Ongoing events" value={data.events.ongoing} />
-        <StatCard title="Pending review" value={data.summary.pending} />
-        <StatCard title="Corrections requested" value={data.summary.corrections} />
-        <StatCard title="Net points" value={data.points.net} />
-      </div>
-      <Card><details className="metric-details"><summary>All event, submission and ledger totals</summary>
-        <div className="stack">
-          <Metrics items={data.events} labels={{ published: 'Visible published events', ongoing: 'Ongoing events' }} />
-          <Metrics items={data.summary} labels={counts} /><Metrics items={data.points} labels={balances} />
-        </div>
-      </details></Card>
-      {Object.entries(data.participation).map(([kind, row]) => <Card className="stack" key={kind}>
-        <SectionHeader title={`${roles[kind]} participation`} />
-        <Metrics items={row} labels={{ participating: 'Participating organizations', completed: 'Completed places', eligible: 'Eligible places',
-          completion_rate: 'Assigned-event completion' }} />
-        <RankingTable rows={data.rankings[kind]?.top || []} {...{ kind, zone }} />
-      </Card>)}
-      <Card className="stack"><SectionHeader title="Upcoming deadlines" />
-        {data.deadlines.length ? <ul className="event-deadline-list">{data.deadlines.map((event) => <li key={event.id}>
-          <Button tone="quiet" to={`/events/${event.id}`}>{event.title}</Button>
-          <time dateTime={event.deadline_at}>{formatActivityTime(event.deadline_at, timezone)}</time>
-        </li>)}</ul> : <p>No upcoming deadlines.</p>}
-      </Card>
-    </> : <>
-      {Object.entries(data.participation).map(([kind, row]) => <div className="event-metrics" key={kind}>
-        <StatCard title="Current rank" value={data.rankings[kind]?.own?.rank ?? '—'} detail={transactionWindow(data.rankings[kind]?.rank_scope)} />
-        <StatCard title="Assigned-event completion" value={metric('completion_rate', row.completion_rate)}
-          detail={`${row.completed} completed of ${row.eligible} eligible places`} />
-      </div>)}
-      <div className="dashboard-grid">
-        <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups." />
-        <AnalyticsChart variant="line" title="Monthly reports" rows={data.trend} field="submissions" />
-        <AnalyticsChart variant="line" title="Monthly net points" rows={data.trend} field="points" />
-      </div>
-    </>}</Load>
-  </section>
 }

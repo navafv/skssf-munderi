@@ -36,12 +36,14 @@ export function EventDirectoryPage({ assigned = false }) {
   const [params] = useSearchParams()
   const requested = params.get('view')
   const view = assigned && Object.hasOwn(assignedViews, requested) ? requested : 'all'
-  return <EventDirectory key={`${assigned}-${view}`} {...{ assigned, view }} />
+  const requestedStatus = params.get('status')
+  const initialStatus = !assigned && Object.hasOwn(eventStates, requestedStatus) ? requestedStatus : ''
+  return <EventDirectory key={`${assigned}-${view}-${initialStatus}`} {...{ assigned, view, initialStatus }} />
 }
 
-function EventDirectory({ assigned, view }) {
+function EventDirectory({ assigned, view, initialStatus }) {
   const [mode, setMode] = useState('cards')
-  const [filters, setFilters] = useState({ page: 1 })
+  const [filters, setFilters] = useState({ page: 1, ...(initialStatus ? { status: initialStatus } : {}) })
   const { data, error, reload } = useData('events/?' + new URLSearchParams({
     ...filters, ...(view === 'all' ? {} : { view }), ...(!assigned ? { include: 'summary' } : {}),
   }))
@@ -69,7 +71,7 @@ function EventDirectory({ assigned, view }) {
     { key: 'status', label: 'Status', render: (row) => <><EventStatus event={row} />{assigned && <EventSubmissionAction event={row} compact />}</> },
   ]
   return <section className="stack">
-    <PageHeader title={assigned ? 'Assigned Events' : 'Events'}
+    <PageHeader title={assigned ? 'Assigned Events' : filters.status === 'draft' ? 'Draft events' : 'Events'}
       description={assigned ? undefined : 'Plan and publish Zone events, deadlines, and recipient assignments.'} actions={<>
       <Button to={`${root}/calendar`} tone="secondary" icon={CalendarDays}>Calendar</Button>
       {!assigned && <Button to="/events/new" icon={Plus}>Create event</Button>}
@@ -85,7 +87,7 @@ function EventDirectory({ assigned, view }) {
       <AdvancedFilters>
         {references.map(([name, label, lookup, extra]) => <ActivityChoice key={name} {...{ name, label, extra }} endpoint={lookup + '/'} queryParams={{ choice: '1', usage: 'events' }} paginated />)}
         {!assigned && <Select name="target_type" label="Target type"><option value="">All targets</option><OptionList entries={targetTypes} /></Select>}
-        <Select name="status" label="Lifecycle"><option value="">All states</option><OptionList entries={assigned
+        <Select name="status" label="Lifecycle" defaultValue={initialStatus}><option value="">All states</option><OptionList entries={assigned
           ? { published: 'Published', closed: 'Closed', cancelled: 'Cancelled' } : eventStates} /></Select>
         <Select name="deadline_status" label="Deadline status"><option value="">All deadlines</option><OptionList entries={deadlineStates} /></Select>
         <Select name="sort" label="Sort by"><OptionList entries={{

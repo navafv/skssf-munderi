@@ -1,10 +1,11 @@
-import { KeyRound, Pencil, Plus, Search, ShieldCheck, ShieldOff } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Eye, EyeOff, KeyRound, Pencil, Plus, ShieldCheck, ShieldOff } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { fieldError, FormError } from '../components/AuthForm'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
 import { OrganizationPicker } from '../components/OrganizationPicker'
-import { ConfirmDialog, RowActions } from '../components/overlays'
+import { BottomSheet, ConfirmDialog, RowActions } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator, Textarea } from '../components/ui'
+import { AccessDenied, Alert, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, FormActions, Input, NetworkError, PageHeader, Pagination, SectionHeader, Select, Skeleton, StatusIndicator, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useData } from '../lib/useData'
 import { useAuth } from '../lib/auth'
@@ -17,14 +18,12 @@ function newTemporaryPassword() {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/u, '')
 }
 
-const filtersDefault = { search: '', role: '', active: '', page: 1 }
 const newAccount = {
   username: '', email: '', first_name: '', last_name: '',
   role: 'unit', organization_id: '', is_active: true,
 }
 const roleOptions = Object.entries(roleNames).map(([role, label]) => <option key={role} value={role}>{label}</option>)
-const textFields = [
-  ['username', 'Username', 'text', 150],
+const profileFields = [
   ['email', 'Email', 'email', 254],
   ['first_name', 'First name', 'text', 150],
   ['last_name', 'Last name', 'text', 150],
@@ -36,27 +35,22 @@ function accountDraft({ organization, ...account }) {
 }
 
 function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, scope, zone }) {
-  const heading = useRef(null)
   const [selectedOrganization, setSelectedOrganization] = useState(account.organization ?? null)
   const sameOrganization = String(selectedOrganization?.id) === draft.organization_id
   const eligibility = scope ? scope.accountEligibility : draft.role === 'zone' ? zone : sameOrganization ? selectedOrganization : null
   const needsEligibleOrganization = draft.is_active && eligibility?.eligible_for_active_account !== true
   const suspensionProtected = account.is_active && account.capabilities?.suspend !== true
   const roleProtected = account.id && account.capabilities?.change_role !== true
-  useEffect(() => { heading.current?.focus() }, [account])
   function field(name, value) { setDraft((previous) => ({ ...previous, [name]: value })) }
-  return <Card className="stack">
-    <h2 ref={heading} tabIndex={-1}>{account.id ? 'Edit account' : 'Create account'}</h2>
-    <FormError error={error} />
+  return <BottomSheet title={account.id ? 'Edit account' : 'Create account'} onClose={onCancel} busy={busy}>
     <form className="stack" onSubmit={(event) => {
       if (needsEligibleOrganization || !draft.organization_id) { event.preventDefault(); return }
       onSave(event)
     }}>
+      <FormError error={error} />
       <fieldset className="form-grid" disabled={busy}>
-        {textFields.map(([name, label, type, maxLength]) => (
-          <Input key={name} {...{ name, label, type, maxLength }} autoComplete="off" value={draft[name]} error={fieldError(error, name)}
-            onChange={(event) => field(name, event.target.value)} required={name === 'username'} />
-        ))}
+        <Input label="Username" name="username" maxLength={150} autoComplete="off" value={draft.username}
+          error={fieldError(error, 'username')} onChange={(event) => field('username', event.target.value)} required />
         {!scope && <Select label="Role" name="role" value={draft.role} disabled={Boolean(roleProtected)}
           hint={roleProtected ? account.capabilities?.role_change_reason || account.capabilities?.suspension_reason || undefined : undefined}
           onChange={(event) => {
@@ -67,22 +61,62 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
         {!scope && draft.role === 'zone' && <p className="muted">{zone.name}</p>}
         {!scope && draft.role !== 'zone' && <OrganizationPicker key={`${draft.role}-${draft.is_active}`} role={draft.role} selected={draft.organization_id}
           accountAssignment={draft.is_active ? 'active' : 'inactive'}
+          fieldError={fieldError(error, 'organization_id')}
           selectedOption={sameOrganization ? selectedOrganization : null} onSelect={(value, organization) => {
             setSelectedOrganization(organization ?? null)
             field('organization_id', value)
           }} />}
 
       </fieldset>
+      {scope && <p className="muted">{roleNames[scope.kind]} · {scope.name}</p>}
+      <details className="advanced-filters" open={profileFields.some(([name]) => fieldError(error, name)) || undefined}>
+        <summary>Optional account details</summary>
+        <div className="form-grid">
+          {profileFields.map(([name, label, type, maxLength]) =>
+            <Input key={name} {...{ name, label, type, maxLength }} autoComplete="off" value={draft[name]}
+              error={fieldError(error, name)} disabled={busy} onChange={(event) => field(name, event.target.value)} />)}
+        </div>
+      </details>
       <Checkbox label="Active account" name="is_active" checked={draft.is_active} disabled={busy || suspensionProtected}
         onChange={(event) => field('is_active', event.target.checked)} />
       {suspensionProtected && account.capabilities?.suspension_reason && <p className="muted">{account.capabilities.suspension_reason}</p>}
       {draft.organization_id && eligibility?.ineligibility_reason && <Alert tone="warning">{eligibility.ineligibility_reason}</Alert>}
-      <div className="actions">
-        <Button type="submit" busy={busy} disabled={needsEligibleOrganization || !draft.organization_id}>{busy ? 'Saving…' : 'Save account'}</Button>
-        <Button tone="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
-      </div>
+      <FormActions>
+        <Button type="submit" busy={busy} disabled={needsEligibleOrganization || !draft.organization_id}>Save account</Button>
+        <Button tone="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+      </FormActions>
     </form>
-  </Card>
+  </BottomSheet>
+}
+
+function TemporaryPassword({ password, close }) {
+  const [shown, setShown] = useState(false)
+  return <BottomSheet title="Temporary password" description={`Share this password privately with ${password.username}. It is available until you close this sheet.`}
+    onClose={close} actions={<Button onClick={close}>Done</Button>}>
+    <div className="stack compact-stack">
+      <Button tone="outline" icon={shown ? EyeOff : Eye} aria-pressed={shown} onClick={() => setShown((value) => !value)}>Show temporary password</Button>
+      {shown && <code className="temporary-password" aria-label="Temporary password">{password.value}</code>}
+    </div>
+  </BottomSheet>
+}
+
+function AccountFilters({ values, update, clear, scoped }) {
+  const [draft, setDraft] = useState({ role: values.role, active: values.active })
+  useEffect(() => setDraft({ role: values.role, active: values.active }), [values.role, values.active])
+  const activeFilters = []
+  if (values.role) activeFilters.push({ key: 'role', label: 'Role', value: roleNames[values.role] || values.role })
+  if (values.active) activeFilters.push({ key: 'active', label: 'Status', value: values.active === 'true' ? 'Active' : 'Suspended' })
+  return <FilterBar label="Account filters" mobileSheet activeFilters={activeFilters} onClear={clear} onSubmit={(event) => {
+    event.preventDefault()
+    update({ ...draft, page: 1 })
+  }}>
+    {!scoped && <Select label="Role" value={draft.role} onChange={(event) => setDraft({ ...draft, role: event.target.value })}>
+      <option value="">All roles</option>{roleOptions}</Select>}
+    <Select label="Status" value={draft.active} onChange={(event) => setDraft({ ...draft, active: event.target.value })}>
+      <option value="">All statuses</option><option value="true">Active</option><option value="false">Suspended</option>
+    </Select>
+    <Button type="submit" tone="secondary">Apply filters</Button>
+  </FilterBar>
 }
 
 export function AccountsPage({ scope, embedded = false }) {
@@ -92,7 +126,9 @@ export function AccountsPage({ scope, embedded = false }) {
   const { user, restore } = useAuth()
   const zone = { ...user.organization, eligible_for_active_account: true }
   const toast = useToast()
-  const [filters, setFilters] = useState(filtersDefault)
+  const { values: filters, update, clear } = useDirectoryQuery({
+    search: '', active: '', page: 1, ...(!scope ? { role: '' } : {}),
+  })
   const [editing, setEditing] = useState(null)
   const [draft, setDraft] = useState(null)
   const [decision, setDecision] = useState(null)
@@ -104,12 +140,14 @@ export function AccountsPage({ scope, embedded = false }) {
   const { confirm, dialog } = useUnsaved(dirty)
   const { confirm: discardReason } = useUnsaved(Boolean(decision && reason))
 
-  const { data: list, error: listError, reload } = useData(root + query(filters))
+  const { data: list, error: listError, reload, refreshing } = useData(root + query(filters),
+    { delay: filters.search.trim() ? 260 : 0, keepOnReload: true })
 
   function openForm(account) {
     confirm(() => {
       const initial = account ? accountDraft(account) : scope
-        ? { ...newAccount, role: scope.kind, organization_id: String(scope.id) } : newAccount
+        ? { ...newAccount, role: scope.kind, organization_id: String(scope.id),
+          is_active: scope.accountEligibility?.eligible_for_active_account === true } : newAccount
       setActionError(null)
       setDecision(null)
       setEditing({ ...account, initial })
@@ -175,11 +213,12 @@ export function AccountsPage({ scope, embedded = false }) {
   }
 
   const columns = [
-    { key: 'username', label: 'Account', rowHeader: true, render: (account) => <><strong>{account.username}</strong>{account.email && <small>{account.email}</small>}</> },
+    { key: 'username', label: 'Account', rowHeader: true, render: (account) => <strong>{account.username}</strong> },
     { key: 'role', label: 'Role', render: (account) => roleNames[account.role] },
-    { key: 'organization', label: 'Organization', render: (account) => account.organization.name },
+    ...(!scope ? [{ key: 'organization', label: 'Organization', render: (account) => account.organization.name }] : []),
     { key: 'status', label: 'Status', render: (account) => <StatusIndicator status={account.is_active ? 'active' : 'suspended'} /> },
     { key: 'actions', label: 'Actions', render: (account) => {
+      if (refreshing) return <small className="muted">Refreshing…</small>
       const capabilities = account.capabilities
       const statusAllowed = account.is_active ? capabilities?.suspend === true : capabilities?.activate === true
       const reason = account.is_active ? capabilities?.suspension_reason : capabilities?.activation_reason
@@ -201,34 +240,26 @@ export function AccountsPage({ scope, embedded = false }) {
   const reset = decision?.kind === 'reset'
   const activate = decision?.kind === 'status' && !decision.account.is_active
   const verb = reset ? 'Reset password for' : activate ? 'Activate' : 'Suspend'
+  if (listError?.status === 403) return <AccessDenied />
 
   return <section className="stack">
     {scope || embedded ? <SectionHeader title="Accounts" actions={<Button icon={Plus} disabled={busy} onClick={() => openForm(null)}>Create account</Button>} />
       : <PageHeader title="Accounts" description="Manage access for Zone, Cluster and Unit teams."
         actions={<Button icon={Plus} disabled={busy} onClick={() => openForm(null)}>Create account</Button>} />}
-    {password && <Alert tone="success" action={<Button tone="quiet" onClick={() => setPassword(null)}>Dismiss</Button>}>
-      <strong>Temporary password for {password.username}</strong>
-      <p>Share it privately. It is displayed here once.</p>
-      <code className="temporary-password">{password.value}</code>
-    </Alert>}
+    {password && <TemporaryPassword password={password} close={() => setPassword(null)} />}
     {editing && <AccountForm key={editing.id ?? 'new'} account={editing} {...{ draft, setDraft, scope, busy, zone }}
       error={actionError} onSave={submitForm} onCancel={() => confirm(() => setEditing(null))} />}
-    <FilterBar onSubmit={(event) => {
-      event.preventDefault()
-      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
-    }}>
-      <SearchField label="Search accounts" name="search" placeholder="Name, username or email" maxLength={150} />
-      {!scope && <Select label="Role" name="role"><option value="">All roles</option>{roleOptions}</Select>}
-      <Select label="Status" name="active"><option value="">All statuses</option><option value="true">Active</option><option value="false">Suspended</option></Select>
-      <Button type="submit" tone="secondary" icon={Search}>Apply filters</Button>
-    </FilterBar>
-    {listError && <ErrorState description={listError.message}
-      action={<Button tone="secondary" onClick={() => filters.page === 1 ? reload() : setFilters((value) => ({ ...value, page: 1 }))}>Reload accounts</Button>} />}
+    <DirectorySearch label="Search accounts" placeholder="Name, username or email"
+      value={filters.search} onSearch={(search) => update({ search, page: 1 })} />
+    <AccountFilters values={filters} {...{ update, clear }} scoped={Boolean(scope)} />
+    {listError && (navigator.onLine ? <ErrorState description={listError.message}
+      retry={() => filters.page === 1 ? reload() : update({ page: 1 })} /> : <NetworkError retry={reload} />)}
     {!list && !listError && <Skeleton label="Loading accounts…" />}
-    {list?.results.length === 0 && <EmptyState title="No accounts found" description="Try a different search or filter." />}
+    {list?.results.length === 0 && <EmptyState title={filters.search || filters.role || filters.active ? 'No matching accounts' : 'No accounts yet'}
+      action={filters.search || filters.role || filters.active ? <Button tone="ghost" onClick={clear}>Clear filters</Button> : undefined} />}
     {list?.results.length > 0 && <Card className="directory">
-      <DataTable label="Accounts directory" rows={list.results} columns={columns} />
-      <Pagination page={filters.page} {...list} onChange={(page) => setFilters((value) => ({ ...value, page }))} />
+      <DataTable label="Accounts directory" rows={list.results} columns={columns} loading={refreshing} />
+      <Pagination page={filters.page} {...list} onChange={(page) => update({ page })} />
     </Card>}
     {decision && <ConfirmDialog title={`${verb} ${decision.account.username}?`}
       description={reset ? 'The existing password and sessions will be invalidated.' : activate ? 'This account can sign in again if its organization is active.' : 'This account will lose access and its sessions will be invalidated.'}

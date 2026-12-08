@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { subscribeRead } from './api'
 
-export function useData(path, { delay = 0, publicRead = false } = {}) {
+export function useData(path, { delay = 0, publicRead = false, keepOnReload = false } = {}) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState({ path: null })
   const reload = useCallback(() => setRevision((value) => value + 1), [])
@@ -25,6 +25,7 @@ export function useData(path, { delay = 0, publicRead = false } = {}) {
       request?.release()
     }
   }, [path, revision, delay, publicRead])
-  const current = result.path === path && result.revision === revision ? result : {}
-  return { ...current, reload }
+  const refreshing = Boolean(keepOnReload && path && result.path === path && result.data && result.revision !== revision)
+  const current = result.path === path && (result.revision === revision || refreshing) ? result : {}
+  return { ...current, reload, refreshing }
 }

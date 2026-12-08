@@ -1,88 +1,53 @@
-import { DashboardAnnouncements } from "./Announcements"
-import { DashboardPerformance } from "./Analytics"
-import { Building2, CalendarDays, ClipboardList, List, Wallet } from 'lucide-react'
-import { Link } from 'react-router'
-import { Deadline, EventError, EventUpdateList } from '../components/EventParts'
-import { EventSubmissionAction } from "../components/ActivityParts"
-import { Badge, Button, Card, PageHeader, SectionHeader, Skeleton, StatCard, SummaryCard } from '../components/ui'
-import { assignedViews, eventLink, eventRoot } from '../lib/events'
-import { profileName, roleNames } from '../lib/navigation'
+import { CalendarDays, ClipboardList, FilePlus, RotateCcw } from 'lucide-react'
+import { ActionCentre, DashboardDeadlines, DashboardMetrics, DashboardState, RecentAnnouncements } from '../components/dashboard/DashboardSections'
+import { Button, PageHeader } from '../components/ui'
+import { EventUpdateList } from '../components/EventParts'
+import { activityLink } from '../components/ActivityParts'
+import { eventLink, eventRoot } from '../lib/events'
 import { useData } from '../lib/useData'
 
-const metricLabels = { total: 'Total assigned events', ...assignedViews }
 const root = eventRoot(true)
 
-function viewLink(key) { return key === 'total' ? root : `${root}?view=${key}` }
+function deadlineRow(event) {
+  const href = eventLink(event.id, '', true)
+  const state = event.activity_submission
+  if (state?.id && state.status === 'draft' && state.can_prepare) {
+    return { ...event, href, actionHref: activityLink(state.id, false, '/edit'), actionLabel: 'Continue draft' }
+  }
+  if (state?.id) {
+    return { ...event, href, actionHref: activityLink(state.id), actionLabel: state.status === 'correction_requested' ? 'View correction' : 'View report' }
+  }
+  if (state?.can_prepare) return { ...event, href, actionHref: `/my-activities/new?event=${event.id}`,
+    actionLabel: state.can_submit ? 'Prepare submission' : 'Start draft' }
+  return { ...event, href }
+}
 
-export function OrganizationDashboard({ user }) {
+export function OrganizationDashboard() {
   const { data, error, reload } = useData('dashboard/')
-  if (error) return <EventError error={error} retry={reload} />
-  if (!data) return <Skeleton label="Loading organization dashboard…" />
-  const { organization, counts } = data
-  return <section className="stack">
-    <PageHeader title={`${roleNames[organization.kind]} dashboard`} description={`Welcome, ${profileName(user)}.`} />
-    <SummaryCard title={organization.name}>
-      <div className="organization-dashboard-header">
-        <div>
-          <div className="actions"><Badge>{roleNames[organization.kind]}</Badge><span>{organization.code}</span></div>
-          {organization.parent_cluster_name && <p className="muted">Parent Cluster: {organization.parent_cluster_name}</p>}
-        </div>
+  const kind = data?.organization.kind
+  const rank = kind ? data.performance.rankings[kind]?.own?.rank : null
+  return <section className="dashboard-workspace stack">
+    <PageHeader title="Home" actions={<>
+      <Button to="/my-activities/new" icon={FilePlus}>New activity</Button>
+    </>} />
+    {data ? <>
+      <ActionCentre items={[
+        { label: 'Corrections requested', to: '/my-activities?status=correction_requested', count: data.activities.correction_requested, icon: RotateCcw },
+        { label: 'Assigned reports pending', to: `${root}?view=pending_submission`, count: data.activities.pending_assigned, icon: CalendarDays },
+        { label: 'Activity drafts', to: '/my-activities?status=draft', count: data.activities.draft, icon: ClipboardList },
+      ]} />
+      <DashboardMetrics items={[
+        { label: 'Net points', value: data.performance.points.net, to: '/my-points', detail: 'All reporting years' },
+        { label: 'Current rank', value: rank, to: '/rankings', detail: rank != null ? (kind === 'cluster' ? 'Among Clusters' : 'Among Units') : 'Unavailable' },
+      ]} />
+      <div className="dashboard-panels">
+        <DashboardDeadlines rows={data.next_deadlines.map(deadlineRow)} to={root + '?view=approaching'} timezone={data.timezone} />
+        <RecentAnnouncements rows={data.announcements} timezone={data.timezone} />
       </div>
-      <div className="actions">
-        <Button to={root} icon={List}>Assigned Events</Button>
-        <Button to={`${root}/calendar`} tone="secondary" icon={CalendarDays}>Event Calendar</Button>
-        <Button to="/settings?section=organization" tone="secondary" icon={Building2}>My Organization</Button>
-        <Button to="/my-activities" tone="secondary">My Activities</Button>
-      </div>
-    </SummaryCard>
-    <section className="stack">
-      <SectionHeader title="Needs your attention" />
-      <div className="event-metrics">
-        <Link to={viewLink('approaching')} className="event-metric-link">
-          <StatCard title="Due within seven days" value={counts.approaching} icon={CalendarDays} />
-        </Link>
-        <Link to={viewLink('pending_submission')} className="event-metric-link">
-          <StatCard title="Pending event reports" value={data.activities.pending_assigned} icon={ClipboardList} />
-        </Link>
-        <Link to="/my-activities?status=correction_requested" className="event-metric-link">
-          <StatCard title="Corrections requested" value={data.activities.correction_requested} icon={ClipboardList} />
-        </Link>
-        <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.performance.points.net} icon={Wallet} /></Link>
-      </div>
-    </section>
-    <div className="dashboard-grid">
-      <Card className="stack">
-        <SectionHeader title="Upcoming deadlines" actions={<Button to={viewLink('approaching')} tone="quiet">View deadlines</Button>} />
-        {data.next_deadlines.length ? <ul className="event-deadline-list">{data.next_deadlines.map((event) => <li key={event.id}>
-          <Button to={eventLink(event.id, '', true)} tone="quiet">{event.title}</Button>
-          <Deadline {...{ event }} assigned />
-          <EventSubmissionAction {...{ event }} compact />
-        </li>)}</ul> : <p className="muted">No assigned deadlines in the next seven days.</p>}
-      </Card>
-    </div>
-    <DashboardAnnouncements rows={data.announcements} />
-    <DashboardPerformance performance={data.performance} />
-    <Card className="stack">
-      <details className="metric-details">
-        <summary>All assignment and report totals</summary>
-        <div className="metric-sections">
-          <section className="stack"><SectionHeader title="Assigned events" />
-            <div className="event-metrics">{Object.entries(counts).map(([key, value]) =>
-              <Link key={key} to={viewLink(key)} className="event-metric-link"><StatCard title={metricLabels[key]} value={value} /></Link>)}</div>
-          </section>
-          <section className="stack"><SectionHeader title="Activity reports" />
-            <div className="event-metrics">{[
-              ['total', 'Total activities'], ['draft', 'Draft activities'], ['pending', 'Pending review'],
-              ['approved', 'Approved activities'], ['rejected', 'Rejected activities'],
-            ].map(([key, title]) => <Link key={key} to={key === 'total' ? '/my-activities' : '/my-activities?status=' + key}
-              className="event-metric-link"><StatCard {...{ title }} value={data.activities[key]} /></Link>)}</div>
-          </section>
-        </div>
-      </details>
-    </Card>
-    <Card className="stack">
-      <SectionHeader title="Recent event updates" />
-      <EventUpdateList updates={data.updates} timezone={data.timezone} showEvent />
-    </Card>
+      {data.updates.length > 0 && <details className="dashboard-updates">
+        <summary>Recent event changes</summary>
+        <EventUpdateList updates={data.updates} timezone={data.timezone} showEvent />
+      </details>}
+    </> : <DashboardState {...{ error, reload }} label="Loading your workspace…" />}
   </section>
 }
