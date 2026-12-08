@@ -1,65 +1,63 @@
-# Deployment on Render, Vercel and Neon
+# Manual Render Web Service deployment
 
-The frontend uses the Vercel origin for Django session authentication, private downloads, and exports. Render runs Django and Gunicorn. Neon stores the PostgreSQL database. Cloudinary stores new images. Upgrades retain the existing historical media archive. Complete the staging smoke checks before inviting users.
+Extract this archive into a Git repository and connect it in Render under **New → Web Service**. Select **Python 3** and set **Root Directory** to `backend`. For an existing Render service, update its settings directly and retain any disk holding historical media.
 
-## Neon and migration
+| Dashboard field | Value |
+| --- | --- |
+| Build Command | `python -m pip install -r requirements.txt && python manage.py collectstatic --noinput` |
+| Start Command | `gunicorn -c gunicorn.conf.py config.wsgi:application` |
+| Health Check Path | `/api/health/` |
 
-Create a PostgreSQL database and branch in Neon. Use its TLS pooled URL for normal traffic and the direct URL for migrations. Keep both URLs private and confirm they point to the same database and branch. Preserve Neon's SSL and channel-binding parameters.
+The existing Gunicorn config binds to Render's injected `PORT`. WhiteNoise serves collected static files under `/static/`. The health check confirms the HTTP process responds. Verify database connectivity by signing in.
 
-Configure the Render pre-deploy command in `render.yaml`. It checks for `MIGRATION_DATABASE_URL` and runs `manage.py migrate --noinput` once against the direct connection. Start Gunicorn only after migration succeeds. For an existing installation, rehearse the exact upgrade on an isolated database and media restore. Compare report and ledger totals, historical organization attribution, attachment keys and records that remain Unassigned. The simplification migrates verified historical annual windows and preserves ambiguous history without assigning a year.
+## Environment
 
-## Render backend
+Set the values from `.env.render.example` in the Render dashboard.
 
-Import the Blueprint. Use `backend` as the service root. The build installs requirements and collects static files. The start command loads `gunicorn.conf.py` and binds to Render's `PORT`. The health check uses `/api/health/`. This is a process probe. Monitor database connectivity separately.
-
-| Variable | Purpose |
-|---|---|
-| `DJANGO_ENV` | `production` |
+| Variable | Value |
+| --- | --- |
 | `PYTHON_VERSION` | `3.12.16` |
-| `DJANGO_SECRET_KEY` | A strong private key of at least 50 characters. Keep it stable across deploys. |
-| `DATABASE_URL` | Pooled Neon URL for web and reminder workloads. |
-| `MIGRATION_DATABASE_URL` | Direct Neon URL for migrations and one-time provisioning. |
-| `DJANGO_ALLOWED_HOSTS` | Exact Vercel hostname and other approved hosts, comma-separated. The Render-provided Web Service hostname is also included. |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | Exact HTTPS Vercel origin and other approved origins without trailing slashes. |
-| `CLOUDINARY_CLOUD_NAME` | Cloudinary product environment name. |
-| `CLOUDINARY_API_KEY` | Cloudinary server API key. |
-| `CLOUDINARY_API_SECRET` | Cloudinary server API secret. |
-| `CLOUDINARY_MEDIA_PREFIX` | Defaults to `skssf-munderi`. Use a different prefix for development or staging and keep the production value stable. |
-| `DJANGO_ZONE_TIMEZONE` | Optional. Defaults to `Asia/Kolkata`. |
+| `DJANGO_ENV` | `production` |
+| `DJANGO_SECRET_KEY` | Stable private key of at least 50 characters. Retain the existing key on upgrades. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated Vercel and Render hostnames and any approved custom hostnames. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Exact Vercel HTTPS origin and any other approved browser origins, with no trailing slash. |
+| `DATABASE_URL` | Pooled TLS Neon URL for normal traffic. Preserve Neon's connection parameters. |
+| `MIGRATION_DATABASE_URL` | Direct TLS Neon URL for the same branch and database. Set it where migrations run. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Server-side credentials for authenticated image storage and delivery. |
 
-### Cloudinary and existing media
+Keep the existing `CLOUDINARY_MEDIA_PREFIX` if it was customized. For historical uploads, keep the existing Render disk mounted at `/var/data` and preserve the old file keys under `/var/data/private-media`, or set `DJANGO_PRIVATE_MEDIA_ROOT` to the existing archive under that mount. A new service with no historical files can use Cloudinary without a disk.
 
-Keep Cloudinary credentials in Render or the local backend environment. New PNG originals and thumbnails use Cloudinary's authenticated delivery type. Django retrieves them server-side after the existing account and record authorization checks and streams them through the original same-origin private URLs. PDF and Excel report exports still run in Django.
+For the existing Vercel frontend, set `RENDER_BACKEND_ORIGIN` to the Render HTTPS origin with no trailing slash. Use the Vercel URL for sign-in and normal use so API requests, downloads, session cookies and CSRF stay on the frontend origin.
 
-For an upgrade, keep a backed-up copy of the existing private media tree and retain the mounted disk with its existing keys. The default historical path on Render is `/var/data/private-media`. Set `DJANGO_PRIVATE_MEDIA_ROOT` to the existing directory if it differs. The app only reads legacy files. Historical documents and finalized revisions remain accessible to authorized users. The application requires no migration for this change. The Blueprint keeps a persistent disk for upgrades. Omit the disk section before creating a fresh service with no historical uploads. Check plan and storage costs for Cloudinary, the Render disk and the reminder job.
+## Migrations and provisioning
 
-Activity uploads and correction submissions allow up to three photos, subject to any lower saved limit. An older draft with extra photos must be reduced before submission. A correction can remove photos from its own draft while the original revision retains them. New document uploads are disabled.
+Before upgrading an existing installation, rehearse on an isolated copy and take coordinated backups of Neon data, Cloudinary assets and the legacy media tree. Use a maintenance window for schema changes that affect the running release.
 
-After the first migration, run the following in a private shell for a new database:
+For a paid Web Service, use this **Pre-Deploy Command**.
+
+```sh
+test -n "${MIGRATION_DATABASE_URL:-}" && DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py migrate --noinput
+```
+
+If pre-deploy is unavailable, run the same command once from the `backend` directory in a trusted operator environment before deploying. Use the matching source revision, installed backend requirements and exported deployment variables. In this case the direct URL can stay in the operator environment. Keep migrations separate from the build and Gunicorn startup.
+
+For an empty database only, provision the Zone and initial administrator from the same environment after migration.
 
 ```sh
 DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py provision_zone --name "SKSSF Munderi Zone"
 DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py provision_zone_admin --initial --username YOUR_ADMIN_USERNAME
 ```
 
-Keep the temporary password private and replace it at sign-in. For an existing provisioned database, retain its accounts. Configure a separate Render Cron Job that installs `backend/requirements.txt` and executes `python manage.py process_portal_reminders` from `backend` on an hourly schedule such as `15 * * * *` UTC. Use the same runtime, secret and runtime database connection. The job requires database access and does not use the media disk.
+Keep the temporary password private and rotate it at sign-in. After deploying, verify the health route, Vercel sign-in, an authorized Cloudinary image read, a historical file read where applicable, and PDF/Excel report downloads.
 
-## Vercel frontend
+## Separate reminder schedule
 
-Import the same repository with `frontend` as the root. Use the Vite preset, existing lockfile, and `npm ci` and `npm run build`. Define `RENDER_BACKEND_ORIGIN` as the Render HTTPS origin without a path or trailing slash. Keep Django credentials in Render. Configure Django's trusted hosts and origins to match the Vercel deployment.
+Create a separate **Render Cron Job** from the same repository with the Python runtime and root directory `backend`.
 
-`frontend/vercel.json` routes API, admin and Django static URLs before SPA fallback. Private media and report requests use authorized API paths. The SPA route and service-worker responses have separate cache rules. Keep the browser on the Vercel origin to validate session, Secure cookies and CSRF.
+| Cron field | Value |
+| --- | --- |
+| Build Command | `python -m pip install -r requirements.txt` |
+| Command | `python manage.py process_portal_reminders` |
+| Schedule | `15 * * * *` UTC, once an hour |
 
-## Backup and rollback
-
-Pause writes and reminders before a schema cutover. Keep a versioned copy of the previous code and configuration. Take a coordinated database and media backup, including the legacy tree and the Cloudinary authenticated images, thumbnails and public IDs. Verify restore with the same cloud name and prefix. A pre-Cloudinary release cannot read new Cloudinary keys, so freeze uploads during the cutover and retain the matching database snapshot for rollback. Verify restoration and historical reports on staging. The forward simplification manages legacy storage and historical rows, so code rollback alone cannot reverse a schema migration. Use the matched database and media snapshots if rollback requires earlier data.
-
-## Staging smoke checks
-
-1. Verify Render startup, mount, direct Neon migration, Vercel proxy response and deep links. Confirm unknown API paths receive API error responses and raw media paths are rejected.
-2. Sign in with each role through Vercel. Check cookie flags, session restoration, temporary password change, sign-out, and rejection of missing CSRF or cross-organization access.
-3. Upload a supported image near the file limit, verify access by the intended recipient, confirm unauthenticated delivery is denied, and download it again after restart. Check authorized reads of historical files on an upgraded installation. Download large PDF and XLSX reports and check types, sizes and private cache headers.
-4. Observe the scheduled reminder job and repeat it to confirm deduplication. Check installed PWA startup, service-worker updates, offline retry and private-cache exclusion.
-5. Confirm the restoration procedure, monitoring and a controlled rollback before release.
-
-The final audit records isolated runtime results. Cloudinary upload and delivery, cloud proxy behavior, Neon TLS connectivity, legacy Render disk durability, reminder scheduling and physical-device installation require staged acceptance.
+Set `PYTHON_VERSION`, `DJANGO_ENV`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` and `DATABASE_URL` to the web service values. Start the job after migrations complete. The reminder command uses the database and needs no media disk or Cloudinary credentials.
