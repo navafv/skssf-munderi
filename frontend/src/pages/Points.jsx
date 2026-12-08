@@ -1,221 +1,125 @@
-import { ArrowLeft, Plus, RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ActivityChoice } from '../components/ActivityChoice'
+import { Plus } from 'lucide-react'
+import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { activityLink } from '../components/ActivityParts'
-import { FormError } from '../components/AuthForm'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
 import { EventError } from '../components/EventParts'
-import { ConfirmDialog } from '../components/overlays'
-import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, DataTable, DateRange, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, Select,
-  Skeleton, StatCard, Textarea } from '../components/ui'
-import { apiRequest } from '../lib/api'
-import { formatActivityTime, useBranding } from '../lib/branding'
+import { LedgerSummary, PointsAmount, TransactionActions, TransactionDate, TransactionDetails, TransactionType } from '../components/points/LedgerPresentation'
+import { PointsChoice } from '../components/points/PointsChoices'
+import { Button, Card, DataTable, DateRange, EmptyState, FilterBar, OptionList, PageHeader, Pagination, SectionHeader, Select, Skeleton, TextLink } from '../components/ui'
+import { useAuth } from '../lib/auth'
+import { useBranding } from '../lib/branding'
+import { ledgerRoot, organizationKinds, queryValues, transactionKinds, transactionLink } from '../lib/points'
 import { useData } from '../lib/useData'
-import { useSubmission } from '../lib/useSubmission'
-import { useUnsaved } from '../lib/useUnsaved'
-import { OptionList } from '../components/ui'
+
+export { PointsAdjustmentPage } from './PointsAdjustment'
 
 const endpoint = 'points/options/'
-const references = [
-  ['activity', 'Activity', 'activities'], ['event', 'Assigned event', 'events'], ['wing', 'Wing', 'wings'], ['reporting_year', 'Reporting year', 'years'],
+const sorts = { '-created_at': 'Newest first', created_at: 'Oldest first', '-amount': 'Most points', amount: 'Fewest points' }
+const dimensions = [
+  ['reporting_year', 'Reporting year', 'years'], ['wing', 'Wing', 'wings'],
+  ['activity', 'Related activity', 'activities'], ['event', 'Assigned event', 'events'],
 ]
-const types = { award: 'Approval award', add: 'Manual addition', deduct: 'Manual deduction', reversal: 'Reversal' }
-const kindLabels = { cluster: 'Cluster', unit: 'Unit' }
-const windowLabels = { awards: 'Approval awards', late_deductions: 'Late deductions applied', additions: 'Manual additions', deductions: 'Manual deductions', reversals: 'Reversals', net: 'Net points' }
+
+function LedgerFilters({ values, zone }) {
+  const { data: options, error, reload } = useData(endpoint)
+  const [kind, setKind] = useState(values.organization_type || (values.unit && !values.cluster ? 'unit' : values.cluster && !values.unit ? 'cluster' : ''))
+  return <>
+    {error && <EventError {...{ error }} retry={reload} />}
+    <Select name="kind" label="Transaction type" defaultValue={values.kind}>
+      <option value="">All types</option><OptionList entries={transactionKinds} />
+    </Select>
+    {zone && <>
+      <Select name="organization_type" label="Organization type" value={kind} onChange={(event) => setKind(event.target.value)}>
+        <option value="">Both types</option><OptionList entries={organizationKinds} />
+      </Select>
+      {kind && <PointsChoice key={kind} name={kind} lookup={kind + 's'} label={organizationKinds[kind]} initial={values[kind]} {...{ endpoint, options }} />}
+    </>}
+    {dimensions.map(([name, label, lookup]) => <PointsChoice key={name} {...{ name, label, lookup, options, endpoint }} initial={values[name]} />)}
+    <DateRange label="Posting dates" from={{ name: 'from', defaultValue: values.from }} through={{ name: 'through', defaultValue: values.through }} />
+    <Select name="sort" label="Sort by" defaultValue={values.sort}>
+      <option value="">Default order</option><OptionList entries={sorts} />
+    </Select>
+    <Button type="submit" tone="secondary">Apply filters</Button>
+  </>
+}
+
+function LedgerTable({ data, zone, timezone, overview, filtered, page, changePage }) {
+  const rows = overview ? data.results.slice(0, 5) : data.results
+  const root = ledgerRoot(zone)
+  const columns = [
+    { key: 'reference', label: zone ? 'Organization and transaction' : 'Transaction', rowHeader: true, render: (row) => <div className="stack compact-stack">
+      <TextLink to={transactionLink(row.id, zone)}>{zone ? row.organization_name : transactionKinds[row.kind] || row.kind_label}</TextLink>
+      {zone && <small className="muted">{organizationKinds[row.organization_type]} · <TransactionType {...{ row }} /></small>}
+      {!zone && row.reversed && <small className="muted">Reversed</small>}
+    </div> },
+    { key: 'amount', label: 'Points', render: (row) => <strong><PointsAmount value={row.amount} signed /></strong> },
+    { key: 'created_at', label: 'Posted', render: (row) => <TransactionDate value={row.created_at} {...{ timezone }} /> },
+    { key: 'reason', label: 'Reason', render: (row) => <div className="ledger-reason">
+      {row.reason || '—'}{row.activity && <small><TextLink to={activityLink(row.activity, zone)}>{row.event_title || 'View activity'}</TextLink></small>}
+    </div> },
+    { key: 'actions', label: 'Actions', render: (row) => <TransactionActions {...{ row, zone }} /> },
+  ]
+  if (!rows.length) return <EmptyState title={filtered ? 'No matching transactions' : data.count > 0 ? 'No transactions on this page' : 'No transactions yet'}
+    action={filtered ? <Button to={root + '?view=transactions'} tone="outline">Clear filters</Button>
+      : page > 1 && <Button tone="outline" onClick={() => changePage(1)}>Return to first page</Button>} />
+  return <Card className="directory ledger-directory">
+    <DataTable {...{ columns, rows }} label="Points transactions" />
+    {!overview && <Pagination {...data} {...{ page }} onChange={changePage} />}
+  </Card>
+}
 
 export function PointsPage({ zone = false }) {
-  const [params, setParams] = useSearchParams()
-  const root = zone ? '/points' : '/my-points'
   const { timezone } = useBranding()
-  const options = useData(endpoint)
-  const { data, error, reload } = useData('points/?' + params)
-  const page = Number(params.get('page')) || 1
-  const defaults = Object.fromEntries(params)
-  const columns = [
-    { key: 'reference', label: 'Transaction', rowHeader: true, render: (row) => <>
-      <Badge tone={row.kind === 'deduct' ? 'warning' : 'neutral'}>{row.kind_label}</Badge>
-      <small className="preserve-lines">{row.reference}</small>
-      {zone && <small>#{row.id} · {row.actor}</small>}
-      {row.reversed && <Badge>Reversed</Badge>}
-    </> },
-    ...(zone ? [{ key: 'owner', label: 'Organization', render: (row) => <>
-      <Button tone="quiet" to={root + '?' + new URLSearchParams({ [row.organization_type]: row.organization })}>
-        {row.organization_name}</Button>
-      <small>{kindLabels[row.organization_type]} · {row.organization_code}{row.parent_cluster && ` · ${row.parent_cluster}`}</small>
-    </> }] : []),
-    { key: 'details', label: 'Activity and reporting year', render: (row) => <>
-      {row.activity && <Button tone="quiet" to={activityLink(row.activity, zone)}>{row.activity_reference}{row.revision && ` · Revision ${row.revision}`}</Button>}
-      <small>{[row.reporting_year || 'Unassigned year', row.wing || 'General'].filter(Boolean).join(' · ')}</small>
-    </> },
-    { key: 'amount', label: 'Points', render: (row) => <strong>{row.amount}</strong> },
-    { key: 'reason', label: 'Reason', render: (row) => <>
-      <span className="preserve-lines">{row.reason}</span>
-      {row.original && <Button tone="quiet" to={root + '?transaction=' + row.original}>View original transaction</Button>}
-    </> },
-    { key: 'created_at', label: 'Posted', render: (row) => formatActivityTime(row.created_at, timezone) },
-    ...(zone ? [{ key: 'reverse', label: 'Actions', render: (row) => ['add', 'deduct'].includes(row.kind) && !row.reversed
-      ? <Button to={`/points/${row.id}/reverse`} tone="secondary" icon={RotateCcw}>Reverse</Button>
-      : row.kind === 'award' && !row.reversed && <Button to={activityLink(row.activity, true)} tone="quiet">Open review</Button> }] : []),
-  ]
-  const filterFields = [...references, ...(zone ? [['cluster', 'Cluster', 'clusters'], ['unit', 'Unit', 'units']] : [])]
-  return <section className="stack">
-    <PageHeader title={data?.organization ? `${data.organization.name} points statement` : zone ? 'Points Management' : 'My Points'}
-      description={data?.organization ? `${kindLabels[data.organization.kind]} · ${data.organization.code}` : 'Approval awards, manual adjustments and reversals.'}
-      actions={zone && <Button to="/points/adjust" icon={Plus}>Post adjustment</Button>} />
-    {zone && <div className="actions" aria-label="Organization views">
-      <Button to={root} tone="secondary">All organizations</Button>
-      <Button to={root + '?organization_type=cluster'} tone="secondary">Clusters</Button>
-      <Button to={root + '?organization_type=unit'} tone="secondary">Units</Button>
-    </div>}
-    {data && <div className="event-metrics">{Object.entries(windowLabels).map(([key, title]) =>
-      <StatCard key={key} title={title} value={data.summary[key]} detail={params.size > Number(params.has('page')) ? 'Matching transactions' : undefined} />)}</div>}
-    {options.error && <EventError error={options.error} retry={options.reload} />}
-    {defaults.transaction && <Alert>Viewing one transaction. <Button tone="quiet" to={root}>View all transactions</Button></Alert>}
-    <FilterBar key={[...params].filter(([key]) => key !== 'page').map((pair) => pair.join('=')).join('&')}
-      onSubmit={(event) => {
+  const { user } = useAuth()
+  const root = ledgerRoot(zone)
+  const defaults = {
+    search: '', reporting_year: '', wing: '', kind: '', activity: '', event: '', from: '', through: '',
+    sort: '', ...(zone && { organization_type: '', cluster: '', unit: '' }), page: 1,
+  }
+  const { values, update, clear } = useDirectoryQuery(defaults)
+  const [query] = useSearchParams()
+  const transaction = query.get('transaction')
+  const filtered = Object.entries(values).some(([key, value]) => key !== 'page' && value)
+  const overview = query.get('view') !== 'transactions' && !filtered && values.page === 1 && !transaction
+  const { data, error, reload } = useData('points/?' + queryValues(transaction ? { ...values, transaction, page: 1 } : {
+    ...values, ...(overview && { page: 1 }),
+  }), { delay: values.search.trim() && !transaction ? 250 : 0 })
+  const chips = [
+    ['reporting_year', 'Reporting year', values.reporting_year === 'unassigned' ? 'Unassigned' : values.reporting_year && 'Selected'],
+    ['wing', 'Wing', values.wing === 'general' ? 'General' : values.wing && 'Selected'],
+    ['kind', 'Type', transactionKinds[values.kind]], ['activity', 'Activity', values.activity && 'Selected'],
+    ['event', 'Event', values.event && 'Selected'], ['from', 'Posted from', values.from], ['through', 'Through', values.through],
+    ['sort', 'Sort', sorts[values.sort]], ['organization_type', 'Organization type', organizationKinds[values.organization_type]],
+    ['cluster', 'Cluster', values.cluster && 'Selected'], ['unit', 'Unit', values.unit && 'Selected'],
+  ].filter(([, , value]) => value).map(([key, label, value]) => ({ key, label, value }))
+  const selectedOwner = zone && data?.organization
+  const orgId = selectedOwner && values[selectedOwner.kind]
+  const adjust = orgId ? '/points/adjust?' + queryValues({ organization_type: selectedOwner.kind, organization: orgId }) : '/points/adjust'
+  const pageTitle = transaction ? 'Points transaction' : selectedOwner ? `${selectedOwner.name} points`
+    : zone ? overview ? 'Points overview' : 'Points transactions' : overview ? 'My points' : 'My transactions'
+  return <section className="stack points-workspace">
+    <PageHeader title={pageTitle} description={!zone && !transaction ? user.organization.name : undefined}
+      actions={transaction ? undefined : zone ? <Button to={adjust} state={orgId ? { owner: selectedOwner.name } : undefined} icon={Plus}>Post adjustment</Button>
+        : <Button tone="outline" to="/rankings">View ranking</Button>} />
+    {!transaction && <div className="stack">
+      {!overview && <DirectorySearch label="Search transactions" placeholder="Organization, activity or reason" value={values.search}
+        onSearch={(search) => update({ search, page: 1 })} />}
+      <FilterBar label="Points filters" mobileSheet collapsible activeFilters={chips} onClear={clear} onSubmit={(event) => {
         event.preventDefault()
-        setParams([...new FormData(event.currentTarget)].filter(([, value]) => value))
-      }}>
-      <SearchField name="search" defaultValue={defaults.search} label="Search transactions" placeholder="Reference, organization or reason" maxLength={150} />
-      <Select label="Transaction type" name="kind" defaultValue={defaults.kind}><option value="">All types</option><OptionList entries={types} /></Select>
-      {zone && <Select label="Organization type" name="organization_type" defaultValue={defaults.organization_type}>
-        <option value="">Both types</option><OptionList entries={kindLabels} /></Select>}
-      {filterFields.map(([name, label, lookup]) => <FilterChoice key={name} {...{ name, label, lookup, endpoint }}
-        initial={defaults[name]} options={options.data} />)}
-      <DateRange label="Posting dates" from={{ name: "from", defaultValue: defaults.from }}
-        through={{ name: "through", defaultValue: defaults.through }} />
-      <Select label="Sort by" name="sort" defaultValue={defaults.sort}>
-        <OptionList entries={{ '-created_at': 'Newest first', created_at: 'Oldest first', '-amount': 'Most points', amount: 'Fewest points' }} /></Select>
-      <Button type="submit" tone="secondary">Apply filters</Button>
-    </FilterBar>
-    {error && <EventError error={error} retry={reload} />}
-    {!data && !error && <Skeleton label="Loading points ledger…" />}
-    {data?.count === 0 && <EmptyState title="No matching transactions" />}
-    {data?.count > 0 && <Card className="directory">
-      <DataTable columns={columns} rows={data.results} label="Points history" />
-      <Pagination {...data} page={page} onChange={(next) => setParams({ ...defaults, page: next })} />
-    </Card>}
-  </section>
-}
-
-function FilterChoice({ initial, ...props }) {
-  const [value, setValue] = useState(initial || '')
-  return <ActivityChoice {...props} value={value} onChange={setValue}
-    fallbackLabel={props.options?.[props.lookup]?.find((item) => String(item.id) === value)?.name}
-    extra={props.name === 'wing' ? <option value="general">General activity</option> :
-      props.name === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />
-}
-
-const blank = {
-  organization_type: 'cluster', organization: '', reporting_year: '', wing: '',
-  activity: '', original: '', amount: '', reason: '',
-}
-
-export function PointsAdjustmentPage() {
-  const { id } = useParams()
-  return <PointsAdjustment key={id || 'new'} id={id} />
-}
-
-function PointsAdjustment({ id }) {
-  const reversal = Boolean(id)
-  const navigate = useNavigate()
-  const toast = useToast()
-  const [input, setInput] = useState(blank)
-  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID())
-  const [preview, setPreview] = useState(null)
-  const [error, setError] = useState(null)
-  const [posted, setPosted] = useState(null)
-  const { busy, submit } = useSubmission()
-  const options = useData(reversal ? null : endpoint + '?editor=1')
-  const related = useData(!reversal && input.organization ? endpoint + '?' + new URLSearchParams({
-    editor: '1', filter: 'activities', organization: input.organization, organization_type: input.organization_type,
-  }) : null)
-  const transaction = useData(reversal ? 'points/?transaction=' + id : null)
-  const source = transaction.data?.results[0]
-  const fields = reversal ? ['reason'] : Object.keys(blank)
-  // Keep decimal input as exact text. Trim the reason as the server does.
-  const dirty = fields.some((field) => String(input[field] ?? '').trim() !== blank[field])
-  const { dialog } = useUnsaved(!posted && dirty)
-  useEffect(() => { if (posted) navigate('/points?transaction=' + posted, { replace: true }) }, [navigate, posted])
-
-  function update(key, value) {
-    setRequestKey(crypto.randomUUID())
-    setInput((current) => ({ ...current, [key]: value,
-      ...(key === 'organization_type' ? { organization: '', activity: '' } : {}), ...(key === 'organization' ? { activity: '' } : {}) }))
-  }
-
-  function makePreview(event) {
-    event.preventDefault()
-    submit(async () => {
-      setError(null)
-      const values = reversal ? { reason: input.reason } : Object.fromEntries(Object.entries(input).filter(([, value]) => value !== ''))
-      try {
-        const result = await apiRequest(reversal ? `points/${id}/reverse/` : 'points/?preview=1',
-          { method: 'POST', body: { ...values, request_key: requestKey } })
-        if (result.posted) setPosted(result.posted)
-        else setPreview(result)
-      } catch (failure) { setError(failure) }
-    })
-  }
-
-  function post() {
-    submit(async () => {
-      setError(null)
-      try {
-        const result = await apiRequest('points/', { method: 'POST', body: { token: preview.token } })
-        toast({ message: reversal ? 'Reversal posted.' : 'Adjustment posted.' })
-        setPosted(result.posted)
-      } catch (failure) { setError(failure) }
-    })
-  }
-
-  const choice = (key, label, lookup, extra) => <ActivityChoice {...{ label, lookup, endpoint }}
-    options={options.data} value={input[key]} onChange={(value) => update(key, value)} editor {...extra} />
-  const blocked = reversal && (!source || source.reversed || !['add', 'deduct'].includes(source.kind))
-  return <section className="stack">
-    <PageHeader title={reversal ? 'Reverse a manual transaction' : 'Post a points adjustment'}
-      actions={<Button to={source ? '/points?transaction=' + source.id : '/points'} tone="secondary" icon={ArrowLeft}>Points management</Button>} />
-    {reversal && transaction.error && <EventError error={transaction.error} retry={transaction.reload} />}
-    {reversal && !transaction.data && !transaction.error && <Skeleton label="Loading the original transaction…" />}
-    {reversal && transaction.data && blocked && <Alert tone="warning">This transaction is unavailable for manual reversal.</Alert>}
-    {source && <Alert>{source.reference} · {source.organization_name} · {source.amount} points</Alert>}
-    {[options, related].map((item, index) => item.error && <EventError key={index} error={item.error} retry={item.reload} />)}
-    {!blocked && <Card className="stack">
-      <form className="stack" onSubmit={makePreview}>
-        {!preview && <FormError error={error} />}
-        <fieldset className="stack" disabled={busy || Boolean(posted)}>
-          {!reversal && <div className="form-grid">
-            <Select label="Organization type" value={input.organization_type} onChange={(event) => update('organization_type', event.target.value)}>
-              <OptionList entries={kindLabels} />
-            </Select>
-            {choice('organization', kindLabels[input.organization_type], input.organization_type + 's', { required: true, key: input.organization_type })}
-            {choice('reporting_year', 'Reporting year', 'years', { required: !input.activity })}
-            {choice('wing', 'Wing (optional)', 'wings')}
-            {choice('activity', 'Activity (optional)', 'activities', { options: related.data, key: input.organization, disabled: !input.organization,
-              queryParams: { organization: input.organization, organization_type: input.organization_type } })}
-            <Input label="Original transaction ID (optional)" type="number" min="1" step="1" value={input.original}
-              onChange={(event) => update('original', event.target.value)} />
-            <Input label="Points to add or deduct" hint="Enter a negative number to deduct points." type="number" required step="0.01"
-              value={input.amount} onChange={(event) => update('amount', event.target.value)} />
-          </div>}
-          <Textarea label="Reason" required maxLength={4000} value={input.reason}
-            onChange={(event) => update('reason', event.target.value)} />
-        </fieldset>
-        <div><Button type="submit" busy={busy}>Preview {reversal ? 'reversal' : 'adjustment'}</Button></div>
-      </form>
-    </Card>}
-    {preview && <ConfirmDialog title={reversal ? 'Confirm reversal' : 'Confirm points adjustment'} confirmLabel="Post transaction"
-      destructive={reversal} busy={busy} onClose={() => { setPreview(null); setError(null) }} onConfirm={post}>
-      <div className="stack">
-        <FormError error={error} />
-        <strong>{preview.organization} · {preview.organization_code}</strong>
-        <p>{preview.reporting_year || "Unassigned reporting year"}</p>
-        <dl className="detail-grid">{[['Existing balance', preview.balance], ['Transaction', preview.amount], ['Resulting balance', preview.resulting_balance]]
-          .map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-        <p className="preserve-lines">{preview.reason}</p>
-      </div>
-    </ConfirmDialog>}
-    {dialog}
+        update({ ...defaults, search: values.search, ...Object.fromEntries(new FormData(event.currentTarget)) })
+      }}><LedgerFilters {...{ values, zone }} /></FilterBar>
+    </div>}
+    {error && <EventError {...{ error }} retry={() => values.page === 1 || transaction ? reload() : update({ page: 1 })} />}
+    {!data && !error && <Skeleton label={transaction ? 'Loading transaction…' : 'Loading points…'} />}
+    {data && (transaction ? (data.results[0] ? <TransactionDetails row={data.results[0]} {...{ zone, timezone }} />
+      : <EmptyState title="Transaction unavailable" action={<Button to={root + '?view=transactions'}>Transaction history</Button>} />) : <>
+      <section className="stack compact-stack">
+        <SectionHeader title={overview ? 'Ledger totals' : 'Matching totals'} description={overview ? 'Across all reporting years' : 'Across all transactions matching the current filters'} />
+        <LedgerSummary summary={data.summary} />
+      </section>
+      {overview && <SectionHeader title="Recent transactions" actions={<Button tone="outline" to={root + '?view=transactions'}>All transactions</Button>} />}
+      <LedgerTable {...{ data, zone, timezone, overview, filtered }} page={values.page} changePage={(page) => update({ page })} />
+    </>)}
   </section>
 }

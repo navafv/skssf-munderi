@@ -105,3 +105,15 @@ The event table/card switch, duplicated analytics presentation, countdown timer 
 | PhotoGallery navigation | `frontend/src/components/ui/media.jsx` | Activity evidence viewer uses optional Previous and Next controls with a single full-size image. |
 
 The event-shaped activity card, separate table mode, repeated scoring snapshot displays and inline review forms were replaced. M7 event cards and gallery consumers retain their existing presentation.
+
+## M9 points and standings adoption
+
+| Component | Source | Consumer |
+|---|---|---|
+| PointsAmount, LedgerSummary, TransactionType, TransactionDetails, TransactionActions | `frontend/src/components/points/LedgerPresentation.jsx` | Shared Zone and local ledgers, performance totals, transaction and approval links. |
+| PointsChoice | `frontend/src/components/points/PointsChoices.jsx` | Bounded reporting-year, Wing and event choices in ledger, rankings and performance filters. |
+| PointsAdjustment, OriginalTransaction and ConfirmPoints | `frontend/src/pages/PointsAdjustment.jsx` | One adjustment and reversal workflow with exact decimals, reason fields and responsive signed confirmation. |
+| RankingsPage, RankedRows and LeaderboardScope | `frontend/src/components/points/Leaderboard.jsx` | Separate Cluster and Unit results, tie-preserving server ranks, local standing and historical definition. |
+| PerformanceSummary, ParticipationPanel and PerformanceTrends | `frontend/src/pages/Analytics.jsx` | Shared Zone, organization and local performance, using M4 charts and date attribution. |
+
+The old repeated totals, duplicated standing table, raw related-transaction ID input and stacked trend dashboard were replaced. M4 DataTable, FilterBar, BottomSheet and AnalyticsChart remain the shared primitives.

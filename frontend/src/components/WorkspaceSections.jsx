@@ -20,12 +20,16 @@ export function WorkspaceSections() {
   }
   const points = zone ? '/points' : '/my-points'
   const analytics = zone ? '/analytics' : '/performance'
+  const query = new URLSearchParams(search)
+  const isTransactionView = path !== points || [...query].some(([key, value]) =>
+    value && (key === 'view' ? value === 'transactions' : key !== 'page' || value !== '1'))
   const active = path === '/rankings' ? 'rankings' : path === analytics ? 'analytics'
-    : path === points || path.startsWith(points + '/') ? 'points' : ''
+    : path === points || path.startsWith(points + '/') ? isTransactionView ? 'transactions' : 'overview' : ''
   if (!active) return null
-  return <LinkTabs label="Points and rankings sections" current={active} items={[
+  return <div className="points-section-tabs"><LinkTabs label="Points and rankings sections" current={active} items={[
+    { id: 'overview', label: 'Points overview', to: points },
+    { id: 'transactions', label: 'Transactions', to: points + '?view=transactions' },
     { id: 'rankings', label: 'Rankings', to: '/rankings' },
-    { id: 'points', label: 'Points history', to: points },
-    { id: 'analytics', label: zone ? 'Analytics' : 'My performance', to: analytics },
-  ]} />
+    { id: 'analytics', label: zone ? 'Performance' : 'My performance', to: analytics },
+  ]} /></div>
 }

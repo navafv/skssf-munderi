@@ -7,6 +7,7 @@
 
 @import "./styles/events.css";
 @import "./styles/activities.css";
+@import "./styles/points.css";
 
 @theme inline {
   --color-canvas: var(--canvas);

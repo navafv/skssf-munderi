@@ -59,8 +59,6 @@
 .analytics-point { stroke-width: 4; }
 .analytics-values { display: grid; gap: var(--space-1); padding-block: var(--space-2); }
 .analytics-values li { display: flex; gap: var(--space-3); justify-content: space-between; }
-.analytics-rank-name { display: flex; align-items: center; gap: var(--space-2); }
-.analytics-rank-name img { width: var(--space-8); height: var(--space-8); object-fit: contain; border-radius: 50%; }
 
 :root[data-session-restore="pending"] #root { visibility: hidden; }
 .portal-status, .portal-install { margin: var(--space-2) var(--gutter) 0; }

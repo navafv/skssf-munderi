@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { activityPath } from '../ActivityParts'
 import { EventError } from '../EventParts'
+import { pointText } from '../../lib/points'
 import { Button, EmptyState, Pagination, SectionHeader, Skeleton, TextLink } from '../ui'
 import { formatActivityTime } from '../../lib/branding'
 import { useData } from '../../lib/useData'
@@ -13,7 +14,7 @@ export function PointsBreakdown({ scoring }) {
   return <dl className="activity-facts">
     {[['Maximum points', scoring.maximum], ['Base points', scoring.base], ['Configured late deduction', scoring.configured_deduction],
       ['Applied deduction', scoring.deduction], ['Final points', scoring.final]].filter(([, value]) => value != null).map(([label, value]) =>
-      <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      <div key={label}><dt>{label}</dt><dd>{pointText(value)}</dd></div>)}
   </dl>
 }
 

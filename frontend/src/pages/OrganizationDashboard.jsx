@@ -4,6 +4,7 @@ import { Button, PageHeader } from '../components/ui'
 import { EventUpdateList } from '../components/EventParts'
 import { activityLink } from '../components/ActivityParts'
 import { eventLink, eventRoot } from '../lib/events'
+import { pointText } from '../lib/points'
 import { useData } from '../lib/useData'
 
 const root = eventRoot(true)
@@ -37,7 +38,7 @@ export function OrganizationDashboard() {
         { label: 'Activity drafts', to: '/my-activities?status=draft', count: data.activities.draft, icon: ClipboardList },
       ]} />
       <DashboardMetrics items={[
-        { label: 'Net points', value: data.performance.points.net, to: '/my-points', detail: 'All reporting years' },
+        { label: 'Net points', value: pointText(data.performance.points.net), to: '/my-points', detail: 'All reporting years' },
         { label: 'Current rank', value: rank, to: '/rankings', detail: rank != null ? (kind === 'cluster' ? 'Among Clusters' : 'Among Units') : 'Unavailable' },
       ]} />
       <div className="dashboard-panels">

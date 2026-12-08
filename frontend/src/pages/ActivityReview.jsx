@@ -6,6 +6,7 @@ import { CorrectionNotice, RequirementChecks } from '../components/activities/Ac
 import { fieldError, FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { BottomSheet } from '../components/overlays'
+import { PointsAmount } from '../components/points/LedgerPresentation'
 import { useToast } from '../components/Toast'
 import { Alert, Button, Card, DateInput, Input, SectionHeader, Skeleton, Textarea, TextLink } from '../components/ui'
 import { apiRequest } from '../lib/api'
@@ -200,7 +201,7 @@ export function ActivityReview({ activity, zone, timezone, onRefresh }) {
         {zone && info.latest_decision.internal_notes && <p className="preserve-lines"><strong>Private Zone notes</strong> {info.latest_decision.internal_notes}</p>}
       </div>}
       {info.award && <div className="stack compact-stack">
-        {info.award.scoring?.final != null && <p className="activity-award"><strong>{info.award.scoring.final}</strong> points awarded</p>}
+        {info.award.scoring?.final != null && <p className="activity-award"><strong><PointsAmount value={info.award.scoring.final} /></strong> points awarded</p>}
         <TextLink to={pointsLink(info.award.id, zone)}>View award transaction</TextLink>
       </div>}
       {info.correction && <CorrectionNotice remarks={info.correction.remarks} deadline={info.correction.correction_deadline}

@@ -29,8 +29,8 @@ export function FilterBar({ children, label = 'Filters', activeFilters = [], onC
   useEffect(() => { setOpen(false) }, [sheet])
   const active = activeFilters.length > 0
   const form = <form {...props} className="filter-bar" role="search" aria-label={label} onSubmit={(event) => {
-    onSubmit?.(event)
-    if (sheet || collapsible) setOpen(false)
+    const applied = onSubmit?.(event)
+    if (applied !== false && (sheet || collapsible)) setOpen(false)
   }}>{children}</form>
 
   return <section className="filter-panel" aria-labelledby={id}>

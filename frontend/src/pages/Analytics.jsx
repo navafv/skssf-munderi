@@ -1,277 +1,254 @@
-import { lazy, Suspense, useState } from 'react'
+import { Plus } from 'lucide-react'
+import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ActivityChoice } from '../components/ActivityChoice'
-import { activityLink, activityStates } from '../components/ActivityParts'
+import { activityLink } from '../components/ActivityParts'
+import { AnalyticsChart } from '../components/AnalyticsChart'
 import { EventError } from '../components/EventParts'
-import { Badge, Button, Card, DataTable, DateRange, EmptyState, FilterBar, Input, PageHeader,
-  Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
-import { useAuth } from '../lib/auth'
+import { analyticsDimensions, LeaderboardScope } from '../components/points/Leaderboard'
+import { LedgerSummary, PointsAmount } from '../components/points/LedgerPresentation'
+import { PointsChoice } from '../components/points/PointsChoices'
+import { Alert, Button, Card, DataTable, DateRange, EmptyState, FilterBar, OptionList, PageHeader, SectionHeader, Select,
+  Skeleton, TextLink } from '../components/ui'
+import { competitions, ledgerRoot, organizationKinds, queryValues } from '../lib/points'
 import { useData } from '../lib/useData'
 
-const Chart = lazy(() => import('../components/AnalyticsChart').then((module) => ({ default: module.AnalyticsChart })))
-
-function AnalyticsChart(props) {
-  return <Suspense fallback={<Skeleton label="Loading chart…" />}><Chart {...props} /></Suspense>
-}
+export { RankingsPage } from '../components/points/Leaderboard'
 
 const endpoint = 'analytics/options/'
-const roles = { cluster: 'Clusters', unit: 'Units' }
-const dimensions = [['reporting_year', 'Reporting year'], ['wing', 'Wing'], ['event', 'Assigned event']]
-const monthNames = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' })
-const counts = { reports: 'Submitted reports', independent: 'Independent activities', pending: 'Pending review',
-  corrections: 'Correction requested', approved: 'Approved', rejected: 'Rejected', late: 'Late submissions', approval_rate: 'Approval rate' }
-const balances = { awards: 'Points awarded', additions: 'Manual bonuses', deductions: 'Manual deductions', reversals: 'Reversed points', net: 'Net points' }
-const participation = { assigned: 'Assigned places', live: 'Active assignments', withdrawn_only: 'Withdrawn organizations',
-  withdrawals: 'Withdrawal records', eligible: 'Eligible places', reported: 'Places with a report', completed: 'Eligible places with a report',
-  outstanding: 'Outstanding places', completion_rate: 'Completion rate', participation_rate: 'Organization participation' }
-const metric = (key, value) => value == null ? '—' : key.endsWith('_rate') ? `${value}%` : value
+const dimensions = ['reporting_year', 'wing', 'event', 'from', 'through']
+const attribution = { historical: 'Historical attribution', current: 'Current membership' }
+const present = (value) => value != null ? value : '—'
+const percent = (value) => value == null ? '—' : `${value}%`
 const formValues = (form) => [...new FormData(form)].filter(([, value]) => value !== '')
-const encode = (params) => new URLSearchParams(Array.isArray(params) ? params : Object.entries(params).filter(([, value]) => value != null)).toString()
 
-function transactionWindow(scope) {
-  if (!scope) return undefined
-  if (scope.from && scope.through) return `Transactions from ${scope.from} through ${scope.through} · ${scope.timezone}`
-  if (scope.from) return `Transactions from ${scope.from} · ${scope.timezone}`
-  if (scope.through) return `Transactions through ${scope.through} · ${scope.timezone}`
-  return 'All transaction dates within the selected classifications'
-}
-
-function Choices({ options, initial = {} }) {
-  return <>
-    {dimensions.map(([key, label]) => <Choice key={key} lookup={key} name={key} label={label}
-      initial={initial[key]} options={options}
-      extra={key === 'wing' ? <option value="general">General activity</option> :
-        key === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
-  </>
-}
-
-function Choice({ initial = '', onChange, ...props }) {
-  const [value, setValue] = useState(initial)
-  return <ActivityChoice {...props} {...{ endpoint, value }}
-    fallbackLabel={props.options?.[props.lookup]?.find((row) => String(row.id) === String(value))?.name}
-    onChange={(next, row) => { setValue(next); onChange?.(next, row) }} />
-}
-
-function Load({ result, label, children }) {
+function Result({ result, label, children }) {
   if (result.error) return <EventError error={result.error} retry={result.reload} />
   if (!result.data) return <Skeleton {...{ label }} />
   return children(result.data)
 }
 
-function Metrics({ items, labels }) {
-  return <div className="event-metrics">{Object.entries(labels).map(([key, title]) =>
-    <StatCard key={key} title={title} value={metric(key, items[key])} />)}</div>
+function SummaryValues({ values }) {
+  return <dl className="performance-values">{values.map(([label, value]) =>
+    <div key={label}><dt>{label}</dt><dd>{present(value)}</dd></div>)}</dl>
 }
 
-function RankingTable({ rows, kind, own, zone }) {
-  if (!rows.length) return <EmptyState title="No organizations match these filters" />
-  return <DataTable rows={rows} label={`${roles[kind]} leaderboard`} columns={[
-    { key: 'rank', label: 'Rank' },
-    { key: 'name', label: 'Organization', rowHeader: true, render: (row) => <div className="analytics-rank-name">
-      <div>{zone ? <Button tone="quiet" to={`/${kind}s/${row.id}?tab=performance`}>{row.name}</Button> : row.name}
-        <small>{row.code}</small>{own === row.id && <Badge tone="info">Your organization</Badge>}</div>
-    </div> },
-    { key: 'points', label: 'Net points' }, { key: 'approved', label: 'Approved activities' }, { key: 'reports', label: 'Reports submitted' },
-  ]} />
-}
-
-export function RankingsPage() {
-  const [params, setParams] = useSearchParams()
-  const { user } = useAuth()
-  const zone = user.role === 'zone'
-  const kind = zone ? params.get('kind') || 'cluster' : user.role
-  const initial = Object.fromEntries(params)
-  const base = Object.fromEntries([...params].filter(([key]) => key !== 'page'))
-  const page = Number(params.get('page')) || 1
-  const requests = useData('rankings/?' + encode({ ...initial, kind }))
-  const options = useData(endpoint)
-  return <section className="stack">
-    <PageHeader title={`${roles[kind] || 'Organization'} rankings`} />
-    {zone && <div className="actions">{Object.entries(roles).map(([key, name]) =>
-      <Button key={key} to={'/rankings?' + encode({ ...base, kind: key })} tone={kind === key ? 'primary' : 'secondary'}>{name}</Button>)}</div>}
-    <Card><details className="metric-details"><summary>How the leaderboard is calculated</summary>
-      <p>Ranks use signed ledger totals for one organization type. Equal totals share a rank, with the following rank skipping the tied places.
-        Search and display order leave ranks intact. Dates filter points by transaction date and report counts by first submission.
-        Use either a date range or a calendar year and optional month. Reporting year uses saved attribution. Leave it blank to include unassigned historical records.</p>
-    </details></Card>
-    <FilterBar key={encode(base)} onSubmit={(event) => {
-      event.preventDefault(); setParams([['kind', kind], ...formValues(event.currentTarget)])
-    }}>
-      <SearchField label="Find an organization" name="search" defaultValue={initial.search} maxLength={150} />
-      <Select label="Ranking population" name="population" defaultValue={initial.population || 'current'}>
-        <option value="current">Currently eligible</option><option value="historical">Historical creation cohort</option></Select>
-      <Choices options={options.data} {...{ initial }} />
-      <DateRange label="Transaction dates" from={{ name: "from", defaultValue: initial.from }}
-        through={{ name: "through", defaultValue: initial.through }} />
-      <Input type="number" label="Calendar year (optional)" name="year" min="1900" max="9998" defaultValue={initial.year} />
-      <Select label="Month (optional)" name="month" defaultValue={initial.month || ''}><option value="">All months</option>
-        {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{monthNames.format(new Date(Date.UTC(2024, i, 1)))}</option>)}</Select>
-      <Select label="Display order" name="sort" defaultValue={initial.sort || 'rank'}>
-        <option value="rank">Highest rank</option><option value="name">Organization name</option><option value="points_asc">Lowest points</option>
-      </Select>
-      <Button type="submit">Apply ranking filters</Button>
-    </FilterBar>
-    {options.error && <EventError error={options.error} retry={options.reload} />}
-    <Load result={requests} label="Loading rankings…">{(data) => <>
-      {data.rank_scope && <Card className="stack">
-        <SectionHeader title={data.rank_scope.label} description={transactionWindow(data.rank_scope)} />
-        <p>{data.rank_scope.definition}{data.rank_scope.cutoff ? ` Cutoff ${data.rank_scope.cutoff}.` : ''}</p>
-      </Card>}
-      {!zone && <Card className="stack"><SectionHeader title="Your standing" />
-        {data.own ? <RankingTable rows={[data.own]} kind={kind} own={data.own.id} /> : <p>Outside the selected ranking population.</p>}</Card>}
-      <Card className="directory"><RankingTable rows={data.results} {...{ kind, zone }} own={data.own?.id} />
-        <Pagination {...data} {...{ page }} onChange={(next) => setParams({ ...base, page: next })} /></Card>
-    </>}</Load>
-  </section>
-}
-
-function Participation({ groups }) {
-  const chart = Object.entries(groups).filter(([, row]) => row.completion_rate != null)
-    .map(([kind, row]) => ({ label: roles[kind], value: row.completion_rate }))
-  return <section className="stack">
-    <SectionHeader title="Assigned-event participation"
-      description="Event start dates select the assignments. A finalized assigned-event report counts as received regardless of its first-submission date. Completion counts eligible places with a report. Withdrawals and cancellations exclude places from the denominator. Closed events retain their historical cohort." />
-    <AnalyticsChart title="Event completion rates" rows={chart} suffix="%" />
-    {Object.entries(groups).map(([kind, row]) => <Card className="stack" key={kind}>
-      <SectionHeader title={roles[kind]} /><Metrics items={row} labels={participation} />
-    </Card>)}
-  </section>
-}
-
-function PerformanceCharts({ data }) {
-  const review = Object.entries(activityStates).filter(([key]) => key !== 'draft').map(([key, label]) =>
-    ({ label, value: data.summary[key === 'correction_requested' ? 'corrections' : key] })).filter((row) => row.value > 0)
-  return <div className="dashboard-grid">
-    <AnalyticsChart variant="line" title="Submissions over time" rows={data.trend} field="submissions" description="Grouped by first submission date." />
-    <AnalyticsChart variant="line" title="Approvals over time" rows={data.trend} field="approvals" description="Grouped by the award date of currently approved reports." />
-    <AnalyticsChart variant="line" title="Net points over time" rows={data.trend} field="points" description="Grouped by transaction date, including adjustments and reversals." />
-    <AnalyticsChart variant="line" title="Activities by start date" rows={data.trend} field="activities" description="Uses the start date in each current submitted revision." />
-    <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups. General activities appear when selected." />
-    <AnalyticsChart title="Review status distribution" rows={review} />
-  </div>
-}
-
-function PerformanceBody({ data, zone, scope, params }) {
-  const links = zone ? '/points' : '/my-points'
-  const pointsFilters = Object.fromEntries(['wing', 'reporting_year', 'event', 'from', 'through'].filter((key) => params[key]).map((key) => [key, params[key]]))
-  if (scope?.kind && scope.id) pointsFilters[scope.kind] = scope.id
-  return <div className="stack">
-    {Object.entries(data.rankings).map(([kind, standings]) => <div className="event-metrics" key={kind}>
-      <StatCard title="Rank among currently eligible organizations" value={standings.own?.rank ?? '—'} detail={transactionWindow(standings.rank_scope)} />
-      {standings.historical_rank_scope && <>
-        <StatCard title="Historical creation-cohort rank" value={standings.historical?.rank ?? '—'} detail={transactionWindow(standings.historical_rank_scope)} />
-        <p>Cutoff {standings.historical_rank_scope.cutoff}. {standings.historical_rank_scope.definition}</p>
-      </>}
-    </div>)}
-    <Metrics items={data.summary} labels={counts} /><Metrics items={data.points} labels={balances} />
-    <Participation groups={data.participation} />
-    <PerformanceCharts {...{ data }} />
-    {data.recent?.length > 0 && <Card className="stack"><SectionHeader title="Recent approved activities" />
-      <ul>{data.recent.map((row) => <li key={row.id}><Button tone="quiet" to={activityLink(row.id, zone)}>
-        {row.current_revision__content__title || row.reference_code}</Button></li>)}</ul>
-    </Card>}
-    {(!zone || scope) && <div><Button tone="secondary" to={links + '?' + encode(pointsFilters)}>Open points transaction history</Button></div>}
-  </div>
-}
-
-function SupplementalOrgChoice({ options, initial }) {
-  const [kind, setKind] = useState(initial.scope || '')
-  const [id, setId] = useState(initial.organization || '')
-  const [parentage, setParentage] = useState(initial.parentage || 'historical')
+function PerformanceFilters({ params, zone, scope }) {
+  const { data: options, error, reload } = useData(endpoint)
+  const [kind, setKind] = useState(params.scope || '')
+  const [organization, setOrganization] = useState(params.organization || '')
   return <>
-    <Select label="Organization scope" name="scope" value={kind} onChange={(event) => { setKind(event.target.value); setId('') }}>
-      <option value="">All organizations</option><option value="cluster">Clusters</option><option value="unit">Units</option>
-      <option value="parent">Units of a selected Cluster</option>
+    {error && <EventError {...{ error }} retry={reload} />}
+    {analyticsDimensions.map(([key, label]) =>
+      <PointsChoice key={key} name={key} lookup={key} {...{ label, options, endpoint }} initial={params[key]} />)}
+    {zone && !scope && <>
+      <Select name="scope" label="Organization scope" value={kind} onChange={(event) => { setKind(event.target.value); setOrganization('') }}>
+        <option value="">All organizations</option><OptionList entries={competitions} />
+        <option value="parent">Units by parent Cluster</option>
+      </Select>
+      {kind && <ActivityChoice name="organization" label={kind === 'unit' ? 'Unit' : 'Cluster'} lookup={kind === 'parent' ? 'cluster' : kind}
+        {...{ options, endpoint }} value={organization} onChange={setOrganization} required={kind === 'parent'} />}
+      {kind === 'parent' && <Select name="parentage" label="Cluster attribution" defaultValue={params.parentage || 'historical'}>
+        <OptionList entries={attribution} />
+      </Select>}
+    </>}
+    <DateRange label="Date range" from={{ name: 'from', defaultValue: params.from }} through={{ name: 'through', defaultValue: params.through }} />
+    <Select name="interval" label="Trend interval" defaultValue={params.interval || 'months'}>
+      <option value="months">Monthly</option><option value="years">Annual</option>
     </Select>
-    {kind && <ActivityChoice name="organization" lookup={kind === 'parent' ? 'cluster' : kind}
-      label={kind === 'unit' ? 'Unit' : 'Cluster'} {...{ endpoint, options }} value={id} onChange={setId} required={kind === 'parent'} />}
-    {kind === 'parent' && <Select label="Cluster attribution" name="parentage" value={parentage} onChange={(event) => setParentage(event.target.value)}>
-      <option value="historical">Historical attribution</option><option value="current">Current membership</option>
-    </Select>}
+    <Button type="submit" tone="secondary">Apply filters</Button>
   </>
 }
 
-export function AnalyticsPage({ zone = false, scope }) {
-  return <section className="stack">
-    {!scope && <PageHeader title={zone ? 'Zone Analytics' : 'My Performance'} />}
-    <PerformanceWorkspace key={scope ? `${scope.kind}-${scope.id}` : String(zone)} {...{ zone, scope }} />
+function ParticipationPanel({ groups }) {
+  return <section className="stack compact-stack">
+    <SectionHeader title="Assigned-event participation" />
+    <div className="performance-participation">{Object.entries(groups).map(([kind, row]) =>
+      <Card className="stack compact-stack" key={kind}>
+        <SectionHeader title={competitions[kind]} as="h3" />
+        <p className="performance-completion"><strong>{percent(row.completion_rate)}</strong> completion rate</p>
+        <p>{row.completed} of {row.eligible} eligible assignments received a report.</p>
+        <details className="metric-details"><summary>Assignment details</summary>
+          <SummaryValues values={[
+            ['Assigned places', row.assigned], ['Active assignments', row.live], ['Outstanding', row.outstanding],
+            ['Withdrawn organizations', row.withdrawn_only], ['Withdrawal records', row.withdrawals],
+            ['Reports across all assignments', row.reported], ['Organization participation', percent(row.participation_rate)],
+          ]} />
+        </details>
+      </Card>)}</div>
   </section>
 }
 
-function PerformanceWorkspace({ zone, scope }) {
-  const [search] = useSearchParams()
-  const [params, setParams] = useState(() => {
-    if (scope) return { scope: scope.kind, organization: scope.id }
-    const year = search.get('reporting_year')
-    return year && /^(?:[1-9][0-9]{0,18}|unassigned)$/u.test(year) ? { reporting_year: year } : {}
-  })
-  const [view, setView] = useState('performance')
-  const options = useData(endpoint)
-  const result = useData(view === 'performance' ? 'analytics/summary/?' + encode(params) : null)
-  const chosen = scope || (params.organization && ['unit', 'cluster'].includes(params.scope) ? { kind: params.scope, id: params.organization } : null)
+function PerformanceTrends({ data }) {
+  const [view, setView] = useState('points')
+  const series = {
+    points: ['Net points by posting date', 'Includes awards, manual changes and reversals.'],
+    approvals: ['Approved activities by award date', 'Counts currently approved reports by award date.'],
+    submissions: ['Reports by first submission', 'Counts each report at its first submission.'],
+    activities: ['Activities by start date', 'Uses dates from the current submitted revision.'],
+    wings: ['Net points by Wing', 'Shows the Wings returned by the filtered performance summary.'],
+  }
+  const [title, description] = series[view]
+  return <section className="stack compact-stack">
+    <SectionHeader title="Trends" />
+    <div className="performance-series-control"><Select label="Measure" value={view} onChange={(event) => setView(event.target.value)}>
+      <OptionList entries={{ points: 'Net points', approvals: 'Approved activities', submissions: 'Reports', activities: 'Activity dates', wings: 'Points by Wing' }} />
+    </Select></div>
+    {view === 'wings'
+      ? <AnalyticsChart {...{ title, description }} rows={data.wings} field="points" />
+      : <AnalyticsChart {...{ title, description }} variant="line" rows={data.trend} field={view} />}
+  </section>
+}
+
+function PerformanceSummary({ data, zone, params, scope }) {
+  const standings = Object.values(data.rankings).find((row) => row.rank_scope)
+  const ledgerQuery = Object.fromEntries(dimensions.filter((key) => params[key]).map((key) => [key, params[key]]))
+  if (scope) ledgerQuery[scope.kind] = scope.id
+  else if (zone && ['cluster', 'unit'].includes(params.scope)) ledgerQuery.organization_type = params.scope
+  const scopedOrganization = zone && scope
   return <>
-    {zone && !scope && <div className="actions">
-      <Button tone={view === 'performance' ? 'primary' : 'secondary'} onClick={() => setView('performance')}>Performance overview</Button>
-      <Button tone={view === 'compare' ? 'primary' : 'secondary'} onClick={() => setView('compare')}>Compare organizations</Button>
+    <Card className="stack compact-stack">
+      <SectionHeader title={data.organization || 'Performance overview'}
+        description={params.scope === 'parent' ? `Unit activity and points · ${attribution[params.parentage || 'historical']}` : undefined} />
+      <SummaryValues values={[
+        ['Net points', <PointsAmount value={data.points.net} />],
+        ...(standings ? [['Current eligible rank', standings.own?.rank ?? 'Outside cohort']] : []),
+        ['Approved activities', data.summary.approved], ['Approval rate', percent(data.summary.approval_rate)],
+      ]} />
+      <div className="actions">
+        {params.scope !== 'parent' && <Button tone="outline" to={ledgerRoot(zone) + '?' + queryValues({ ...ledgerQuery, view: 'transactions' })}>
+          View points transactions
+        </Button>}
+        {scopedOrganization && <Button icon={Plus} to={'/points/adjust?' + queryValues({
+          organization_type: scope.kind, organization: scope.id,
+        })} state={{ owner: scope.name || data.organization }}>Post adjustment</Button>}
+      </div>
+      {standings?.historical_rank_scope && <details className="metric-details">
+        <summary>Historical rank · {standings.historical?.rank ?? 'Outside cohort'}</summary>
+        <LeaderboardScope scope={standings.historical_rank_scope} />
+      </details>}
+      <details className="metric-details"><summary>Report and ledger breakdown</summary>
+        <SummaryValues values={[
+          ['Submitted reports', data.summary.reports], ['Independent activities', data.summary.independent],
+          ['Pending review', data.summary.pending], ['Corrections requested', data.summary.corrections],
+          ['Rejected', data.summary.rejected], ['Late submissions', data.summary.late],
+        ]} />
+        <LedgerSummary summary={data.points} />
+        <p className="muted">Approval rate uses approved and rejected reports. Posting dates filter points. First submission dates filter report totals. Event start dates filter participation.</p>
+      </details>
+    </Card>
+    {data.unattributed_assignments > 0 && <Alert tone="warning">
+      {data.unattributed_assignments} Unit assignments lack a verified historical parent. They remain in Zone-wide totals.
+    </Alert>}
+    {data.units?.length > 0 && <section className="stack compact-stack">
+      <SectionHeader title="Unit points by selected attribution" description="Up to 12 Units, ordered by net points." />
+      <Card className="directory"><DataTable label="Unit points" rows={data.units} columns={[
+        { key: 'label', label: 'Unit', rowHeader: true, render: (row) => <TextLink to={`/units/${row.id}?tab=performance`}>{row.label}</TextLink> },
+        { key: 'value', label: 'Net points', render: (row) => <PointsAmount value={row.value} /> },
+      ]} /></Card>
+    </section>}
+    <ParticipationPanel groups={data.participation} />
+    <PerformanceTrends {...{ data }} />
+    {data.recent?.length > 0 && <section className="stack compact-stack"><SectionHeader title="Recent approvals" />
+      <ul className="performance-recent">{data.recent.map((row) => <li key={row.id}><TextLink to={activityLink(row.id, zone)}>
+        {row.current_revision__content__title || 'Approved activity'}
+      </TextLink></li>)}</ul>
+    </section>}
+  </>
+}
+
+function Compare() {
+  const { data: options, error, reload } = useData(endpoint)
+  const [kind, setKind] = useState('cluster')
+  const [search, setSearch] = useState(null)
+  const [warning, setWarning] = useState('')
+  const result = useData(search ? 'analytics/compare/?' + search : null)
+  const saved = new URLSearchParams(search || '')
+  const selectedOrganizations = saved.getAll('organizations')
+  const columns = [
+    { key: 'label', label: 'Organization', rowHeader: true },
+    { key: 'net', label: 'Net points', render: (row) => <PointsAmount value={row.net} /> },
+    { key: 'approved', label: 'Approved activities' },
+    { key: 'participation', label: 'Completion rate', render: (row) => percent(row.participation.completion_rate) },
+  ]
+  return <section className="stack compact-stack">
+    <SectionHeader title="Compare organizations" description="Select two to four organizations of the same type." />
+    <FilterBar label="Comparison filters" mobileSheet collapsible onSubmit={(event) => {
+      event.preventDefault()
+      const params = new URLSearchParams(formValues(event.currentTarget))
+      const ids = params.getAll('organizations')
+      if (new Set(ids).size < 2 || ids.length !== new Set(ids).size) { setWarning('Select at least two different organizations.'); return false }
+      setWarning(''); setSearch(params.toString())
+    }}>
+      {warning && <Alert tone="warning">{warning}</Alert>}
+      {error && <EventError {...{ error }} retry={reload} />}
+      <Select name="kind" label="Organization type" value={kind} onChange={(event) => {
+        setKind(event.target.value); setSearch(null); setWarning('')
+      }}><OptionList entries={organizationKinds} /></Select>
+      {[1, 2, 3, 4].map((index) => <ActivityChoice key={kind + index} name="organizations" label={`Organization ${index}`}
+        lookup={kind} {...{ options, endpoint }} required={index <= 2} defaultValue={selectedOrganizations[index - 1]} />)}
+      {analyticsDimensions.map(([key, label]) => <PointsChoice key={key} name={key} lookup={key} {...{ label, options, endpoint }} initial={saved.get(key) || ''} />)}
+      <DateRange label="Dates" from={{ name: 'from', defaultValue: saved.get('from') || '' }}
+        through={{ name: 'through', defaultValue: saved.get('through') || '' }} />
+      <Button type="submit">Compare</Button>
+    </FilterBar>
+    {!search ? <EmptyState title="Choose organizations to compare" /> :
+      <Result {...{ result }} label="Loading comparison…">{({ results }) => <>
+        <Card className="directory"><DataTable label="Organization comparison" rows={results} {...{ columns }} /></Card>
+        <AnalyticsChart title="Net points comparison" rows={results} field="net" />
+      </>}</Result>}
+  </section>
+}
+
+function PerformanceWorkspace({ zone, scope, year }) {
+  const base = scope ? { scope: scope.kind, organization: scope.id } : year ? { reporting_year: year } : {}
+  const [params, setParams] = useState(base)
+  const [view, setView] = useState('summary')
+  const result = useData(view === 'summary' ? 'analytics/summary/?' + queryValues(params) : null)
+  const selected = scope || (zone && params.organization && Object.hasOwn(organizationKinds, params.scope)
+    ? { id: params.organization, kind: params.scope, name: result.data?.organization } : null)
+  const chips = ['reporting_year', 'wing', 'event', 'from', 'through', ...(scope ? [] : ['scope', 'organization']), 'interval']
+    .filter((key) => params[key] && params[key] !== 'months').map((key) => ({
+      key, label: { reporting_year: 'Reporting year', wing: 'Wing', event: 'Event', from: 'From', through: 'Through',
+        scope: 'Scope', organization: 'Organization', interval: 'Interval' }[key],
+      value: ['from', 'through', 'interval'].includes(key) ? params[key] : params[key] === 'unassigned' ? 'Unassigned' : 'Selected',
+    }))
+  return <>
+    {zone && !scope && <div className="actions" role="group" aria-label="Performance views">
+      <Button tone="outline" aria-pressed={view === 'summary'} onClick={() => setView('summary')}>Overview</Button>
+      <Button tone="outline" aria-pressed={view === 'compare'} onClick={() => setView('compare')}>Compare organizations</Button>
     </div>}
-    {options.error && <EventError error={options.error} retry={options.reload} />}
-    {view === 'compare' ? <Compare options={options.data} /> : <>
-      <FilterBar key={encode(params)} onSubmit={(event) => {
-        event.preventDefault()
-        setParams({ ...Object.fromEntries(formValues(event.currentTarget)), ...(scope ? { scope: params.scope, organization: scope.id, parentage: params.parentage } : {}) })
-      }}>
-        <Choices options={options.data} initial={params} />
-        {zone && !scope && <SupplementalOrgChoice options={options.data} initial={params} />}
-        <DateRange label="Date range" from={{ name: "from", defaultValue: params.from }}
-          through={{ name: "through", defaultValue: params.through }} />
-        <Select label="Trend interval" name="interval" defaultValue={params.interval || 'months'}>
-          <option value="months">Monthly</option><option value="years">Annual</option>
+    {view === 'compare' ? <Compare /> : <>
+      {scope?.kind === 'cluster' && <div className="performance-series-control">
+        <Select label="Performance scope" value={params.scope === 'cluster' ? 'cluster' : params.parentage} onChange={(event) => {
+          const value = event.target.value
+          setParams({ ...params, scope: value === 'cluster' ? 'cluster' : 'parent', parentage: value === 'cluster' ? undefined : value })
+        }}>
+          <option value="cluster">Cluster performance</option><option value="historical">Units · Historical attribution</option>
+          <option value="current">Units · Current membership</option>
         </Select>
-        <Button type="submit">Apply analytics filters</Button>
-      </FilterBar>
-      {scope?.kind === 'cluster' && <div className="actions">
-        <Button tone="quiet" onClick={() => setParams({ ...params, scope: 'parent', parentage: 'historical' })}>Units by historical attribution</Button>
-        <Button tone="quiet" onClick={() => setParams({ ...params, scope: 'parent', parentage: 'current' })}>Units currently in this Cluster</Button>
-        <Button tone="quiet" onClick={() => setParams({ ...params, scope: 'cluster', parentage: undefined })}>Cluster performance</Button>
       </div>}
-      <Card><p>Approval rate divides approved reports by all approved or rejected reports. Each report counts once. Date filters apply to first submissions
-        for report statistics, transaction dates for points and rankings, event starts for participation, and submitted revision start dates for the activity-date chart.
-        In historical Cluster views, participation uses the saved assignment parent, while activity statistics use the saved submission parent.</p></Card>
-      <Load {...{ result }} label="Loading performance…">{(data) => <>
-        {data.organization && <SectionHeader title={data.organization}
-          description={params.scope === 'parent' ? `Unit comparison · ${params.parentage === 'current' ? 'current membership' : 'historical attribution'}` : undefined} />}
-        {data.unattributed_assignments > 0 && <Card><p>{data.unattributed_assignments} legacy Unit assignment records in the filtered Zone scope lack a verified historical parent ID. Their participation remains in Zone-wide totals.</p></Card>}
-        {data.units && <><AnalyticsChart title="Unit points by selected attribution" rows={data.units} />
-          <div className="actions">{data.units.map((unit) => <Button key={unit.id} tone="quiet"
-            to={`/units/${unit.id}?tab=performance`}>{unit.label}</Button>)}</div></>}
-        <PerformanceBody {...{ data, zone, params }} scope={params.scope === 'parent' ? null : chosen} />
-      </>}</Load>
+      <FilterBar label="Performance filters" mobileSheet collapsible activeFilters={chips}
+        onClear={() => setParams(scope ? { scope: params.scope, organization: scope.id, parentage: params.parentage } : {})}
+        onSubmit={(event) => {
+          event.preventDefault()
+          setParams({ ...Object.fromEntries(formValues(event.currentTarget)), ...(scope && {
+            scope: params.scope, organization: scope.id, parentage: params.parentage,
+          }) })
+        }}><PerformanceFilters {...{ params, zone, scope }} /></FilterBar>
+      <Result {...{ result }} label="Loading performance…">{(data) =>
+        <PerformanceSummary {...{ data, zone, params }} scope={params.scope === 'parent' ? null : selected} />}
+      </Result>
     </>}
   </>
 }
 
-function Compare({ options }) {
-  const [kind, setKind] = useState('cluster')
-  const [query, setQuery] = useState(null)
-  const result = useData(query ? 'analytics/compare/?' + query : null)
-  return <section className="stack">
-    <SectionHeader title="Compare organizations" description="Compare two to four organizations of the same type. The selected subset does not change official rankings." />
-    <FilterBar onSubmit={(event) => {
-      event.preventDefault(); setQuery(encode(formValues(event.currentTarget)))
-    }}>
-      <Select name="kind" label="Organization type" value={kind} onChange={(event) => { setKind(event.target.value); setQuery(null) }}>
-        {Object.entries(roles).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </Select>
-      {[1, 2, 3, 4].map((index) => <Choice key={kind + index} lookup={kind} name="organizations" label={`Organization ${index}`}
-        {...{ options }} required={index < 3} />)}
-      <Choices {...{ options }} />
-      <DateRange label="Date range" from={{ name: "from" }} through={{ name: "through" }} /><Button type="submit">Compare</Button>
-    </FilterBar>
-    {query && <Load {...{ result }} label="Loading comparison…">{({ results }) => <div className="dashboard-grid">
-      <AnalyticsChart title="Net points comparison" rows={results} field="net" />
-      <AnalyticsChart title="Approved activity comparison" rows={results} field="approved" />
-      <AnalyticsChart title="Completion rate comparison" suffix="%"
-        rows={results.filter((row) => row.participation.completion_rate != null).map((row) => ({ ...row, value: row.participation.completion_rate }))} />
-    </div>}</Load>}
+export function AnalyticsPage({ zone = false, scope }) {
+  const [params] = useSearchParams()
+  const raw = params.get('reporting_year')
+  const year = raw && /^(?:[1-9][0-9]{0,18}|unassigned)$/u.test(raw) ? raw : ''
+  return <section className="stack points-workspace">
+    {!scope && <PageHeader title={zone ? 'Performance' : 'My performance'} />}
+    <PerformanceWorkspace key={scope ? scope.kind + '-' + scope.id : year} {...{ zone, scope, year }} />
   </section>
 }
