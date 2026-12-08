@@ -1,9 +1,9 @@
 import { Download, ImagePlus, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { FormError } from '../components/AuthForm'
-import { ConfirmDialog } from '../components/overlays'
+import { BottomSheet, ConfirmDialog, RowActions } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Badge, Button, Card, Checkbox, EmptyState, FileUpload, ImagePreview, Input, PhotoGallery, SectionHeader, Select, UploadProgress } from '../components/ui'
+import { Badge, Button, Checkbox, EmptyState, FileUpload, FormActions, ImagePreview, InformationRow, Input, PhotoGallery, SectionHeader, Select, UploadProgress } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { eventPath } from '../lib/events'
 import { useSubmission } from '../lib/useSubmission'
@@ -14,25 +14,27 @@ const kindNames = { cover: 'Cover image', image: 'Reference image', document: 'R
 
 export function EventMediaGallery({ assets, actions }) {
   const photos = assets.filter((item) => item.kind !== 'document')
+  const documents = assets.filter((item) => item.kind === 'document')
   if (!assets.length) return <EmptyState title="No media attached" />
   return <>
-    {photos.length > 0 && <Card className="stack"><SectionHeader title="Gallery" />
-      <PhotoGallery photos={photos.map((item) => ({ id: item.id, src: item.thumbnail || item.url,
+    {photos.length > 0 && <section className="stack compact-stack"><SectionHeader title="Images" as="h3" />
+      <PhotoGallery label="Event images" photos={photos.map((item) => ({ id: item.id, src: item.thumbnail || item.url,
         alt: item.caption || item.title || kindNames[item.kind], caption: item.caption || item.title,
         fullSize: item.url, photoActions: <>
-          <Badge tone={item.zone_only ? 'warning' : 'neutral'}>{item.zone_only ? 'Zone only' : kindNames[item.kind]}</Badge>{actions?.(item)}
+          {(item.zone_only || item.kind === 'cover') && <Badge tone={item.zone_only ? 'warning' : 'neutral'}>
+            {item.zone_only ? 'Zone only' : 'Cover'}
+          </Badge>}{actions?.(item)}
         </>,
-      }))} /></Card>}
-    {assets.filter((item) => item.kind === 'document').map((item) => <Card className="stack" key={item.id}>
-      <SectionHeader title={item.title || kindNames[item.kind]} description={item.caption}
-        actions={<Badge tone={item.zone_only ? 'warning' : 'neutral'}>{item.zone_only ? 'Zone only' : kindNames[item.kind]}</Badge>} />
-      <div className="actions">
-        <Button href={item.url} icon={Download} tone="secondary" target="_blank" rel="noopener noreferrer">
-          {item.kind === 'document' ? 'Download PDF' : 'Open full image'}
-        </Button>
-        {actions?.(item)}
-      </div>
-    </Card>)}
+      }))} /></section>}
+    {documents.length > 0 && <section className="stack compact-stack"><SectionHeader title="Documents" as="h3" />
+      <ul className="information-list">{documents.map((item) => <li key={item.id}>
+        <InformationRow title={item.title || kindNames[item.kind]}
+          description={[item.caption, item.zone_only && 'Zone only'].filter(Boolean).join(' · ')} icon={Download} actions={<>
+          <Button href={item.url} tone="secondary" target="_blank" rel="noopener noreferrer" aria-label={`Open PDF: ${item.title || 'Reference'}`}>Open PDF</Button>
+          {actions?.(item)}
+        </>} />
+      </li>)}</ul>
+    </section>}
   </>
 }
 
@@ -65,6 +67,8 @@ export function EventMedia({ event, onChange }) {
       setEditor({ asset, initial }); setDraft(initial); setFile(null); setFailure(null)
     })
   }
+
+  function closeEditor() { confirm(() => { setEditor(null); setFile(null); setFailure(null) }) }
 
   function finish(message) {
     setEditor(null); setRemoval(null); setFile(null); setFailure(null); toast({ message }); onChange()
@@ -107,8 +111,8 @@ export function EventMedia({ event, onChange }) {
     <SectionHeader title="Media and reference files"
       description="One cover, up to 12 reference images and 10 static PDFs. Each upload may be up to 2 MB."
       actions={editable && <Button icon={ImagePlus} disabled={busy} onClick={() => open(null)}>Add media</Button>} />
-    {editor && <Card><form className="stack" onSubmit={save} key={editor.asset?.id ?? 'new'}>
-      <SectionHeader title={editor.asset ? `Edit ${kindNames[draft.kind].toLowerCase()}` : 'Add event media'} />
+    {editor && <BottomSheet title={editor.asset ? `Edit ${kindNames[draft.kind].toLowerCase()}` : 'Add event media'}
+      onClose={closeEditor} {...{ busy }}><form className="stack" onSubmit={save} key={editor.asset?.id ?? 'new'}>
       <FormError error={failure} />
       {progress !== null && <UploadProgress value={progress} label="Event file upload progress">
         {progress === 100 ? 'Validating upload…' : `Uploading · ${progress}%`}
@@ -131,16 +135,20 @@ export function EventMedia({ event, onChange }) {
         accept={draft.kind === 'document' ? 'application/pdf,.pdf' : 'image/png,image/jpeg,image/webp'}
         hint={draft.kind === 'document' ? 'Unencrypted static PDF. Up to 80 pages.' : 'PNG, JPEG or WebP. Up to 2048 × 2048 pixels.'}
         onFiles={([source]) => setFile(source ?? null)} />
-      {preview && <div className="organization-logo"><ImagePreview src={preview} alt="Selected image preview" /></div>}
-      <div className="actions"><Button type="submit" busy={busy} disabled={Boolean(editor.asset ? !dirty : !file)}>Save media</Button>
-        <Button tone="secondary" disabled={busy} onClick={() => confirm(() => { setEditor(null); setFile(null); setFailure(null) })}>Cancel</Button></div>
-    </form></Card>}
-    <EventMediaGallery assets={event.assets} actions={editable ? (item) => <>
-      <Button icon={Pencil} tone="quiet" disabled={busy} onClick={() => open(item)}>Edit or replace</Button>
-      <Button icon={Trash2} tone="quiet" disabled={busy} onClick={() => confirm(() => {
-        setEditor(null); setFailure(null); setRemoval(item)
-      })}>Remove</Button>
-    </> : undefined} />
+      {preview && <div className="event-form-cover"><ImagePreview src={preview} alt="Selected image preview" /></div>}
+      <FormActions><Button type="submit" busy={busy} disabled={Boolean(editor.asset ? !dirty : !file)}>Save media</Button>
+        <Button tone="secondary" disabled={busy} onClick={closeEditor}>Cancel</Button></FormActions>
+    </form></BottomSheet>}
+    <EventMediaGallery assets={event.assets} actions={editable ? (item) => <RowActions label={`Actions for ${item.title || kindNames[item.kind]}`}>
+      {(close) => <>
+        <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); open(item) }}>
+          <Pencil aria-hidden="true" />Edit or replace
+        </button>
+        <button type="button" className="menu-item" disabled={busy} onClick={() => { close(); confirm(() => {
+          setEditor(null); setFailure(null); setRemoval(item)
+        }) }}><Trash2 aria-hidden="true" />Remove</button>
+      </>}
+    </RowActions> : undefined} />
     {removal && <ConfirmDialog title={`Remove ${removal.title || kindNames[removal.kind].toLowerCase()}?`}
       description="This file will stop appearing on the event." confirmLabel="Remove file" destructive busy={busy}
       onConfirm={remove} onClose={() => { setRemoval(null); setFailure(null) }}><FormError error={failure} /></ConfirmDialog>}

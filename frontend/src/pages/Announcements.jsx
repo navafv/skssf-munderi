@@ -13,7 +13,7 @@ import { localDateTime } from '../lib/events'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
-import { ReferenceFields } from './EventForm'
+import { ReferenceFields } from '../components/ReferenceFields'
 
 const path = 'announcements/'
 const link = (id, suffix = '') => `/announcements/${id}${suffix}`

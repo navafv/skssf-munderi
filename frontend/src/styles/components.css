@@ -281,7 +281,7 @@ progress { width: min(100%, 21rem); }
 
 @media (pointer: coarse) {
   .input { font-size: var(--text-base); }
-  .menu-item, .workspace-link, .calendar-entry { min-height: var(--control); }
+  .menu-item, .workspace-link { min-height: var(--control); }
 }
 @media (forced-colors: active) {
   .button, .badge, .notification-indicator { border-color: ButtonText; }

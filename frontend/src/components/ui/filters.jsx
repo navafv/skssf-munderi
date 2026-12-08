@@ -21,30 +21,31 @@ export function AdvancedFilters({ children, label = 'Advanced filters' }) {
   </details>
 }
 
-export function FilterBar({ children, label = 'Filters', activeFilters = [], onClear, onSubmit, mobileSheet = false, ...props }) {
+export function FilterBar({ children, label = 'Filters', activeFilters = [], onClear, onSubmit, mobileSheet = false, collapsible = false, ...props }) {
   const [open, setOpen] = useState(false)
   const narrow = useSyncExternalStore(subscribe, mobile, () => false)
   const id = useId()
   const sheet = mobileSheet && narrow
-  useEffect(() => { if (!sheet) setOpen(false) }, [sheet])
+  useEffect(() => { setOpen(false) }, [sheet])
   const active = activeFilters.length > 0
   const form = <form {...props} className="filter-bar" role="search" aria-label={label} onSubmit={(event) => {
     onSubmit?.(event)
-    if (sheet) setOpen(false)
+    if (sheet || collapsible) setOpen(false)
   }}>{children}</form>
 
   return <section className="filter-panel" aria-labelledby={id}>
     <div className="filter-top">
       <div className="filter-panel-label" id={id}>
-        {sheet ? <Button icon={SlidersHorizontal} tone="outline" onClick={() => setOpen(true)} aria-haspopup="dialog">
+        {sheet || collapsible ? <Button icon={SlidersHorizontal} tone="outline" onClick={() => setOpen((value) => !value)}
+          aria-expanded={open} aria-haspopup={sheet ? "dialog" : undefined}>
           {label}{active ? ` (${activeFilters.length})` : ''}
         </Button> : <><SlidersHorizontal aria-hidden="true" /><span>{label}</span></>}
       </div>
       {active && <ActionGroup className="filter-applied" aria-label="Applied filters">
         {activeFilters.map(({ key, label: title, value }) => <span className="filter-chip" key={key}>{title} · {value}</span>)}
-        {onClear && <Button tone="ghost" onClick={onClear}>Clear filters</Button>}
+        {onClear && <Button tone="ghost" onClick={() => { onClear(); if (collapsible) setOpen(false) }}>Clear filters</Button>}
       </ActionGroup>}
     </div>
-    {sheet ? open && <BottomSheet title={label} onClose={() => setOpen(false)}>{form}</BottomSheet> : form}
+    {sheet ? open && <BottomSheet title={label} onClose={() => setOpen(false)}>{form}</BottomSheet> : !collapsible || open ? form : null}
   </section>
 }

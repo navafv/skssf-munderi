@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router'
 import { AccessDenied, Button, Card, ErrorState, NetworkError, SectionHeader, Skeleton, StatusIndicator } from '../ui'
 import { formatActivityTime } from '../../lib/branding'
+import { DeadlineTime } from '../events/EventRecord'
 
 export function DashboardState({ error, reload, label }) {
   if (!error) return <Skeleton label={label} lines={4} />
@@ -35,7 +36,7 @@ export function DashboardDeadlines({ rows, to, timezone, viewLabel = 'View event
     <SectionHeader title="Upcoming deadlines" actions={<Button to={to} tone="ghost">{viewLabel}</Button>} />
     {rows.length ? <ul className="dashboard-queue">{rows.map((row) => <li key={row.id} className="dashboard-deadline">
       <div><Link to={row.href} className="dashboard-record-title">{row.title}</Link>
-        <time dateTime={row.deadline_at}>{formatActivityTime(row.deadline_at, row.timezone || timezone)}</time>
+        <DeadlineTime value={row.deadline_at} timezone={row.timezone || timezone} />
         <StatusIndicator status={row.status} />
       </div>
       <Button to={row.actionHref || row.href} tone="secondary">{row.actionLabel || 'Open event'}</Button>

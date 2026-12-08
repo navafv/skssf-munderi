@@ -125,11 +125,11 @@ export function RankingsPage() {
   </section>
 }
 
-function Participation({ groups, event = false }) {
+function Participation({ groups }) {
   const chart = Object.entries(groups).filter(([, row]) => row.completion_rate != null)
     .map(([kind, row]) => ({ label: roles[kind], value: row.completion_rate }))
   return <section className="stack">
-    <SectionHeader title={event ? 'Event participation' : 'Assigned-event participation'}
+    <SectionHeader title="Assigned-event participation"
       description="Event start dates select the assignments. A finalized assigned-event report counts as received regardless of its first-submission date. Completion counts eligible places with a report. Withdrawals and cancellations exclude places from the denominator. Closed events retain their historical cohort." />
     <AnalyticsChart title="Event completion rates" rows={chart} suffix="%" />
     {Object.entries(groups).map(([kind, row]) => <Card className="stack" key={kind}>
@@ -274,17 +274,4 @@ function Compare({ options }) {
         rows={results.filter((row) => row.participation.completion_rate != null).map((row) => ({ ...row, value: row.participation.completion_rate }))} />
     </div>}</Load>}
   </section>
-}
-
-export function EventPerformance({ id }) {
-  const result = useData(`analytics/summary/?event_scope=${id}`)
-  return <Load {...{ result }} label="Loading event participation…">{(groups) => <>
-    <Participation {...{ groups }} event />
-    {Object.entries(groups).map(([kind, data]) => <Card className="stack" key={kind}>
-      <SectionHeader title={`${roles[kind]} assigned-event outcomes`} description="Report outcomes reflect eligible places. Points show the event ledger." />
-      <Metrics items={data} labels={{ reports: 'Reports received', on_time: 'On time', ...Object.fromEntries(
-        Object.entries(counts).filter(([key]) => !['reports', 'independent'].includes(key))) }} />
-      <Metrics items={data.points} labels={balances} />
-    </Card>)}
-  </>}</Load>
 }

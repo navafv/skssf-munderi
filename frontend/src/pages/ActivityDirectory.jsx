@@ -27,17 +27,24 @@ function ZoneStats({ data }) {
 export function ActivityDirectoryPage({ zone = false }) {
   const [params] = useSearchParams()
   const rawStatus = params.get('status')
-  const state = (rawStatus === 'pending' || Object.hasOwn(activityStates, rawStatus)) ? rawStatus : zone ? 'pending' : ''
+  const state = rawStatus === 'all' ? '' : (rawStatus === 'pending' || Object.hasOwn(activityStates, rawStatus)) ? rawStatus : zone ? 'pending' : ''
+  const eventScope = params.get('event') || ''
+  const kind = params.get('organization_type')
+  const activityType = params.get('activity_type') === 'assigned' ? 'assigned' : ''
+  const scope = /^[1-9][0-9]{0,17}$/u.test(eventScope) ? eventScope : ''
+  const organizationType = zone && ['cluster', 'unit'].includes(kind) ? kind : ''
   const options = useData('activities/options/')
-  return <ActivityDirectory key={`${zone}-${state}`} {...{ zone, state, options }} />
+  return <ActivityDirectory key={`${zone}-${state}-${scope}-${organizationType}-${activityType}`}
+    {...{ zone, state, options, scope, organizationType, initialType: activityType }} />
 }
 
-function ActivityDirectory({ zone, state, options }) {
+function ActivityDirectory({ zone, state, options, scope, organizationType, initialType }) {
   const { timezone } = useBranding()
   const [mode, setMode] = useState('cards')
-  const [filters, setFilters] = useState({ page: 1, status: state })
-  const [activityType, setActivityType] = useState('')
-  const [eventId, setEventId] = useState('')
+  const [filters, setFilters] = useState({ page: 1, status: state, ...(scope && { event: scope }),
+    ...(organizationType && { organization_type: organizationType }), ...(initialType && { activity_type: initialType }) })
+  const [activityType, setActivityType] = useState(initialType)
+  const [eventId, setEventId] = useState(scope)
   const [sort, setSort] = useState('-updated_at')
   const independent = activityType === 'independent'
   const { data, error, reload } = useData('activities/?' + new URLSearchParams({ ...filters, ...(zone ? { include: 'summary' } : {}) }))
@@ -65,11 +72,12 @@ function ActivityDirectory({ zone, state, options }) {
     <PageHeader title={zone ? 'Activity Review' : 'My Activities'}
       description={zone ? 'Review finalized reports and evidence from Cluster and Unit organizations.' : 'Event reports and independent activities for your organization.'}
       actions={!zone && <Button to="/my-activities/new" icon={Plus}>Report an independent activity</Button>} />
+    {zone && scope && <Button to={`/events/${scope}?tab=performance`} tone="secondary">Back to event participation</Button>}
     {zone && <ZoneStats data={data?.summary} />}
     {options.error && <EventError error={options.error} retry={options.reload} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()
-      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
+      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), ...(zone && scope && { event: scope }), page: 1 })
     }}>
       <SearchField name="search" label="Search activities" placeholder="Title, event or reference code" maxLength={150} />
       <Select name="activity_type" label="Activity type" value={activityType} onChange={(event) => {
@@ -89,7 +97,7 @@ function ActivityDirectory({ zone, state, options }) {
           {...{ name, label, lookup }} options={options.data} extra={name === 'wing' ? <option value="general">General activity</option> :
             name === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
         {zone && <>
-          <Select name="organization_type" label="Organization type"><option value="">Both types</option><option value="cluster">Cluster</option><option value="unit">Unit</option></Select>
+          <Select name="organization_type" label="Organization type" defaultValue={organizationType}><option value="">Both types</option><option value="cluster">Cluster</option><option value="unit">Unit</option></Select>
           <Select name="late" label="Timeliness"><option value="">All submissions</option><option value="yes">Late</option><option value="no">On time</option></Select>
           <DateRange label="Submission dates" from={{ name: "submitted_from" }} through={{ name: "submitted_to" }} /></>}
       </AdvancedFilters>

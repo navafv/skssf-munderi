@@ -1,51 +1,12 @@
 import { ExternalLink, Instagram } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { SettingsDetails } from '../pages/ActivityConfigPage'
-import { OptionList } from './ui'
-import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, FormSection, InformationRow, NetworkError, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator } from './ui'
-import { DeadlineIndicator } from './presentation'
+import { AccessDenied, Badge, Button, Card, EmptyState, ErrorState, InformationRow, NetworkError, SectionHeader } from './ui'
 import { formatActivityTime } from '../lib/branding'
-import { availabilityLabels, deadlineStates, eventLink, eventStates, phaseStates } from '../lib/events'
-import { useData } from '../lib/useData'
+import { eventLink } from '../lib/events'
 
 export function EventError({ error, retry }) {
+  if (error.status === 403) return <AccessDenied description="Your account cannot access this information." />
   return navigator.onLine ? <ErrorState description={error.message} retry={retry} /> : <NetworkError retry={retry} />
-}
-
-export function EventStatus({ event }) {
-  return <div className="actions">
-    <StatusIndicator status={event.scheduled && event.status === 'published' ? 'scheduled' : event.status} />
-    {event.status === 'published' && !event.scheduled && <small className="muted">{phaseStates[event.time_status]}</small>}
-  </div>
-}
-
-export function Deadline({ event, countdown = false, assigned = false }) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!countdown) return
-    const id = window.setInterval(() => setNow(Date.now()), 30000)
-    return () => window.clearInterval(id)
-  }, [countdown])
-  const lifetime = Date.parse(event.deadline_at) - now
-  const state = countdown && lifetime < 0 ? 'passed' : event.deadline_status
-  const inactive = ['closed', 'cancelled', 'archived'].includes(event.status)
-  const availability = countdown && event.status === 'published' && !event.scheduled
-    ? lifetime < 0 ? 'passed' : Date.parse(event.submission_opens_at) > now ? 'not_open' : 'open'
-    : event.submission_availability
-  const minutes = Math.ceil(Math.max(0, lifetime) / 60000)
-  const remaining = minutes >= 1440 ? `${Math.floor(minutes / 1440)}d ${Math.floor(minutes % 1440 / 60)}h` :
-    minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
-  return <div className="actions">
-    <DeadlineIndicator dateTime={event.deadline_at} label={formatActivityTime(event.deadline_at, event.timezone)}
-      tone={inactive ? 'neutral' : state === 'passed' || event.approaching_deadline ? 'warning' : 'info'} />
-    {assigned && <Badge tone={availability === 'open' ? 'success' : availability === 'passed' ? 'warning' : 'neutral'}>
-      {availabilityLabels[availability]}
-    </Badge>}
-    {assigned && event.approaching_deadline && availability !== 'passed' && !countdown && <Badge tone="warning">Due within 7 days</Badge>}
-    {countdown && (!assigned || !inactive && availability !== 'passed') && <span className="muted">
-      {inactive ? eventStates[event.status] : state === 'passed' ? deadlineStates.passed : `${remaining} remaining`}
-    </span>}
-  </div>
 }
 
 function boldText(line) {
@@ -131,67 +92,4 @@ export function EventPolicies({ scoring, submission, latePolicyApplicable }) {
       {submission?.settings && <SettingsDetails settings={submission.settings} {...{ latePolicyApplicable }} />}
     </Card>
   </div>
-}
-
-const groupLabels = { cluster: 'Clusters', unit: 'Units' }
-
-export function OrganizationPicker({ type, selection, onChange, disabled = false }) {
-  const [preferred, setPreferred] = useState('cluster')
-  const [search, setSearch] = useState('')
-  const [parentSearch, setParentSearch] = useState('')
-  const [parent, setParent] = useState('')
-  const [page, setPage] = useState(1)
-  const [known, setKnown] = useState({})
-  const kind = type === 'both' ? preferred : type
-  const key = kind + '_ids'
-  const picked = selection[key]
-  const parentData = useData(kind === 'unit' ? `organizations/cluster/?${new URLSearchParams({ choice: 'eligible', search: parentSearch })}` : null, { delay: parentSearch ? 250 : 0 })
-  const query = new URLSearchParams({ choice: 'eligible', search, page, ...(kind === 'unit' && parent ? { cluster: parent } : {}) })
-  const records = useData(`organizations/${kind}/?${query}`)
-  const matches = records.data?.results ?? []
-
-  function toggle(item, active) {
-    setKnown((current) => ({ ...current, [`${kind}-${item.id}`]: item.name }))
-    onChange({ ...selection, [key]: active ? [...picked, item.id] : picked.filter((id) => id !== item.id) })
-  }
-  return <section className="stack">
-    <SectionHeader title="Select organizations" actions={<Badge>{selection.cluster_ids.length + selection.unit_ids.length} selected</Badge>} />
-    <div className="form-grid">
-      {type === 'both' && <Select label="Organization type" value={kind} onChange={(event) => { setPreferred(event.target.value); setPage(1) }}>
-        <OptionList entries={groupLabels} />
-      </Select>}
-      <SearchField label={`Find ${groupLabels[kind].toLowerCase()}`} value={search} maxLength={150}
-        onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="Name or code" />
-      {kind === 'unit' && <>
-        <SearchField label="Search for a parent Cluster" value={parentSearch} maxLength={150} onChange={(event) => setParentSearch(event.target.value)} />
-        <Select label="Filter Units by parent Cluster" value={parent} onChange={(event) => { setParent(event.target.value); setPage(1) }}>
-          <option value="">All active Clusters</option>
-          {parent && !parentData.data?.results.some((item) => String(item.id) === parent) && <option value={parent}>{known[`cluster-${parent}`] || `Cluster #${parent}`}</option>}
-          {parentData.data?.results.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </Select>
-      </>}
-    </div>
-    {parentData.error && <EventError error={parentData.error} retry={parentData.reload} />}
-    {records.error && <EventError error={records.error} retry={() => page === 1 ? records.reload() : setPage(1)} />}
-    {!records.data && !records.error && <Skeleton label="Loading eligible organizations…" />}
-    {records.data?.count === 0 && <p className="muted">No eligible organizations match this search.</p>}
-    <FormSection legend={`Eligible ${groupLabels[kind]}`}>{matches.map((item) => <Checkbox key={item.id}
-      label={`${item.name} (${item.code})${item.cluster__name ? ` · ${item.cluster__name}` : ''}`}
-      checked={picked.includes(item.id)} disabled={disabled || (picked.length >= 2000 && !picked.includes(item.id))}
-      onChange={(event) => toggle(item, event.target.checked)} />)}</FormSection>
-    {records.data?.count > 0 && <Pagination {...records.data} page={page} onChange={setPage} />}
-    {Object.entries(groupLabels).map(([group, label]) => {
-      const groupKey = group + '_ids'
-      if (!selection[groupKey].length) return null
-      return <details key={group} className="config-revision">
-        <summary>{label} selected ({selection[groupKey].length})</summary>
-        <div className="actions event-selected">{selection[groupKey].map((id) => {
-          const name = known[`${group}-${id}`] || (kind === group ? matches.find((row) => row.id === id)?.name : '') || `${group === 'cluster' ? 'Cluster' : 'Unit'} #${id}`
-          return <Button key={id} tone="secondary" disabled={disabled} onClick={() => onChange({
-            ...selection, [groupKey]: selection[groupKey].filter((item) => item !== id),
-          })} aria-label={`Remove ${name}`}>{name} ×</Button>
-        })}</div>
-      </details>
-    })}
-  </section>
 }

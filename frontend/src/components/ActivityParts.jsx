@@ -20,15 +20,19 @@ export function ActivityBadges({ activity }) {
   </div>
 }
 
-export function EventSubmissionAction({ event, compact = false }) {
+export function EventSubmissionAction({ event, compact = false, primary = false }) {
   const state = event.activity_submission
   if (!state) return null
+  const editable = state.status === 'draft' && state.can_prepare
   const label = { pending: 'Report pending', draft: 'Report draft', submitted: 'Report submitted' }[state.status] || activityStates[state.status]
-  return <div className="actions">
-    <StatusIndicator status={state.status} label={label} />
-    {!compact && (state.id ? <Button to={activityLink(state.id, false, state.status === 'draft' && state.can_prepare ? '/edit' : '')}
-      tone="secondary" icon={FileText}>{state.status === 'draft' && state.can_prepare ? 'Continue draft' : 'View report'}</Button>
-      : state.can_prepare && <Button to={`/my-activities/new?event=${event.id}`} tone="secondary" icon={FileText}>Start report</Button>)}
+  const action = state.id ? editable ? 'Continue draft' : state.status === 'correction_requested' ? 'View correction request' : 'View report'
+    : state.can_prepare ? state.can_submit ? 'Prepare report' : 'Start draft' : null
+  const to = state.id ? activityLink(state.id, false, editable ? '/edit' : '') : `/my-activities/new?event=${event.id}`
+  return <div className="event-report-state">
+    <div className="stack compact-stack"><StatusIndicator status={state.status} label={label} />
+      {state.reason && <small className="muted">{state.reason}</small>}
+    </div>
+    {!compact && action && <Button {...{ to }} tone={primary ? 'primary' : 'secondary'} icon={FileText}>{action}</Button>}
   </div>
 }
 

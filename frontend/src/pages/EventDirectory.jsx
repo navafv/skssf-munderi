@@ -1,236 +1,98 @@
-import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, LayoutGrid, List, Plus } from 'lucide-react'
-import { useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { LinkTabs, OptionList } from '../components/ui'
+import { CalendarDays, Plus } from 'lucide-react'
 import { ActivityChoice } from '../components/ActivityChoice'
-import { EventSubmissionAction } from "../components/ActivityParts"
-import { Deadline, EventError, EventStatus } from '../components/EventParts'
-import { EventCard } from '../components/presentation'
-import { AdvancedFilters, Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
-import { formatActivityTime, useBranding } from '../lib/branding'
-import { assignedViews, deadlineStates, eventLink, eventRoot, eventStates, localDate, targetTypes } from '../lib/events'
+import { DirectorySearch, useDirectoryQuery } from '../components/DirectorySearch'
+import { EventError } from '../components/EventParts'
+import { EventRecord } from '../components/events/EventRecord'
+import { Button, EmptyState, FilterBar, LinkTabs, OptionList, PageHeader, Pagination, Select, Skeleton, TextLink } from '../components/ui'
+import { assignedViews, deadlineStates, eventRoot, eventStates, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
 
-function EventStats({ data }) {
-  if (!data) return null
-  const labels = { total: 'Total events', ...eventStates, scheduled: 'Scheduled visibility', due_soon: 'Deadlines within 7 days' }
-  return <div className="event-metrics">{Object.entries(labels).map(([key, title]) =>
-    <StatCard key={key} title={title} value={data[key]} />)}</div>
-}
+const zoneViews = { all: 'All events', upcoming: 'Upcoming', ongoing: 'Ongoing' }
+const primaryAssigned = { all: 'All assigned', pending_submission: 'Reports due', approaching: 'Deadlines', upcoming: 'Upcoming' }
+const sorts = { '-start_at': 'Latest event start', start_at: 'Earliest event start', deadline_at: 'Earliest deadline',
+  '-deadline_at': 'Latest deadline', title: 'Title A–Z', '-updated_at': 'Recently edited' }
 
-export function EventDirectoryCard({ event, assigned = false }) {
-  return <EventCard title={event.title} description={event.summary} dateTime={event.start_at}
-    dateLabel={formatActivityTime(event.start_at, event.timezone)} status={<EventStatus {...{ event }} />}
-    image={event.cover ? { src: event.cover.thumbnail || event.cover.url, alt: event.cover.caption || `${event.title} cover` } : null}
-    action={<div className="stack">
-      <div className="actions">{(event.wing_name || assigned) && <small className="muted">{event.wing_name || 'General'}</small>}
-        {event.maximum_points != null && <small className="muted">Max {event.maximum_points} points</small>}</div>
-      {assigned && event.end_at !== event.start_at && <p className="muted">Ends {formatActivityTime(event.end_at, event.timezone)}</p>}
-      <Deadline {...{ event, assigned }} />
-      {assigned && <EventSubmissionAction {...{ event }} />}
-      <div><Button to={eventLink(event.id, '', assigned)} tone="secondary">Open event</Button></div>
-    </div>} />
+function EventFilters({ assigned, values, update, clear }) {
+  const lifecycle = assigned ? { published: 'Published', closed: 'Closed', cancelled: 'Cancelled' } : eventStates
+  const filters = [
+    ['status', 'Status', lifecycle], ['wing', 'Wing', { general: 'General activity' }],
+    ['reporting_year', 'Reporting year', { unassigned: 'Unassigned' }], ['deadline_status', 'Submissions', deadlineStates],
+    ['target_type', 'Recipients', targetTypes], ['sort', 'Order', sorts],
+  ]
+  const activeFilters = filters.filter(([key]) => values[key]).map(([key, label, options]) => ({
+    key, label, value: options[values[key]] || 'Selected',
+  }))
+  return <FilterBar label="Event filters" mobileSheet collapsible {...{ activeFilters }} onClear={clear} onSubmit={(event) => {
+    event.preventDefault()
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    update({ ...fields, ...(fields.status && fields.status !== 'published' ? { view: '' } : {}), page: 1 })
+  }}>
+      <Select name="status" label="Status" defaultValue={values.status}><option value="">All statuses</option><OptionList entries={lifecycle} /></Select>
+      <ActivityChoice name="wing" label="Wing" endpoint="wings/" queryParams={{ choice: '1', usage: 'events' }} paginated
+        extra={<option value="general">General activity</option>} defaultValue={values.wing} />
+      <ActivityChoice name="reporting_year" label="Reporting year" endpoint="reporting-years/" queryParams={{ choice: '1', usage: 'events' }}
+        paginated defaultValue={values.reporting_year} extra={<option value="unassigned">Unassigned</option>} />
+      {!assigned && <Select name="target_type" label="Recipients" defaultValue={values.target_type}><option value="">All recipients</option><OptionList entries={targetTypes} /></Select>}
+      <Select name="deadline_status" label="Submission window" defaultValue={values.deadline_status}><option value="">Any time</option><OptionList entries={deadlineStates} /></Select>
+      <Select name="sort" label="Sort by" defaultValue={values.sort}><option value="">Default order</option><OptionList entries={sorts} /></Select>
+      <Button type="submit" tone="secondary">Apply filters</Button>
+  </FilterBar>
 }
 
 export function EventDirectoryPage({ assigned = false }) {
-  const [params] = useSearchParams()
-  const requested = params.get('view')
-  const view = assigned && Object.hasOwn(assignedViews, requested) ? requested : 'all'
-  const requestedStatus = params.get('status')
-  const initialStatus = !assigned && Object.hasOwn(eventStates, requestedStatus) ? requestedStatus : ''
-  return <EventDirectory key={`${assigned}-${view}-${initialStatus}`} {...{ assigned, view, initialStatus }} />
+  return <EventDirectory key={String(assigned)} {...{ assigned }} />
 }
 
-function EventDirectory({ assigned, view, initialStatus }) {
-  const [mode, setMode] = useState('cards')
-  const [filters, setFilters] = useState({ page: 1, ...(initialStatus ? { status: initialStatus } : {}) })
-  const { data, error, reload } = useData('events/?' + new URLSearchParams({
-    ...filters, ...(view === 'all' ? {} : { view }), ...(!assigned ? { include: 'summary' } : {}),
-  }))
-  const root = eventRoot(assigned)
-  const link = (id) => eventLink(id, '', assigned)
-  const references = [
-    ['wing', 'Wing', 'wings', <option key="general" value="general">General activity</option>],
-    ['reporting_year', 'Reporting year', 'reporting-years', <option key="unassigned" value="unassigned">Unassigned</option>],
-  ]
-  const columns = [
-    { key: 'title', label: 'Event', rowHeader: true, render: (row) => <>
-      <Button to={link(row.id)} tone="quiet">
-        {assigned && row.cover && <img className="assigned-event-thumbnail" src={row.cover.thumbnail || row.cover.url} alt="" loading="lazy" />}
-        {row.title}
-      </Button>
-      <small>{row.reference_code}{assigned && row.summary ? ` · ${row.summary}` : ''}</small>
-    </> },
-    { key: 'wing_name', label: 'Wing', render: (row) => row.wing_name || 'General' },
-    { key: 'start_at', label: assigned ? 'Event dates' : 'Starts', render: (row) => <>
-      {formatActivityTime(row.start_at, row.timezone)}
-      {assigned && row.end_at !== row.start_at && <small>Ends {formatActivityTime(row.end_at, row.timezone)}</small>}
-    </> },
-    { key: 'deadline_at', label: 'Deadline', render: (row) => <Deadline event={row} {...{ assigned }} /> },
-    { key: 'maximum_points', label: 'Max points', render: (row) => row.maximum_points ?? '—' },
-    { key: 'status', label: 'Status', render: (row) => <><EventStatus event={row} />{assigned && <EventSubmissionAction event={row} compact />}</> },
-  ]
-  return <section className="stack">
-    <PageHeader title={assigned ? 'Assigned Events' : filters.status === 'draft' ? 'Draft events' : 'Events'}
-      description={assigned ? undefined : 'Plan and publish Zone events, deadlines, and recipient assignments.'} actions={<>
-      <Button to={`${root}/calendar`} tone="secondary" icon={CalendarDays}>Calendar</Button>
-      {!assigned && <Button to="/events/new" icon={Plus}>Create event</Button>}
-    </>} />
-    {assigned ? <LinkTabs label="Assigned event views" current={view}
-      items={Object.entries(assignedViews).map(([id, label]) => ({ id, label, to: id === 'all' ? root : `${root}?view=${id}` }))} />
-      : <EventStats data={data?.summary} />}
-    <FilterBar onSubmit={(event) => {
-      event.preventDefault()
-      setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
-    }}>
-      <SearchField name="search" label="Search events" placeholder="Title or reference code" maxLength={150} />
-      <AdvancedFilters>
-        {references.map(([name, label, lookup, extra]) => <ActivityChoice key={name} {...{ name, label, extra }} endpoint={lookup + '/'} queryParams={{ choice: '1', usage: 'events' }} paginated />)}
-        {!assigned && <Select name="target_type" label="Target type"><option value="">All targets</option><OptionList entries={targetTypes} /></Select>}
-        <Select name="status" label="Lifecycle" defaultValue={initialStatus}><option value="">All states</option><OptionList entries={assigned
-          ? { published: 'Published', closed: 'Closed', cancelled: 'Cancelled' } : eventStates} /></Select>
-        <Select name="deadline_status" label="Deadline status"><option value="">All deadlines</option><OptionList entries={deadlineStates} /></Select>
-        <Select name="sort" label="Sort by"><OptionList entries={{
-          '-start_at': 'Latest event start', start_at: 'Earliest event start', deadline_at: 'Earliest deadline',
-          '-deadline_at': 'Latest deadline', title: 'Title A–Z', '-updated_at': 'Recently edited',
-        }} /></Select>
-      </AdvancedFilters>
-      <Button type="submit" tone="secondary">Apply filters</Button>
-    </FilterBar>
-    <ViewSwitch label="Event view" value={mode} onChange={setMode}
-      choices={[{ value: 'cards', label: 'Cards', icon: LayoutGrid }, { value: 'table', label: 'Table', icon: List }]} />
-    {error && <EventError error={error} retry={() => filters.page === 1 ? reload() : setFilters((previous) => ({ ...previous, page: 1 }))} />}
-    {!data && !error && <Skeleton label="Loading events…" />}
-    {data?.count === 0 && <EmptyState title={assigned ? 'No matching assigned events' : 'No matching events'}
-      description={assigned ? 'Try another event view or change the filters.' : 'Change a filter or create an event.'} />}
-    {data?.results.length > 0 && <>
-      {mode === 'table' ? <Card className="directory"><DataTable label={assigned ? 'Assigned events' : 'Events'} rows={data.results} {...{ columns }} /></Card>
-        : <div className="event-cards">{data.results.map((row) =>
-          <EventDirectoryCard key={row.id} event={row} {...{ assigned }} />)}</div>}
-      <Pagination {...data} page={filters.page} onChange={(page) => setFilters((previous) => ({ ...previous, page }))} />
-    </>}
-  </section>
-}
-
-const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const monthPattern = /^(19[0-9]{2}|[2-9][0-9]{3})-(0[1-9]|1[0-2])$/u
-const markerLabels = { event: 'Event date', opens: 'Submissions open', due: 'Submission deadline' }
-const calendarCategories = {
-  events: 'Event dates', corrections: 'Correction deadlines', announcements: 'Announcements',
-}
-
-function calendarMarkers(events, day, timezone) {
-  const markers = []
-  for (const { event, starts, ends, opens, deadline } of events) {
-    if (starts <= day && ends >= day) {
-      const times = [
-        starts === day ? formatActivityTime(event.start_at, timezone) : null,
-        ends === day && event.start_at !== event.end_at ? formatActivityTime(event.end_at, timezone) : null,
-      ].filter(Boolean)
-      markers.push({ event, kind: 'event', date: starts === day ? event.start_at : ends === day ? event.end_at : null, time: times.join(' → ') })
-    }
-    if (opens === day) markers.push({ event, kind: 'opens', date: event.submission_opens_at, time: formatActivityTime(event.submission_opens_at, timezone) })
-    if (deadline === day) markers.push({ event, kind: 'due', date: event.deadline_at, time: formatActivityTime(event.deadline_at, timezone) })
-  }
-  return markers.sort((a, b) => (Date.parse(a.date) || 0) - (Date.parse(b.date) || 0))
-}
-
-export function EventCalendarPage({ assigned = false }) {
-  const { timezone } = useBranding()
-  const [params, setParams] = useSearchParams()
-  const requestedMonth = params.get('month') || ''
-  const month = monthPattern.test(requestedMonth) && requestedMonth <= '9998-12' ? requestedMonth : ''
-  const requestedCategory = params.get('category')
-  const category = Object.hasOwn(calendarCategories, requestedCategory) ? requestedCategory : 'events'
-  const layout = params.get('layout') === 'agenda' ? 'agenda' : 'month'
-  const requestedPage = Number(params.get('page'))
-  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
-  const { data, error, reload } = useData('calendar/?' + new URLSearchParams({ page, category, ...(month ? { month } : {}) }))
-  const root = eventRoot(assigned)
-  const displayed = data?.month || month || localDate(Date.now(), timezone).slice(0, 7)
-  const [year, number] = displayed.split('-').map(Number)
-  const first = new Date(Date.UTC(year, number - 1, 1))
-  const dayCount = new Date(Date.UTC(year, number, 0)).getUTCDate()
-  const monthTitle = new Intl.DateTimeFormat('en-IN', { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(first)
-  const matchingEvents = (category === "events" ? data?.results : null)?.map((event) => ({
-    event, starts: localDate(event.start_at, data.timezone), ends: localDate(event.end_at, data.timezone),
-    opens: localDate(event.submission_opens_at, data.timezone), deadline: localDate(event.deadline_at, data.timezone),
-  })) ?? []
-  const days = Array.from({ length: dayCount }, (_, index) => {
-    const number = index + 1
-    const date = `${displayed}-${String(number).padStart(2, '0')}`
-    const markers = category === 'events' ? calendarMarkers(matchingEvents, date, data?.timezone)
-      : (data?.results ?? []).filter((item) => item.day === date).map((item) => ({ item }))
-    return { number, date, markers }
+function EventDirectory({ assigned }) {
+  const { values, update, clear } = useDirectoryQuery({
+    search: '', view: '', status: '', wing: '', reporting_year: '', deadline_status: '', ...(!assigned && { target_type: '' }), sort: '', page: 1,
   })
-
-  function update(next) {
-    setParams({ ...(month ? { month } : {}), layout, category, page: '1', ...next })
+  const root = eventRoot(assigned)
+  const views = assigned ? assignedViews : zoneViews
+  const primary = assigned ? primaryAssigned : zoneViews
+  const view = Object.hasOwn(views, values.view) ? values.view : 'all'
+  const defaultSort = ['approaching', 'pending_submission', 'accepting'].includes(view) ? 'deadline_at'
+    : view === 'upcoming' ? 'start_at' : '-start_at'
+  const args = { ...values, view: view === 'all' ? '' : view, sort: values.sort || defaultSort }
+  const query = new URLSearchParams(Object.entries(args).filter(([, value]) => value !== ''))
+  const { data, error, reload } = useData('events/?' + query, { delay: values.search.trim() ? 250 : 0 })
+  const filtered = view !== 'all' || Object.entries(values).some(([key, value]) => !['view', 'page', 'sort'].includes(key) && value)
+  const tab = assigned ? view : values.status === 'draft' ? 'draft' : view
+  const switchView = (id) => {
+    const params = new URLSearchParams(Object.entries(values).filter(([key, value]) => !['view', 'status', 'page', 'sort'].includes(key) && value))
+    if (id === 'draft') params.set('status', id)
+    else if (id !== 'all') params.set('view', id)
+    return root + (params.size ? '?' + params : '')
   }
+  const featured = assigned ? primary : { all: primary.all, draft: 'Drafts', upcoming: primary.upcoming, ongoing: primary.ongoing }
+  const more = Object.fromEntries(Object.entries(views).filter(([value]) => !Object.hasOwn(primary, value)))
 
-  function shift(offset) {
-    const date = new Date(Date.UTC(year, number - 1 + offset, 1))
-    const value = date.toISOString().slice(0, 7)
-    if (monthPattern.test(value) && value <= '9998-12') update({ month: value })
-  }
-
-  const navigation = `?calendar=${displayed}&layout=${layout}`
-  function dayEntries(day, agenda) {
-    return day.markers.map(({ event, kind, date, time, item }) => {
-      if (item) return <Button key={item.id} tone="quiet" className="calendar-entry" to={item.url}>
-        <Badge tone={category === 'corrections' ? 'warning' : 'info'}>{item.label}</Badge><span>{item.title}</span>
-      </Button>
-      const content = <>
-        <Badge tone={kind === 'due' ? 'warning' : kind === 'opens' ? 'info' : 'neutral'}>{markerLabels[kind]}</Badge>
-        <span>{event.title}{event.status === 'closed' && <small> · Closed</small>}</span>
-        {agenda && time && <time className="muted" dateTime={date || undefined}>{time}</time>}
-      </>
-      return <div className="calendar-record" key={`${event.id}-${kind}`}>
-        <Button tone="quiet" className="calendar-entry"
-          to={eventLink(event.id, '', assigned) + (assigned ? navigation : '')}>{content}</Button>
-        {assigned && kind === 'due' && <EventSubmissionAction event={event} compact />}
-      </div>
-    })
-  }
-
-  return <section className="stack">
-    <PageHeader title="Event Calendar" description={assigned ? 'Assigned event dates, submission openings and deadlines.' :
-      'Published events and submission deadlines in the Zone timezone.'}
-      actions={<Button to={root} tone="secondary" icon={ArrowLeft}>{assigned ? 'Assigned Events' : 'Events'}</Button>} />
-    <Card className="stack">
-      <div className="actions">
-        <Button tone="secondary" icon={ChevronLeft} onClick={() => shift(-1)} disabled={displayed === '1900-01'}>Previous month</Button>
-        <Input label="Calendar month" type="month" min="1900-01" max="9998-12" value={displayed} onChange={(event) => {
-          if (monthPattern.test(event.target.value) && event.target.value <= '9998-12') update({ month: event.target.value })
-        }} />
-        <Button tone="secondary" icon={ChevronRight} onClick={() => shift(1)} disabled={displayed === '9998-12'}>Next month</Button>
-        <Button tone="quiet" onClick={() => update({ month: localDate(Date.now(), data?.timezone || timezone).slice(0, 7) })}>This month</Button>
-      </div>
-      <SectionHeader title={monthTitle} description={data?.timezone} />
-      <Select label="Calendar category" value={category} onChange={(event) => update({ category: event.target.value })}>
-        <OptionList entries={calendarCategories} />
-      </Select>
-      <ViewSwitch label="Calendar layout" value={layout} onChange={(value) => update({ layout: value, page })}
-        choices={[{ value: 'month', label: 'Month', icon: CalendarDays }, { value: 'agenda', label: 'Agenda', icon: List }]} />
-      {error && <EventError error={error} retry={() => page === 1 ? reload() : update({})} />}
-      {!data && !error && <Skeleton label="Loading calendar…" />}
-      {data?.count === 0 && <EmptyState title="No entries in this category this month" />}
-      {data?.count > 0 && <>
-        {layout === 'month' ? <div className="event-calendar">
-          {weekdays.map((day) => <span className="event-weekday muted" key={day}>{day}</span>)}
-          {Array.from({ length: first.getUTCDay() }, (_, index) => <span aria-hidden="true" key={`blank-${index}`} className="event-calendar-blank" />)}
-          {days.map((day) => <section key={day.date} className={`event-calendar-day${day.markers.length ? '' : ' event-calendar-empty'}`}>
-            <time dateTime={day.date} aria-label={`${day.number} ${monthTitle}`}>{day.number}</time>
-            {dayEntries(day, false)}
-          </section>)}
-        </div> : <div className="stack">
-          {days.filter((day) => day.markers.length).map((day) => <section className="event-agenda-day stack" key={day.date}>
-            <h3><time dateTime={day.date}>{day.number} {monthTitle}</time></h3>
-            <div className="stack">{dayEntries(day, true)}</div>
-          </section>)}
-        </div>}
-        <Pagination {...data} {...{ page }} onChange={(value) => update({ page: value })} />
-      </>}
-    </Card>
+  return <section className="stack event-workspace">
+    <PageHeader title={assigned ? 'Assigned events' : 'Events'} actions={<>
+      <Button to={root + '/calendar'} tone="secondary" icon={CalendarDays}>Calendar</Button>
+      {!assigned && <Button to="/events/new" icon={Plus}>New event</Button>}
+    </>} />
+    <LinkTabs label="Event views" current={tab} items={Object.entries(featured).map(([id, label]) => ({ id, label, to: switchView(id) }))} />
+    <DirectorySearch label="Search events" placeholder="Event title or description" value={values.search} onSearch={(search) => update({ search, page: 1 })} />
+    <div className={assigned ? "event-directory-tools event-directory-tools--assigned" : "event-directory-tools"}>
+      <EventFilters
+        {...{ assigned, values, update }} clear={() => update({ status: '', wing: '', reporting_year: '', deadline_status: '', target_type: '', sort: '', page: 1 })} />
+      {assigned && <Select label="More event views" value={Object.hasOwn(more, view) ? view : ''} onChange={(event) =>
+        update({ view: event.target.value, status: '', sort: '', page: 1 })}>
+        <option value="">Choose a view</option><OptionList entries={more} />
+      </Select>}
+    </div>
+    {assigned && <p className="event-report-links"><TextLink to="/my-activities?status=draft&activity_type=assigned">Report drafts</TextLink>
+      <TextLink to="/my-activities?status=correction_requested&activity_type=assigned">Corrections</TextLink></p>}
+    {error && <EventError error={error} retry={() => values.page === 1 ? reload() : update({ page: 1 })} />}
+    {!data && !error && <Skeleton label="Loading events…" />}
+    {data?.count === 0 && <EmptyState title={filtered ? view === 'upcoming' ? 'No upcoming events' : 'No matching events'
+      : assigned ? 'No assigned events yet' : 'No events yet'}
+      action={filtered ? <Button tone="secondary" onClick={clear}>Show all events</Button>
+        : !assigned && <Button to="/events/new">New event</Button>} />}
+    {data?.results.length > 0 && <>
+      <div className="event-record-list">{data.results.map((event) => <EventRecord key={event.id} {...{ event, assigned }} />)}</div>
+      <Pagination {...data} page={values.page} onChange={(page) => update({ page })} />
+    </>}
   </section>
 }

@@ -5,6 +5,8 @@
 @import "./styles/shell.css";
 @import "./styles/operations.css";
 
+@import "./styles/events.css";
+
 @theme inline {
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);

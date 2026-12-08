@@ -1,9 +1,5 @@
-import { CalendarDays, Clock } from 'lucide-react'
-import { Badge, Card, ImagePreview, SectionHeader, Stack } from './ui'
-
-export function DeadlineIndicator({ dateTime, label, tone = 'neutral' }) {
-  return <Badge tone={tone}><Clock aria-hidden="true" /><time dateTime={dateTime}>{label}</time></Badge>
-}
+import { CalendarDays } from 'lucide-react'
+import { Card, ImagePreview, SectionHeader, Stack } from './ui'
 
 export function RecordCard({ title, description, meta, status, image, action, children }) {
   return <Card as="article" className="record-card">

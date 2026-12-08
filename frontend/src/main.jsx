@@ -27,7 +27,7 @@ const ActivityDetailPage = page(() => import('./pages/ActivityDetail'), 'Activit
 const PointsAdjustmentPage = page(() => import('./pages/Points'), 'PointsAdjustmentPage')
 const PointsPage = page(() => import('./pages/Points'), 'PointsPage')
 const ActivityFormPage = page(() => import('./pages/ActivityForm'), 'ActivityFormPage')
-const EventCalendarPage = page(() => import('./pages/EventDirectory'), 'EventCalendarPage')
+const EventCalendarPage = page(() => import('./pages/EventCalendar'), 'EventCalendarPage')
 const EventDirectoryPage = page(() => import('./pages/EventDirectory'), 'EventDirectoryPage')
 const EventDetailPage = page(() => import('./pages/EventDetail'), 'EventDetailPage')
 const EventFormPage = page(() => import('./pages/EventForm'), 'EventFormPage')

@@ -15,7 +15,7 @@ import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 import { ActivityMediaEditor } from './ActivityMedia'
-import { ReferenceFields } from './EventForm'
+import { ReferenceFields } from '../components/ReferenceFields'
 
 const textFields = [
   ['title', 'Activity title', 150], ['venue', 'Venue (optional)', 180],

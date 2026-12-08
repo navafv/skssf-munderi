@@ -41,7 +41,7 @@ The paths in this table are relative to `frontend/src/components/`. Existing imp
 | FormField, Input, PasswordInput, Textarea, SearchField, Select, SearchableSelect, OptionList | `ui/forms.jsx` | Native text, number, password, search and select fields, including native multiple selection. Label, hint, required treatment and field error. | Auth, content editors, accounts and scoped choices reuse one field treatment. Searchable selectors keep their existing pagination and abort behavior. |
 | Checkbox, Radio, FormSection, DateInput, DateTimeInput, DateRange, FormActions | `ui/forms.jsx` | Native choices, grouped multi-recipient checkboxes, date fields, ranges and action bars. | Event targeting, activity and event editing, rankings, activity review filters, points and reports. |
 | DataTable | `ui/data.jsx` | Typed columns, optional sort and renderer, compact rows, scoped row headers, local loading/error/empty slots and pagination. Record layout by default. Scroll variant for intrinsically comparative tables. | Organization, account, event, activity, ranking, audit, points and report tables. Activity title sorting follows the existing API options. |
-| RecordCard, EventCard, RecordList, DeadlineIndicator | `presentation.jsx` | Shared event, activity and inbox card anatomy, compact stacked lists and dated workflow cues. | Assigned events, activity directories and notifications. The DataTable record layout serves smaller screens for the organization records. |
+| RecordCard, EventCard, RecordList | `presentation.jsx` | Activity and inbox card anatomy and compact record lists. | Activity directories and notifications. Event workspaces use the M7 EventRecord. |
 | StatusIndicator, Badge, NotificationIndicator | `ui/status.jsx` | Lifecycle mapping with meaningful text and icons, compact status tones and unread count. | Organization, account, event, activity, Wing and announcement statuses. Bell trigger includes full unread count in its accessible name. |
 | BrandMark, SidebarItem, NavigationGroup, MobileNavItem, Breadcrumbs, BackLink, LinkTabs, ViewSwitch, Pagination | `ui/navigation.jsx` | Shared identity and navigation primitives, current-page semantics, labeled back controls, optional page size and result counts. | Existing sidebar, breadcrumb, tab and form consumers. MobileNavItem is ready for M5 bottom navigation. |
 | Overlay, Modal, Drawer, BottomSheet, ConfirmDialog | `overlays.jsx` | Native modal focus containment, focus return, Escape handling, background scroll lock and safe-area scrolling. Destructive confirmation becomes a sheet on phones. | Existing confirmations, navigation drawer, gallery viewer and mobile filters. Unsaved-change prompts retain the shared confirm path. |
@@ -77,3 +77,16 @@ M5 can build the new shell using the navigation and overlay primitives. M6–M10
 | OrganizationPicker | `frontend/src/components/OrganizationPicker.jsx` | Lightweight choices shared by account enrollment, the Unit parent selector and the directory’s Cluster filter. |
 
 The dashboard-specific analytics wrapper and announcement-card adapter have been retired. The M4 chart, table and overlay primitives remain shared.
+
+## M7 shared event adoption
+
+| Component | Source | Consumer |
+|---|---|---|
+| EventRecord, EventSchedule, EventStatus, Deadline, DeadlineTime, RecipientScope, EventCover | `frontend/src/components/events/EventRecord.jsx` | Zone and local event cards, event details, publication preview, M6 deadline lists and calendar time labels. |
+| RecipientSelector | `frontend/src/components/events/RecipientSelector.jsx` | Draft targeting and published recipient additions. Uses M3 eligible choices and the existing parent picker. |
+| EventCoverField and EventMediaGallery | `frontend/src/components/events/EventCoverField.jsx`, `frontend/src/pages/EventMedia.jsx` | Editor cover preview and upload progress, shared gallery and scoped supporting files. |
+| EventParticipation | `frontend/src/components/events/EventParticipation.jsx` | Zone event outcomes, historical assignment metrics and links to scoped reports. |
+| CalendarToolbar, MonthCalendar, AgendaList | `frontend/src/pages/EventCalendar.jsx` | Role-aware month and agenda views with keyboard date selection and page-aware date summaries. |
+| EventSubmissionAction, ReferenceFields | `frontend/src/components/ActivityParts.jsx`, `frontend/src/components/ReferenceFields.jsx` | Assigned event report state and existing content editors. M8 uses the same activity routes. |
+
+The event table/card switch, duplicated analytics presentation, countdown timer and standalone recipient picker were replaced. The generic record and media primitives remain available to other workspaces.

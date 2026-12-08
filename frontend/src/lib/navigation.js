@@ -1,3 +1,4 @@
+import { eventCalendarBack } from './events'
 import { Building2, CalendarDays, ClipboardList, FileText, House, LayoutDashboard, Megaphone, Settings, Trophy, Wallet } from 'lucide-react'
 
 export const roleNames = { zone: 'Zone', cluster: 'Cluster', unit: 'Unit' }
@@ -89,9 +90,8 @@ export function workspaceContext(location, role) {
   }
   if (current && (pathname !== current.path || label)) back = parent
   if (current && /\/(edit|correction)$/.test(pathname)) back = pathname.replace(/\/(edit|correction)$/, '')
-  const month = search.get('calendar') || ''
-  if (role !== 'zone' && /^\/assigned-events\/[^/]+$/.test(pathname) && /^\d{4}-(0[1-9]|1[0-2])$/u.test(month)) {
-    back = '/assigned-events/calendar?' + new URLSearchParams({ month, layout: search.get('layout') === 'agenda' ? 'agenda' : 'month' })
+  if ((role === 'zone' ? /^\/events\/\d+$/u : /^\/assigned-events\/\d+$/u).test(pathname)) {
+    back = eventCalendarBack(search, role !== 'zone') || back
   }
   if (pathname === '/notifications') back = '/dashboard'
   if (pathname === '/points/adjust') back = '/points'
