@@ -5,7 +5,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, Input, LinkTabs, Loading, PageHeader, Pagination, SearchField, SearchableSelect, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Alert, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, Input, LinkTabs, Loading, PageHeader, Pagination, SearchField, SearchableSelect, SectionHeader, Select, Skeleton, StatusIndicator, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
@@ -18,13 +18,8 @@ import { ActivityPage } from './ActivityPage'
 const labels = { cluster: 'Cluster', unit: 'Unit' }
 const statuses = ['active', 'suspended', 'archived']
 const actionLabels = { activate: 'Activate', suspend: 'Suspend', archive: 'Archive', restore: 'Restore' }
-const statusTone = { active: 'success', suspended: 'warning', archived: 'neutral' }
 const apiRoot = (kind) => `organizations/${kind}/`
 const routeRoot = (kind) => `/${kind}s`
-
-function StatusBadge({ status }) {
-  return <Badge tone={statusTone[status]}>{status[0].toUpperCase() + status.slice(1)}</Badge>
-}
 
 function Failure({ error, reload }) {
   return <ErrorState description={error.message} action={<Button tone="secondary" onClick={reload}>Try again</Button>} />
@@ -70,7 +65,7 @@ function OrganizationDirectory({ kind, cluster, clusterName }) {
     { key: 'name', label, rowHeader: true, render: (item) => <Button tone="quiet" to={`${base}/${item.id}`}>{item.name}</Button> },
     { key: 'code', label: 'Code' },
     ...(kind === 'unit' && !cluster ? [{ key: 'cluster_name', label: 'Parent Cluster' }] : []),
-    { key: 'status', label: 'Status', render: (item) => <><StatusBadge status={item.status} />
+    { key: 'status', label: 'Status', render: (item) => <><StatusIndicator status={item.status} />
       {item.status === 'active' && item.cluster_status && item.cluster_status !== 'active' && <small>Blocked by parent Cluster</small>}</> },
   ]
   const create = <Button to={`${base}/new${cluster ? `?cluster=${cluster}` : ''}`} icon={Plus}>Create {label}</Button>
@@ -110,7 +105,7 @@ export function OrganizationListPage({ kind }) {
 
 function ProfileCard({ record, own = false }) {
   return <Card className="stack">
-    <SectionHeader title="Organizational information" actions={<StatusBadge status={record.status} />} />
+    <SectionHeader title="Organizational information" actions={<StatusIndicator status={record.status} />} />
     {record.cluster_status && record.cluster_status !== 'active' && <Alert tone="warning">Access is blocked by the parent Cluster.</Alert>}
     <dl className="detail-grid">
       {[['Code', record.code],
@@ -165,7 +160,7 @@ function Lifecycle({ path, record, kind, action, onClose, onSaved }) {
     {data && <>
       <p className="muted">New status: {data.target_status}. Review all {data.affected.length} affected organizations.</p>
       <ul className="affected-list">{data.affected.map((item) =>
-        <li key={`${item.kind}-${item.id}`}><strong>{item.name}</strong> <span className="muted">({item.code}, {labels[item.kind]})</span> <StatusBadge status={item.status} /></li>)}</ul>
+        <li key={`${item.kind}-${item.id}`}><strong>{item.name}</strong> <span className="muted">({item.code}, {labels[item.kind]})</span> <StatusIndicator status={item.status} /></li>)}</ul>
     </>}
   </ConfirmDialog>
 }

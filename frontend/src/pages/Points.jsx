@@ -7,7 +7,7 @@ import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, Select,
+import { Alert, Badge, Button, Card, DataTable, DateRange, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, Select,
   Skeleton, StatCard, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { formatActivityTime, useBranding } from '../lib/branding'
@@ -83,8 +83,8 @@ export function PointsPage({ zone = false }) {
         <option value="">Both types</option><OptionList entries={kindLabels} /></Select>}
       {filterFields.map(([name, label, lookup]) => <FilterChoice key={name} {...{ name, label, lookup, endpoint }}
         initial={defaults[name]} options={options.data} />)}
-      <DateInput label="Posted from" name="from" defaultValue={defaults.from} />
-      <DateInput label="Posted through" name="through" defaultValue={defaults.through} />
+      <DateRange label="Posting dates" from={{ name: "from", defaultValue: defaults.from }}
+        through={{ name: "through", defaultValue: defaults.through }} />
       <Select label="Sort by" name="sort" defaultValue={defaults.sort}>
         <OptionList entries={{ '-created_at': 'Newest first', created_at: 'Oldest first', '-amount': 'Most points', amount: 'Fewest points' }} /></Select>
       <Button type="submit" tone="secondary">Apply filters</Button>

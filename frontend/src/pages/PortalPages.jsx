@@ -1,5 +1,5 @@
-import { ArrowRight, Building2, CalendarDays, ClipboardList, MapPinOff, Settings } from 'lucide-react'
-import { Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
+import { ArrowRight, CalendarDays, ClipboardList, MapPinOff, Settings } from 'lucide-react'
+import { BrandMark, Button, Card, EmptyState, PageHeader, SectionHeader } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { lazy } from 'react'
@@ -14,7 +14,7 @@ export function HomePage() {
   return (
     <section className="hero">
       <div>
-        <div className="hero-identity"><span className="hero-mark"><Building2 aria-hidden="true" /></span><span>{name}</span></div>
+        <div className="hero-identity"><BrandMark /><span>{name}</span></div>
         <h1>{portal_title}</h1>
         {portal_description && <p>{portal_description}</p>}
         <Button to={user ? user.must_change_password ? '/account/password' : '/dashboard' : '/login'} icon={ArrowRight}>{user ? user.must_change_password ? 'Change password' : 'Open dashboard' : 'Sign in'}</Button>

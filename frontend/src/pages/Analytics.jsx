@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import { ActivityChoice } from '../components/ActivityChoice'
 import { activityLink, activityStates } from '../components/ActivityParts'
 import { EventError } from '../components/EventParts'
-import { Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, Input, PageHeader,
+import { Badge, Button, Card, DataTable, DateRange, EmptyState, FilterBar, Input, PageHeader,
   Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { formatActivityTime, useBranding } from '../lib/branding'
@@ -103,8 +103,8 @@ export function RankingsPage() {
       <Select label="Ranking population" name="population" defaultValue={initial.population || 'current'}>
         <option value="current">Currently eligible</option><option value="historical">Historical creation cohort</option></Select>
       <Choices options={options.data} {...{ initial }} />
-      <DateInput label="Transaction date from" name="from" defaultValue={initial.from} />
-      <DateInput label="Transaction date through" name="through" defaultValue={initial.through} />
+      <DateRange label="Transaction dates" from={{ name: "from", defaultValue: initial.from }}
+        through={{ name: "through", defaultValue: initial.through }} />
       <Input type="number" label="Calendar year (optional)" name="year" min="1900" max="9998" defaultValue={initial.year} />
       <Select label="Month (optional)" name="month" defaultValue={initial.month || ''}><option value="">All months</option>
         {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{monthNames.format(new Date(Date.UTC(2024, i, 1)))}</option>)}</Select>
@@ -144,10 +144,10 @@ function PerformanceCharts({ data }) {
   const review = Object.entries(activityStates).filter(([key]) => key !== 'draft').map(([key, label]) =>
     ({ label, value: data.summary[key === 'correction_requested' ? 'corrections' : key] })).filter((row) => row.value > 0)
   return <div className="dashboard-grid">
-    <AnalyticsChart title="Submissions over time" rows={data.trend} field="submissions" description="Grouped by first submission date." />
-    <AnalyticsChart title="Approvals over time" rows={data.trend} field="approvals" description="Grouped by the award date of currently approved reports." />
-    <AnalyticsChart title="Net points over time" rows={data.trend} field="points" description="Grouped by transaction date, including adjustments and reversals." />
-    <AnalyticsChart title="Activities by start date" rows={data.trend} field="activities" description="Uses the start date in each current submitted revision." />
+    <AnalyticsChart variant="line" title="Submissions over time" rows={data.trend} field="submissions" description="Grouped by first submission date." />
+    <AnalyticsChart variant="line" title="Approvals over time" rows={data.trend} field="approvals" description="Grouped by the award date of currently approved reports." />
+    <AnalyticsChart variant="line" title="Net points over time" rows={data.trend} field="points" description="Grouped by transaction date, including adjustments and reversals." />
+    <AnalyticsChart variant="line" title="Activities by start date" rows={data.trend} field="activities" description="Uses the start date in each current submitted revision." />
     <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups. General activities appear when selected." />
     <AnalyticsChart title="Review status distribution" rows={review} />
   </div>
@@ -220,8 +220,8 @@ function PerformanceWorkspace({ zone, scope }) {
       }}>
         <Choices options={options.data} initial={params} />
         {zone && !scope && <SupplementalOrgChoice options={options.data} initial={params} />}
-        <DateInput label="From" name="from" defaultValue={params.from} />
-        <DateInput label="Through" name="through" defaultValue={params.through} />
+        <DateRange label="Date range" from={{ name: "from", defaultValue: params.from }}
+          through={{ name: "through", defaultValue: params.through }} />
         <Select label="Trend interval" name="interval" defaultValue={params.interval || 'months'}>
           <option value="months">Monthly</option><option value="years">Annual</option>
         </Select>
@@ -263,7 +263,7 @@ function Compare({ options }) {
       {[1, 2, 3, 4].map((index) => <Choice key={kind + index} lookup={kind} name="organizations" label={`Organization ${index}`}
         {...{ options }} required={index < 3} />)}
       <Choices {...{ options }} />
-      <DateInput label="From" name="from" /><DateInput label="Through" name="through" /><Button type="submit">Compare</Button>
+      <DateRange label="Date range" from={{ name: "from" }} through={{ name: "through" }} /><Button type="submit">Compare</Button>
     </FilterBar>
     {query && <Load {...{ result }} label="Loading comparison…">{({ results }) => <div className="dashboard-grid">
       <AnalyticsChart title="Net points comparison" rows={results} field="net" />
@@ -325,8 +325,8 @@ export function DashboardPerformance({ zone = false, performance }) {
       </div>)}
       <div className="dashboard-grid">
         <AnalyticsChart title="Wing performance" rows={data.wings} field="points" description="Top 20 groups by reports or net points, up to 40 groups." />
-        <AnalyticsChart title="Monthly reports" rows={data.trend} field="submissions" />
-        <AnalyticsChart title="Monthly net points" rows={data.trend} field="points" />
+        <AnalyticsChart variant="line" title="Monthly reports" rows={data.trend} field="submissions" />
+        <AnalyticsChart variant="line" title="Monthly net points" rows={data.trend} field="points" />
       </div>
     </>}</Load>
   </section>

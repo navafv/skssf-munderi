@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 const publicAssets = {
   '/offline.html': ['text/html'],
   '/offline.css': ['text/css'],
-  '/theme.js': ['text/javascript', 'application/javascript'],
+  '/design-tokens.css': ['text/css'],
   '/manifest.webmanifest': ['application/manifest+json', 'application/json'],
   '/icons/portal.svg': ['image/svg+xml'],
   '/icons/portal-192.png': ['image/png'],

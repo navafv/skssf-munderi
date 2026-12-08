@@ -1,7 +1,6 @@
-import { Download, FileText } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { EventPolicies, EventText, ReferenceCards } from './EventParts'
-import { PhotoGallery } from './presentation'
-import { Alert, Badge, Button, Card, SectionHeader } from './ui'
+import { Alert, AttachmentList, Badge, Button, Card, ContentSection, PhotoGallery, SectionHeader, StatusIndicator } from './ui'
 import { eventLink } from '../lib/events'
 
 export const activityTypes = { assigned: 'Assigned event', independent: 'Independent activity' }
@@ -9,15 +8,14 @@ export const activityStates = {
   draft: 'Draft', submitted: 'Submitted', under_review: 'Under Review', correction_requested: 'Correction Requested',
   resubmitted: 'Resubmitted', approved: 'Approved', rejected: 'Rejected',
 }
-const stateTone = { approved: 'success', rejected: 'danger', correction_requested: 'warning', under_review: 'info' }
 export const activityPath = (id, suffix = '') => `activities/${id}/${suffix}`
 export const activityRoot = (zone = false) => zone ? '/activities' : '/my-activities'
 export const activityLink = (id, zone = false, suffix = '') => `${activityRoot(zone)}/${id}${suffix}`
 
 export function ActivityBadges({ activity }) {
   return <div className="actions">
-    <Badge tone={stateTone[activity.status] || 'neutral'}>{activityStates[activity.status]}</Badge>
-    <Badge>{activityTypes[activity.activity_type]}</Badge>
+    <StatusIndicator status={activity.status} />
+    <small className="muted">{activityTypes[activity.activity_type]}</small>
     {activity.is_late && <Badge tone="warning">Submitted late</Badge>}
   </div>
 }
@@ -27,7 +25,7 @@ export function EventSubmissionAction({ event, compact = false }) {
   if (!state) return null
   const label = { pending: 'Report pending', draft: 'Report draft', submitted: 'Report submitted' }[state.status] || activityStates[state.status]
   return <div className="actions">
-    <Badge tone={stateTone[state.status] || 'neutral'}>{label}</Badge>
+    <StatusIndicator status={state.status} label={label} />
     {!compact && (state.id ? <Button to={activityLink(state.id, false, state.status === 'draft' && state.can_prepare ? '/edit' : '')}
       tone="secondary" icon={FileText}>{state.status === 'draft' && state.can_prepare ? 'Continue draft' : 'View report'}</Button>
       : state.can_prepare && <Button to={`/my-activities/new?event=${event.id}`} tone="secondary" icon={FileText}>Start report</Button>)}
@@ -46,13 +44,9 @@ export function ActivityEvidence({ media }) {
       }))} />
 
     </Card>}
-    {documents.length > 0 && <Card className="stack">
-      <SectionHeader title="Supporting documents" />
-      <ul className="event-deadline-list">{documents.map((item) => <li key={item.id}>
-        <div><strong>{item.title || 'Supporting PDF'}</strong>{item.caption && <p className="muted">{item.caption}</p>}</div>
-        <Button href={item.url} tone="secondary" icon={Download}>Download PDF</Button>
-      </li>)}</ul>
-    </Card>}
+    {documents.length > 0 && <ContentSection title="Supporting documents">
+      <AttachmentList items={documents} label="Supporting documents" />
+    </ContentSection>}
     {!media.length && <p className="muted">No photos or documents attached.</p>}
   </div>
 }

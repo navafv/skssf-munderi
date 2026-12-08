@@ -2,7 +2,7 @@ import { ArrowRight, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Navigate, Outlet, useSearchParams } from 'react-router'
 import { fieldError, FormError } from '../components/AuthForm'
-import { AccessDenied, Alert, Avatar, Badge, Button, Card, ErrorState, Input, PageHeader, SectionHeader, Skeleton, TextLink } from '../components/ui'
+import { AccessDenied, Alert, Avatar, Button, Card, ErrorState, Grid, Input, NetworkError, PageHeader, PasswordInput, SectionDivider, SectionHeader, SessionExpired, Skeleton, TextLink } from '../components/ui'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { profileName, roleNames } from '../lib/navigation'
@@ -12,6 +12,7 @@ import { useUnsaved } from '../lib/useUnsaved'
 export function ProtectedRoute({ allowTemporary = false, zoneOnly = false, organizationOnly = false }) {
   const { user, loading, error, restore } = useAuth()
   if (loading) return <Skeleton label="Checking your session…" />
+  if (error && !navigator.onLine) return <NetworkError retry={() => restore()} />
   if (error) return <ErrorState description={error} action={<Button onClick={() => restore()}>Try again</Button>} />
   if (!user) return <Navigate to="/login" replace />
   if (user.must_change_password && !allowTemporary) return <Navigate to="/account/password" replace />
@@ -47,20 +48,20 @@ export function LoginPage() {
   }
 
   return (
-    <div className="auth-layout">
+    <Grid className="auth-layout">
       <Card className="auth-card">
         <span className="symbol"><LockKeyhole aria-hidden="true" /></span>
         <PageHeader title="Sign in" description="Use the credentials issued by your Zone administrator." />
-        {expired && <Alert>Your session expired. Sign in to continue.</Alert>}
+        {expired && <SessionExpired />}
         <form className="form-stack" onSubmit={onSubmit}>
           <FormError error={error} />
           <Input label="Username" name="username" autoComplete="username" maxLength={150} error={fieldError(error, 'username')} disabled={busy} required />
-          <Input label="Password" name="password" autoComplete="current-password" type="password" maxLength={1024} error={fieldError(error, 'password')} disabled={busy} required />
+          <PasswordInput label="Password" name="password" autoComplete="current-password" maxLength={1024} error={fieldError(error, 'password')} disabled={busy} required />
           <Button type="submit" busy={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
         </form>
       </Card>
       <aside className="auth-side"><span className="symbol"><ShieldCheck aria-hidden="true" /></span><h2>{name}</h2><p>Zone, Cluster and Unit workspace</p></aside>
-    </div>
+    </Grid>
   )
 }
 
@@ -70,8 +71,9 @@ export function AccountSettingsPage() {
     <section className="stack">
       <PageHeader title="Account settings" />
       <Card className="stack">
-        <SectionHeader title="Profile" actions={<Badge>{roleNames[user.role]}</Badge>} />
+        <SectionHeader title="Profile" actions={<small className="muted">{roleNames[user.role]}</small>} />
         <div className="profile-card"><Avatar name={profileName(user)} /><div><strong>{profileName(user)}</strong><p className="muted">{user.organization.name}</p></div></div>
+        <SectionDivider />
         <dl className="detail-grid">
           <div><dt>Username</dt><dd>{user.username}</dd></div>
           <div><dt>Email</dt><dd>{user.email || 'Unspecified'}</dd></div>
@@ -122,11 +124,11 @@ export function PasswordPage() {
         <form className="form-stack" onSubmit={onSubmit}
           onChange={(event) => setDirty(Array.from(new FormData(event.currentTarget).values()).some(Boolean))}>
           <FormError error={error} />
-          <Input label="Current password" name="current_password" type="password" autoComplete="current-password" maxLength={1024}
+          <PasswordInput label="Current password" name="current_password" autoComplete="current-password" maxLength={1024}
             error={fieldError(error, 'current_password')} disabled={busy} required />
-          <Input label="New password" name="new_password" type="password" autoComplete="new-password" maxLength={1024}
+          <PasswordInput label="New password" name="new_password" autoComplete="new-password" maxLength={1024}
             error={fieldError(error, 'new_password')} disabled={busy} required />
-          <Input label="Confirm new password" name="confirmation" type="password" autoComplete="new-password" maxLength={1024} disabled={busy} required />
+          <PasswordInput label="Confirm new password" name="confirmation" autoComplete="new-password" maxLength={1024} disabled={busy} required />
           <Button type="submit" icon={KeyRound} busy={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
         </form>
       </Card>

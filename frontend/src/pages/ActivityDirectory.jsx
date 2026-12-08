@@ -5,7 +5,7 @@ import { ActivityBadges, activityLink, activityStates, activityTypes } from '../
 import { ActivityChoice } from '../components/ActivityChoice'
 import { EventError } from '../components/EventParts'
 import { EventCard } from '../components/presentation'
-import { Badge, Button, Card, DataTable, DateInput, EmptyState, FilterBar, PageHeader, Pagination, SearchField, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
+import { AdvancedFilters, Button, Card, DataTable, DateRange, Grid, EmptyState, FilterBar, PageHeader, Pagination, SearchField, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
 import { OptionList } from '../components/ui'
@@ -38,10 +38,11 @@ function ActivityDirectory({ zone, state, options }) {
   const [filters, setFilters] = useState({ page: 1, status: state })
   const [activityType, setActivityType] = useState('')
   const [eventId, setEventId] = useState('')
+  const [sort, setSort] = useState('-updated_at')
   const independent = activityType === 'independent'
   const { data, error, reload } = useData('activities/?' + new URLSearchParams({ ...filters, ...(zone ? { include: 'summary' } : {}) }))
   const columns = [
-    { key: 'title', label: 'Activity', rowHeader: true, render: (row) => <>
+    { key: 'title', label: 'Activity', rowHeader: true, sortable: true, render: (row) => <>
       <Button to={activityLink(row.id, zone)} tone="quiet">{row.title || 'Untitled activity'}</Button><small>{row.reference_code}</small>
     </> },
     ...(zone ? [{ key: 'organization', label: 'Organization', render: (row) => <>
@@ -54,6 +55,12 @@ function ActivityDirectory({ zone, state, options }) {
     { key: 'submitted_at', label: 'Submitted', render: (row) => row.submitted_at ? formatActivityTime(row.submitted_at, timezone) : '—' },
     { key: 'status', label: 'Status', render: (row) => <ActivityBadges activity={row} /> },
   ]
+  function sortByColumn(key, direction) {
+    const next = direction === 'desc' ? `-${key}` : key
+    setSort(next)
+    setFilters((current) => ({ ...current, sort: next, page: 1 }))
+  }
+
   return <section className="stack">
     <PageHeader title={zone ? 'Activity Review' : 'My Activities'}
       description={zone ? 'Review finalized reports and evidence from Cluster and Unit organizations.' : 'Event reports and independent activities for your organization.'}
@@ -77,14 +84,16 @@ function ActivityDirectory({ zone, state, options }) {
         <option value="pending">Pending review queue</option>
         <OptionList entries={zone ? Object.fromEntries(Object.entries(activityStates).filter(([key]) => key !== 'draft')) : activityStates} />
       </Select>
-      {[...references, ...(zone ? zoneReferences : [])].map(([name, label, lookup]) => <ActivityChoice key={name}
-        {...{ name, label, lookup }} options={options.data} extra={name === 'wing' ? <option value="general">General activity</option> :
-          name === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
-      {zone && <>
-        <Select name="organization_type" label="Organization type"><option value="">Both types</option><option value="cluster">Cluster</option><option value="unit">Unit</option></Select>
-        <Select name="late" label="Timeliness"><option value="">All submissions</option><option value="yes">Late</option><option value="no">On time</option></Select>
-        <DateInput label="Submitted from" name="submitted_from" /><DateInput label="Submitted through" name="submitted_to" /></>}
-      <Select name="sort" label="Sort by"><OptionList entries={{ '-updated_at': 'Recently updated', '-submitted_at': 'Latest submitted',
+      <AdvancedFilters>
+        {[...references, ...(zone ? zoneReferences : [])].map(([name, label, lookup]) => <ActivityChoice key={name}
+          {...{ name, label, lookup }} options={options.data} extra={name === 'wing' ? <option value="general">General activity</option> :
+            name === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
+        {zone && <>
+          <Select name="organization_type" label="Organization type"><option value="">Both types</option><option value="cluster">Cluster</option><option value="unit">Unit</option></Select>
+          <Select name="late" label="Timeliness"><option value="">All submissions</option><option value="yes">Late</option><option value="no">On time</option></Select>
+          <DateRange label="Submission dates" from={{ name: "submitted_from" }} through={{ name: "submitted_to" }} /></>}
+      </AdvancedFilters>
+      <Select name="sort" label="Sort by" value={sort} onChange={(event) => setSort(event.target.value)}><OptionList entries={{ '-updated_at': 'Recently updated', '-submitted_at': 'Latest submitted',
         submitted_at: 'Earliest submitted', '-start_date': 'Latest activity date', title: 'Title A–Z', '-title': 'Title Z–A' }} /></Select>
       <Button type="submit" tone="secondary">Apply filters</Button>
     </FilterBar>
@@ -94,16 +103,17 @@ function ActivityDirectory({ zone, state, options }) {
     {!data && !error && <Skeleton label="Loading activities…" />}
     {data?.count === 0 && <EmptyState title="No matching activities" />}
     {data?.results.length > 0 && <>
-      {mode === 'table' ? <Card className="directory"><DataTable label={zone ? 'Submitted activities' : 'My activities'} rows={data.results} {...{ columns }} /></Card>
-        : <div className="event-cards">{data.results.map((row) => <EventCard key={row.id}
+      {mode === 'table' ? <Card className="directory"><DataTable label={zone ? 'Submitted activities' : 'My activities'} rows={data.results} {...{ columns }} onSort={sortByColumn}
+        sort={['title', '-title'].includes(filters.sort) ? { key: 'title', direction: filters.sort === 'title' ? 'asc' : 'desc' } : undefined} /></Card>
+        : <Grid variant="records">{data.results.map((row) => <EventCard key={row.id}
           title={row.title || 'Untitled activity'} dateTime={row.start_date}
           dateLabel={row.start_date} status={<ActivityBadges activity={row} />}
           image={row.cover ? { src: row.cover.thumbnail || row.cover.url, alt: row.cover.caption || 'Activity cover' } : null}
           action={<div className="stack">
             <p className="muted">{[row.reference_code, row.organization?.name, row.event_title].filter(Boolean).join(' · ')}</p>
-            <div className="actions"><Badge>{row.wing_name || 'General'}</Badge>
+            <div className="actions"><small className="muted">{row.wing_name || 'General'}</small>
               <Button to={activityLink(row.id, zone)} tone="secondary">Open activity</Button></div>
-          </div>} />)}</div>}
+          </div>} />)}</Grid>}
       <Pagination {...data} page={filters.page} onChange={(page) => setFilters((old) => ({ ...old, page }))} />
     </>}
   </section>

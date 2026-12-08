@@ -4,8 +4,8 @@ import { Navigate, Outlet, useParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, FilterBar, LinkTabs, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
-import { configApi, configLink, lateModes, pointModes, requestFields, sections, settingLabels, statusText, statusTone } from '../lib/activityConfiguration'
+import { Button, Card, DataTable, EmptyState, ErrorState, FilterBar, LinkTabs, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator } from '../components/ui'
+import { configApi, configLink, lateModes, pointModes, requestFields, sections, settingLabels, statusText } from '../lib/activityConfiguration'
 import { apiRequest } from '../lib/api'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
@@ -27,10 +27,6 @@ export function ActivityConfigurationLayout() {
   </section>
 }
 
-function StateBadge({ state }) {
-  return <Badge tone={statusTone[state]}>{statusText[state]}</Badge>
-}
-
 export function ActivityConfigListPage() {
   const { section } = useParams()
   return <ConfigList key={section} section={section} />
@@ -45,7 +41,7 @@ function ConfigList({ section }) {
     { key: 'name', label: 'Name', rowHeader: true, render: (record) => <Button tone="quiet"
       to={configLink(section, `/${record.id}`)}>{record.name}</Button> },
     ...(wing ? [
-      { key: 'status', label: 'Status', render: (row) => <StateBadge state={row.status} /> },
+      { key: 'status', label: 'Status', render: (row) => <StatusIndicator status={row.status} /> },
       { key: 'display_order', label: 'Display order' },
     ] : [{ key: 'start_date', label: 'Start' }, { key: 'end_date', label: 'End' }]),
   ]
@@ -112,7 +108,7 @@ export function ActivityConfigDetailPage() {
       {data.status !== 'archived' && <Button to={configLink(section, `/${id}/edit`)} icon={Pencil}>Edit</Button>}
     </>} />
     <Card className="stack">
-      <SectionHeader title="Details" actions={wing && <StateBadge state={data.status} />} />
+      <SectionHeader title="Details" actions={wing && <StatusIndicator status={data.status} />} />
       <dl className="detail-grid">{fields.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       {wing && <div className="actions">{actions[data.status].map((value) =>
         <Button key={value} tone={value === 'archive' ? 'danger' : 'secondary'} onClick={() => setAction(value)}>{actionText[value]}</Button>)}</div>}

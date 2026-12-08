@@ -2,7 +2,6 @@ export const eventPath = (id, suffix = '') => `events/${id}/${suffix}`
 export const eventRoot = (assigned = false) => assigned ? '/assigned-events' : '/events'
 export const eventLink = (id, suffix = '', assigned = false) => `${eventRoot(assigned)}/${id}${suffix}`
 export const eventStates = { draft: 'Draft', published: 'Published', closed: 'Closed', cancelled: 'Cancelled', archived: 'Archived' }
-export const eventTones = { draft: 'neutral', published: 'success', closed: 'neutral', cancelled: 'warning', archived: 'neutral' }
 export const targetTypes = { cluster: 'Cluster only', unit: 'Unit only', both: 'Clusters and Units' }
 export const deadlineStates = { not_open: 'Submission opens later', open: 'Deadline ahead', passed: 'Deadline passed' }
 export const phaseStates = { upcoming: 'Upcoming', ongoing: 'Ongoing', ended: 'Ended' }

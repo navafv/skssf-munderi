@@ -26,4 +26,3 @@ export const settingLabels = {
 }
 
 export const statusText = { active: 'Active', inactive: 'Inactive', archived: 'Archived' }
-export const statusTone = { active: 'success', inactive: 'warning', archived: 'neutral' }

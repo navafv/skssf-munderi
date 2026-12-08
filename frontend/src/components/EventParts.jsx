@@ -2,20 +2,20 @@ import { ExternalLink, Instagram } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { SettingsDetails } from '../pages/ActivityConfigPage'
 import { OptionList } from './ui'
-import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, Pagination, SearchField, SectionHeader, Select, Skeleton } from './ui'
-import { ActivityStatus, DeadlineIndicator } from './presentation'
+import { Badge, Button, Card, Checkbox, EmptyState, ErrorState, FormSection, InformationRow, NetworkError, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator } from './ui'
+import { DeadlineIndicator } from './presentation'
 import { formatActivityTime } from '../lib/branding'
-import { availabilityLabels, deadlineStates, eventLink, eventStates, eventTones, phaseStates } from '../lib/events'
+import { availabilityLabels, deadlineStates, eventLink, eventStates, phaseStates } from '../lib/events'
 import { useData } from '../lib/useData'
 
 export function EventError({ error, retry }) {
-  return <ErrorState description={error.message} action={retry && <Button tone="secondary" onClick={retry}>Try again</Button>} />
+  return navigator.onLine ? <ErrorState description={error.message} retry={retry} /> : <NetworkError retry={retry} />
 }
 
 export function EventStatus({ event }) {
   return <div className="actions">
-    <ActivityStatus label={event.scheduled && event.status === 'published' ? 'Scheduled' : eventStates[event.status]} tone={eventTones[event.status]} />
-    {event.status === 'published' && !event.scheduled && <Badge>{phaseStates[event.time_status]}</Badge>}
+    <StatusIndicator status={event.scheduled && event.status === 'published' ? 'scheduled' : event.status} />
+    {event.status === 'published' && !event.scheduled && <small className="muted">{phaseStates[event.time_status]}</small>}
   </div>
 }
 
@@ -76,7 +76,7 @@ export function EventText({ value }) {
 
 export function ReferenceCards({ references }) {
   if (!references.length) return <EmptyState title="No reference links" />
-  return <div className="event-cards">{references.map((item, index) => {
+  return <ul className="information-list">{references.map((item, index) => {
     let url
     try {
       url = new URL(item.url)
@@ -88,14 +88,13 @@ export function ReferenceCards({ references }) {
       ? /^\/reels?\//u.test(url.pathname) ? 'Instagram Reel'
         : url.pathname.startsWith('/p/') ? 'Instagram post' : 'Instagram reference'
       : 'Website'
-    return <Card className="stack" key={`${item.url}-${index}`}>
-      <SectionHeader title={item.title || (instagram ? marker : url.hostname)} actions={<Badge>{marker}</Badge>} />
-      <p className="muted">{url.hostname}</p>
-      {item.description && <p>{item.description}</p>}
-      <div><Button href={url.href} icon={instagram ? Instagram : ExternalLink}
-        target="_blank" rel="noopener noreferrer" tone="secondary">Open reference</Button></div>
-    </Card>
-  })}</div>
+    return <li key={`${item.url}-${index}`}>
+      <InformationRow title={item.title || (instagram ? marker : url.hostname)}
+        description={[marker, url.hostname, item.description].filter(Boolean).join(' · ')}
+        icon={instagram ? Instagram : ExternalLink} actions={<Button href={url.href}
+          target="_blank" rel="noopener noreferrer" tone="outline">Open reference</Button>} />
+    </li>
+  })}</ul>
 }
 
 const updateLabels = {
@@ -176,10 +175,10 @@ export function OrganizationPicker({ type, selection, onChange, disabled = false
     {records.error && <EventError error={records.error} retry={() => page === 1 ? records.reload() : setPage(1)} />}
     {!records.data && !records.error && <Skeleton label="Loading eligible organizations…" />}
     {records.data?.count === 0 && <p className="muted">No eligible organizations match this search.</p>}
-    <div className="event-picker-results">{matches.map((item) => <Checkbox key={item.id}
+    <FormSection legend={`Eligible ${groupLabels[kind]}`}>{matches.map((item) => <Checkbox key={item.id}
       label={`${item.name} (${item.code})${item.cluster__name ? ` · ${item.cluster__name}` : ''}`}
       checked={picked.includes(item.id)} disabled={disabled || (picked.length >= 2000 && !picked.includes(item.id))}
-      onChange={(event) => toggle(item, event.target.checked)} />)}</div>
+      onChange={(event) => toggle(item, event.target.checked)} />)}</FormSection>
     {records.data?.count > 0 && <Pagination {...records.data} page={page} onChange={setPage} />}
     {Object.entries(groupLabels).map(([group, label]) => {
       const groupKey = group + '_ids'

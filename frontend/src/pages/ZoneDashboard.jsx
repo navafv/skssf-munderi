@@ -1,7 +1,7 @@
 import { DashboardAnnouncements } from "./Announcements"
 import { DashboardPerformance } from "./Analytics"
 import { Building2, Network, Plus } from 'lucide-react'
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, SectionHeader, Skeleton, StatCard } from '../components/ui'
+import { Button, Card, DataTable, EmptyState, ErrorState, SectionHeader, Skeleton, StatCard, StatusIndicator } from '../components/ui'
 import { roleNames } from '../lib/navigation'
 import { useData } from '../lib/useData'
 import { ActivityTable } from './ActivityPage'
@@ -42,7 +42,7 @@ export function ZoneDashboard() {
       <SectionHeader title="Unit distribution by Cluster" description="Up to 10 Clusters, ordered by the number of Units." />
       {data.distribution.length ? <DataTable label="Unit distribution" rows={data.distribution} columns={[
         { key: 'name', label: 'Cluster', rowHeader: true, render: (item) => <Button to={`/clusters/${item.id}`} tone="quiet">{item.name}</Button> },
-        { key: 'status', label: 'Status', render: (item) => <Badge>{item.status}</Badge> },
+        { key: 'status', label: 'Status', render: (item) => <StatusIndicator status={item.status} /> },
         { key: 'unit_count', label: 'Total Units' }, { key: 'accessible_units', label: 'Active with access' },
       ]} /> : <EmptyState title="No Clusters yet" />}
     </Card>

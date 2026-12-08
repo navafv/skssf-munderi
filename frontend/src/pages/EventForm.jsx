@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ActivityChoice } from '../components/ActivityChoice'
@@ -6,7 +6,7 @@ import { FormError } from '../components/AuthForm'
 import { EventError, OrganizationPicker } from '../components/EventParts'
 import { useToast } from '../components/Toast'
 import { RichTextField } from '../components/RichTextField'
-import { Alert, Button, Card, DateTimeInput, IconButton, Input, PageHeader, SectionHeader, Select, Skeleton } from '../components/ui'
+import { Alert, BackLink, Button, Card, DateTimeInput, FormActions, IconButton, Input, PageContainer, PageHeader, SectionHeader, Select, Skeleton } from '../components/ui'
 import { useBranding } from '../lib/branding'
 import { apiRequest } from '../lib/api'
 import { eventLink, eventPath, localDateTime, targetTypes } from '../lib/events'
@@ -99,9 +99,9 @@ function EventForm({ event, timezone }) {
     })
   }
 
-  return <section className="stack">
+  return <PageContainer as="section" width="form" className="stack">
     <PageHeader title={event ? 'Edit event' : 'Create event'} description={event?.title}
-      actions={<Button to={event ? eventLink(event.id) : '/events'} tone="secondary" icon={ArrowLeft}>Back</Button>} />
+      actions={<BackLink to={event ? eventLink(event.id) : '/events'} />} />
     <form className="stack" onSubmit={save}>
       <FormError error={failure} />
       {frozen && <Alert>Event identity, calendar dates, targeting and published policy snapshots are frozen. Extend the deadline or manage recipients from event details.</Alert>}
@@ -145,14 +145,14 @@ function EventForm({ event, timezone }) {
         </Card>
       </>}
       <ReferenceFields references={draft.references} onChange={(value) => field('references', value)} />
-      <div className="actions">
+      <FormActions>
         <Button type="submit" busy={busy} disabled={Boolean(saved || event && !dirty)}>{event ? 'Save changes' : 'Create draft'}</Button>
         <Button to={event ? eventLink(event.id) : '/events'} tone="secondary">Cancel</Button>
-      </div>
+      </FormActions>
       </fieldset>
     </form>
     {dialog}
-  </section>
+  </PageContainer>
 }
 
 export function ReferenceFields({ references, onChange, allowIncomplete = false }) {

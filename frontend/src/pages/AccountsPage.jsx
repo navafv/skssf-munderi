@@ -4,7 +4,7 @@ import { fieldError, FormError } from '../components/AuthForm'
 import { OrganizationPicker } from '../components/OrganizationPicker'
 import { ConfirmDialog, RowActions } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Alert, Button, Card, Checkbox, DataTable, EmptyState, ErrorState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useData } from '../lib/useData'
 import { useAuth } from '../lib/auth'
@@ -178,7 +178,7 @@ export function AccountsPage({ scope }) {
     { key: 'username', label: 'Account', rowHeader: true, render: (account) => <><strong>{account.username}</strong>{account.email && <small>{account.email}</small>}</> },
     { key: 'role', label: 'Role', render: (account) => roleNames[account.role] },
     { key: 'organization', label: 'Organization', render: (account) => account.organization.name },
-    { key: 'status', label: 'Status', render: (account) => <Badge tone={account.is_active ? 'success' : 'warning'}>{account.is_active ? 'Active' : 'Suspended'}</Badge> },
+    { key: 'status', label: 'Status', render: (account) => <StatusIndicator status={account.is_active ? 'active' : 'suspended'} /> },
     { key: 'actions', label: 'Actions', render: (account) => {
       const capabilities = account.capabilities
       const statusAllowed = account.is_active ? capabilities?.suspend === true : capabilities?.activate === true

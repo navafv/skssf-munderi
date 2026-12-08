@@ -4,7 +4,7 @@ import { RichTextField } from '../components/RichTextField'
 import { FormError } from '../components/AuthForm'
 import { EventError, EventText, ReferenceCards } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
-import { Alert, Badge, Button, Card, Checkbox, DateTimeInput, DataTable, EmptyState, FileUpload, FilterBar, ImagePreview, Input,
+import { StatusIndicator, Alert, Button, Card, Checkbox, DateTimeInput, DataTable, EmptyState, FileUpload, FilterBar, ImagePreview, Input,
   PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -104,7 +104,7 @@ function AnnouncementRows({ result, zone = false, compact = false }) {
   return <div className="stack">{rows.map((item) => <Card className="stack" key={item.id}>
     <SectionHeader title={item.title} description={item.visible_at ? formatActivityTime(item.visible_at, timezone) : null}
       actions={<>
-        {zone && <Badge>{item.status}</Badge>}</>} />
+        {zone && <StatusIndicator status={item.status} />}</>} />
     <div><Button tone="secondary" to={link(item.id)}>Open announcement</Button></div>
   </Card>)}</div>
 }

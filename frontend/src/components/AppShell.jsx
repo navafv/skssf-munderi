@@ -1,23 +1,22 @@
 import { PortalStatus } from "./PortalStatus"
-import { Building2, ChevronDown, ChevronRight, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Sun } from 'lucide-react'
+import { ChevronDown, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 import { useAuth } from '../lib/auth'
 import { useBranding } from '../lib/branding'
 import { breadcrumbsFor, navigationFor, profileName, roleNames } from '../lib/navigation'
-import { themes, useTheme } from '../lib/preferences'
-import { Drawer, Dropdown } from './overlays'
+import { AccountMenu, Drawer } from './overlays'
 import { useToast } from './Toast'
 import { NavigationGuard, useNavigationGuard } from '../lib/useUnsaved'
 import { useSubmission } from '../lib/useSubmission'
-import { Avatar, Badge, Button, IconButton, Radio, Skeleton } from './ui'
+import { Avatar, BrandMark, Breadcrumbs, Button, IconButton, NavigationGroup, PageContainer, SidebarItem, Skeleton } from './ui'
 
 const NotificationBell = lazy(() => import('../pages/Notifications').then((module) => ({ default: module.NotificationBell })))
 
 function Brand({ compact = false }) {
   const { name } = useBranding()
   return <Link className="brand" to="/" aria-label={name + " home"}>
-    <span className="brand-mark"><Building2 aria-hidden="true" /></span>
+    <BrandMark />
     {!compact && <span><strong>{name}</strong></span>}
   </Link>
 }
@@ -27,25 +26,11 @@ function Navigation({ groups, compact = false }) {
   const groupsWithDetailRoutes = ['/clusters', '/units', '/activity-configuration', '/events',
     '/assigned-events', '/my-activities', '/activities', '/points', '/announcements', '/notifications']
   return <nav className="workspace-nav" aria-label="Workspace navigation">
-    {groups.map(({ title, items }) => <section className="workspace-nav-group" aria-label={title} key={title}>
-      {!compact && <h2>{title}</h2>}
-      {items.map(({ path, label, icon: Icon }) => (
-        <NavLink key={path} to={path} className="workspace-link"
-          end={!groupsWithDetailRoutes.includes(path) || pathname === path + '/calendar'}
-          aria-label={compact ? label : undefined} title={compact ? label : undefined}>
-          <Icon aria-hidden="true" />{!compact && <span>{label}</span>}
-        </NavLink>
-      ))}
-    </section>)}
+    {groups.map(({ title, items }) => <NavigationGroup key={title} {...{ title, compact }}>
+      {items.map(({ path, label, icon }) => <SidebarItem key={path} to={path} {...{ label, icon, compact }}
+        end={!groupsWithDetailRoutes.includes(path) || pathname === path + '/calendar'} />)}
+    </NavigationGroup>)}
   </nav>
-}
-
-function ThemeControl() {
-  const { theme, setTheme } = useTheme()
-  return <Dropdown label="Appearance" trigger={<><Sun className="theme-sun" aria-hidden="true" /><Moon className="theme-moon" aria-hidden="true" /></>}>
-    <fieldset className="menu-options"><legend>Appearance</legend>{themes.map((value) =>
-      <Radio key={value} label={value[0].toUpperCase() + value.slice(1)} name="appearance" checked={theme === value} onChange={() => setTheme(value)} />)}</fieldset>
-  </Dropdown>
 }
 
 export function AppShell() {
@@ -76,7 +61,7 @@ function PortalShell() {
     }))
   }
 
-  const account = user && <Dropdown label="Account menu" trigger={<>
+  const account = user && <AccountMenu trigger={<>
     <Avatar name={profileName(user)} /><span className="profile-summary"><strong>{profileName(user)}</strong><small>{roleNames[user.role]} account</small></span>
     <ChevronDown className="profile-chevron" aria-hidden="true" />
   </>}>{(close) => <>
@@ -85,14 +70,14 @@ function PortalShell() {
       {user.must_change_password ? 'Change password' : 'Account settings'}
     </Link>
     <button className="menu-item" type="button" onClick={() => { close(); logout() }} disabled={busy}><LogOut aria-hidden="true" />Sign out</button>
-  </>}</Dropdown>
+  </>}</AccountMenu>
 
   return (
     <div className={`app-shell ${workspace ? 'app-shell--workspace' : ''} ${compact ? 'app-shell--compact' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       {workspace && <aside className="sidebar">
         <div className="sidebar-brand"><Brand compact={compact} /></div>
-        {!compact && <div className="sidebar-org"><span>{user.organization.name}</span><Badge tone="info">{roleNames[user.role]} workspace</Badge></div>}
+        {!compact && <div className="sidebar-org"><span>{user.organization.name}</span><small className="muted">{roleNames[user.role]} workspace</small></div>}
         <Navigation groups={groups} compact={compact} />
         <div className="sidebar-footer"><Button tone="quiet" icon={compact ? PanelLeftOpen : PanelLeftClose}
           aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!compact} onClick={() => setCompact((value) => !value)}>
@@ -105,24 +90,18 @@ function PortalShell() {
             {workspace ? <>
               <div className="mobile-start"><IconButton label="Open navigation" icon={Menu}
                 onClick={() => setDrawerAt(location.key)} /><strong>{user.organization.name}</strong></div>
-              {crumbs.length > 0 && <nav className="breadcrumbs" aria-label="Breadcrumb">
-                {crumbs.map((crumb, index) => <span key={crumb.path}>
-                  {index > 0 && <ChevronRight aria-hidden="true" />}
-                  {index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span> : <Link to={crumb.path}>{crumb.label}</Link>}
-                </span>)}
-              </nav>}
+              <Breadcrumbs items={crumbs} />
             </> : <Brand />}
             <div className="topbar-actions">
-              <ThemeControl />
               {user && !user.must_change_password && <Suspense fallback={null}><NotificationBell key={user.id} /></Suspense>}
               {user ? account : !loading && location.pathname !== '/login' && <Button to="/login" tone="secondary">Sign in</Button>}
             </div>
           </div>
         </header>
         <PortalStatus />
-        <main id="main-content" className="main-content" tabIndex={-1}>
+        <PageContainer as="main" id="main-content" className="main-content" tabIndex={-1}>
           <Suspense fallback={<Skeleton label="Loading workspace…" />}><Outlet /></Suspense>
-        </main>
+        </PageContainer>
         {!workspace && <footer className="public-footer">{portal_title}</footer>}
       </div>
       {workspace && drawerAt === location.key && <Drawer title="Workspace navigation" description={user.organization.name} onClose={() => setDrawerAt(null)}>

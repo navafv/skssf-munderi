@@ -6,7 +6,7 @@ import { ActivityChoice } from '../components/ActivityChoice'
 import { EventSubmissionAction } from "../components/ActivityParts"
 import { Deadline, EventError, EventStatus } from '../components/EventParts'
 import { EventCard } from '../components/presentation'
-import { Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
+import { AdvancedFilters, Badge, Button, Card, DataTable, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard, ViewSwitch } from '../components/ui'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { assignedViews, deadlineStates, eventLink, eventRoot, eventStates, localDate, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
@@ -23,8 +23,8 @@ export function EventDirectoryCard({ event, assigned = false }) {
     dateLabel={formatActivityTime(event.start_at, event.timezone)} status={<EventStatus {...{ event }} />}
     image={event.cover ? { src: event.cover.thumbnail || event.cover.url, alt: event.cover.caption || `${event.title} cover` } : null}
     action={<div className="stack">
-      <div className="actions">{(event.wing_name || assigned) && <Badge>{event.wing_name || 'General'}</Badge>}
-        {event.maximum_points != null && <Badge>Max {event.maximum_points} points</Badge>}</div>
+      <div className="actions">{(event.wing_name || assigned) && <small className="muted">{event.wing_name || 'General'}</small>}
+        {event.maximum_points != null && <small className="muted">Max {event.maximum_points} points</small>}</div>
       {assigned && event.end_at !== event.start_at && <p className="muted">Ends {formatActivityTime(event.end_at, event.timezone)}</p>}
       <Deadline {...{ event, assigned }} />
       {assigned && <EventSubmissionAction {...{ event }} />}
@@ -82,15 +82,17 @@ function EventDirectory({ assigned, view }) {
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" label="Search events" placeholder="Title or reference code" maxLength={150} />
-      {references.map(([name, label, lookup, extra]) => <ActivityChoice key={name} {...{ name, label, extra }} endpoint={lookup + '/'} queryParams={{ choice: '1', usage: 'events' }} paginated />)}
-      {!assigned && <Select name="target_type" label="Target type"><option value="">All targets</option><OptionList entries={targetTypes} /></Select>}
-      <Select name="status" label="Lifecycle"><option value="">All states</option><OptionList entries={assigned
-        ? { published: 'Published', closed: 'Closed', cancelled: 'Cancelled' } : eventStates} /></Select>
-      <Select name="deadline_status" label="Deadline status"><option value="">All deadlines</option><OptionList entries={deadlineStates} /></Select>
-      <Select name="sort" label="Sort by"><OptionList entries={{
-        '-start_at': 'Latest event start', start_at: 'Earliest event start', deadline_at: 'Earliest deadline',
-        '-deadline_at': 'Latest deadline', title: 'Title A–Z', '-updated_at': 'Recently edited',
-      }} /></Select>
+      <AdvancedFilters>
+        {references.map(([name, label, lookup, extra]) => <ActivityChoice key={name} {...{ name, label, extra }} endpoint={lookup + '/'} queryParams={{ choice: '1', usage: 'events' }} paginated />)}
+        {!assigned && <Select name="target_type" label="Target type"><option value="">All targets</option><OptionList entries={targetTypes} /></Select>}
+        <Select name="status" label="Lifecycle"><option value="">All states</option><OptionList entries={assigned
+          ? { published: 'Published', closed: 'Closed', cancelled: 'Cancelled' } : eventStates} /></Select>
+        <Select name="deadline_status" label="Deadline status"><option value="">All deadlines</option><OptionList entries={deadlineStates} /></Select>
+        <Select name="sort" label="Sort by"><OptionList entries={{
+          '-start_at': 'Latest event start', start_at: 'Earliest event start', deadline_at: 'Earliest deadline',
+          '-deadline_at': 'Latest deadline', title: 'Title A–Z', '-updated_at': 'Recently edited',
+        }} /></Select>
+      </AdvancedFilters>
       <Button type="submit" tone="secondary">Apply filters</Button>
     </FilterBar>
     <ViewSwitch label="Event view" value={mode} onChange={setMode}

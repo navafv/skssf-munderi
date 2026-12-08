@@ -6,7 +6,6 @@ import { AppShell } from './components/AppShell'
 import { ToastProvider } from './components/Toast'
 import { AuthProvider } from './lib/auth'
 import { BrandingProvider } from "./lib/branding"
-import { ThemeProvider } from './lib/preferences'
 import { AccountSettingsPage, LoginPage, PasswordPage, ProtectedRoute } from './pages/AuthPages'
 import { DashboardPage, HomePage, NotFoundPage } from './pages/PortalPages'
 import './styles.css'
@@ -108,10 +107,8 @@ const router = createBrowserRouter([{
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <ThemeProvider>
-      <BrandingProvider>
-        <AuthProvider><ToastProvider><RouterProvider router={router} /></ToastProvider></AuthProvider>
-      </BrandingProvider>
-    </ThemeProvider>
+    <BrandingProvider>
+      <AuthProvider><ToastProvider><RouterProvider router={router} /></ToastProvider></AuthProvider>
+    </BrandingProvider>
   </StrictMode>,
 )

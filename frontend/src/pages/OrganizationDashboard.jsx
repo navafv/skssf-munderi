@@ -4,7 +4,7 @@ import { Building2, CalendarDays, ClipboardList, List, Wallet } from 'lucide-rea
 import { Link } from 'react-router'
 import { Deadline, EventError, EventUpdateList } from '../components/EventParts'
 import { EventSubmissionAction } from "../components/ActivityParts"
-import { Badge, Button, Card, PageHeader, SectionHeader, Skeleton, StatCard } from '../components/ui'
+import { Badge, Button, Card, PageHeader, SectionHeader, Skeleton, StatCard, SummaryCard } from '../components/ui'
 import { assignedViews, eventLink, eventRoot } from '../lib/events'
 import { profileName, roleNames } from '../lib/navigation'
 import { useData } from '../lib/useData'
@@ -21,10 +21,9 @@ export function OrganizationDashboard({ user }) {
   const { organization, counts } = data
   return <section className="stack">
     <PageHeader title={`${roleNames[organization.kind]} dashboard`} description={`Welcome, ${profileName(user)}.`} />
-    <Card className="stack workspace-summary">
+    <SummaryCard title={organization.name}>
       <div className="organization-dashboard-header">
         <div>
-          <h2>{organization.name}</h2>
           <div className="actions"><Badge>{roleNames[organization.kind]}</Badge><span>{organization.code}</span></div>
           {organization.parent_cluster_name && <p className="muted">Parent Cluster: {organization.parent_cluster_name}</p>}
         </div>
@@ -35,7 +34,7 @@ export function OrganizationDashboard({ user }) {
         <Button to="/organization" tone="secondary" icon={Building2}>My Organization</Button>
         <Button to="/my-activities" tone="secondary">My Activities</Button>
       </div>
-    </Card>
+    </SummaryCard>
     <section className="stack">
       <SectionHeader title="Needs your attention" />
       <div className="event-metrics">

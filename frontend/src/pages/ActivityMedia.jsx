@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { FormError } from '../components/AuthForm'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Badge, Button, Card, FileUpload, ImagePreview, Input, SectionHeader } from '../components/ui'
+import { Badge, Button, Card, FileUpload, ImagePreview, Input, SectionHeader, UploadProgress } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { activityPath } from '../components/ActivityParts'
 import { useSubmission } from '../lib/useSubmission'
@@ -136,10 +136,9 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
       <FileUpload key={`pdf-${fileKey}`} label="Choose supporting PDFs" multiple disabled={locked} accept="application/pdf,.pdf"
         onFiles={(files) => append(files, 'document')} />
     </div>
-    {progress && <div role="status">
-      <p>{progress.completed + 1} of {progress.total} · {progress.name} · {progress.value === 100 ? 'Validating file…' : `${progress.value}%`}</p>
-      <progress max="100" value={progress.value} aria-label="File upload progress" />
-    </div>}
+    {progress && <UploadProgress value={progress.value}>
+      {progress.completed + 1} of {progress.total} · {progress.name} · {progress.value === 100 ? 'Validating file…' : `${progress.value}%`}
+    </UploadProgress>}
     {queue.length > 0 && <>
       <div className="event-cards">{queue.map((item) => <Card key={item.key} className="stack">
         {item.kind === 'photo' && <QueuedPhoto file={item.file} />}

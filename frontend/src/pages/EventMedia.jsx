@@ -2,9 +2,8 @@ import { Download, ImagePlus, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { FormError } from '../components/AuthForm'
 import { ConfirmDialog } from '../components/overlays'
-import { PhotoGallery } from '../components/presentation'
 import { useToast } from '../components/Toast'
-import { Badge, Button, Card, Checkbox, EmptyState, FileUpload, ImagePreview, Input, SectionHeader, Select } from '../components/ui'
+import { Badge, Button, Card, Checkbox, EmptyState, FileUpload, ImagePreview, Input, PhotoGallery, SectionHeader, Select, UploadProgress } from '../components/ui'
 import { apiRequest, apiUpload } from '../lib/api'
 import { eventPath } from '../lib/events'
 import { useSubmission } from '../lib/useSubmission'
@@ -111,10 +110,9 @@ export function EventMedia({ event, onChange }) {
     {editor && <Card><form className="stack" onSubmit={save} key={editor.asset?.id ?? 'new'}>
       <SectionHeader title={editor.asset ? `Edit ${kindNames[draft.kind].toLowerCase()}` : 'Add event media'} />
       <FormError error={failure} />
-      {progress !== null && <div role="status">
-        <p>{progress === 100 ? 'Validating upload…' : `Uploading · ${progress}%`}</p>
-        <progress value={progress} max="100" aria-label="Event file upload progress" />
-      </div>}
+      {progress !== null && <UploadProgress value={progress} label="Event file upload progress">
+        {progress === 100 ? 'Validating upload…' : `Uploading · ${progress}%`}
+      </UploadProgress>}
       <fieldset disabled={busy} className="form-grid">
         {!editor.asset && <Select label="Media type" value={draft.kind} onChange={(event) => {
           const kind = event.target.value

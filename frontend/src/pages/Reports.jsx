@@ -4,7 +4,7 @@ import { ActivityChoice } from '../components/ActivityChoice'
 import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { activityStates, activityTypes } from '../components/ActivityParts'
-import { Alert, Button, Card, DataTable, DateInput, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
+import { Alert, Button, Card, DataTable, DateRange, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton, StatCard } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { formatActivityTime } from '../lib/branding'
@@ -109,7 +109,7 @@ function Report({ report, zone }) {
       {dimensions.map(([key, label]) => <ActivityChoice key={key} endpoint="analytics/options/" lookup={key} name={key} {...{ label }}
         options={opts.data} extra={key === 'wing' ? <option value="general">General</option> :
           key === 'reporting_year' ? <option value="unassigned">Unassigned</option> : null} />)}
-      {!organization && <><DateInput label={`${dateBasis} from`} name="from" /><DateInput label={`${dateBasis} through`} name="through" /></>}
+      {!organization && <DateRange label={dateBasis} from={{ name: "from" }} through={{ name: "through" }} />}
       {activity && <>
         <Select label="Activity type" name="activity_type"><option value="">All types</option>
           {Object.entries(activityTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>

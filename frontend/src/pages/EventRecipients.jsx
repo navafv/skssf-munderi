@@ -4,7 +4,7 @@ import { FormError } from '../components/AuthForm'
 import { EventError, OrganizationPicker } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Badge, Button, Card, DataTable, EmptyState, FilterBar, Pagination, SearchField, SectionHeader, Select, Skeleton, Textarea } from '../components/ui'
+import { Alert, Button, Card, DataTable, EmptyState, FilterBar, Pagination, SearchField, SectionHeader, Select, Skeleton, StatusIndicator, Textarea } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { formatActivityTime } from '../lib/branding'
 import { eventPath, targetTypes } from '../lib/events'
@@ -51,8 +51,8 @@ export function EventRecipients({ event }) {
     { key: 'parent_cluster_name', label: 'Parent Cluster at assignment', render: (row) => row.parent_cluster_name || '—' },
     { key: 'assigned_at', label: 'Assigned', render: (row) => <>{formatActivityTime(row.assigned_at, event.timezone)}{row.assigned_by && <small>{row.assigned_by}</small>}</> },
     { key: 'withdrawn_at', label: 'Status', render: (row) => row.withdrawn_at ?
-      <><Badge tone="warning">Withdrawn</Badge><small>{formatActivityTime(row.withdrawn_at, event.timezone)}{row.withdrawn_by ? ` · ${row.withdrawn_by}` : ''}</small><small>{row.withdrawal_reason}</small></>
-      : <Badge tone="success">Assigned</Badge> },
+      <><StatusIndicator status="withdrawn" /><small>{formatActivityTime(row.withdrawn_at, event.timezone)}{row.withdrawn_by ? ` · ${row.withdrawn_by}` : ''}</small><small>{row.withdrawal_reason}</small></>
+      : <StatusIndicator status="assigned" /> },
     ...(editable ? [{ key: 'actions', label: 'Actions', render: (row) => !row.withdrawn_at && <Button icon={UserMinus} tone="quiet"
       disabled={busy} onClick={() => confirm(() => { clear(); setWithdraw(row) })}>Withdraw</Button> }] : []),
   ]

@@ -4,13 +4,12 @@ import { useNavigate } from 'react-router'
 import { FormError } from '../components/AuthForm'
 import { EventError } from '../components/EventParts'
 import { Dropdown } from '../components/overlays'
-import { Badge, Button, Card, Checkbox, EmptyState, FilterBar, Input, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
+import { RecordCard, RecordList } from '../components/presentation'
+import { Badge, Button, EmptyState, FilterBar, NotificationIndicator, PageHeader, Pagination, SearchField, SectionHeader, Select, Skeleton } from '../components/ui'
 import { apiRequest, subscribeRead } from '../lib/api'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
-import { useAuth } from '../lib/auth'
 import { useSubmission } from '../lib/useSubmission'
-import { useUnsaved } from '../lib/useUnsaved'
 
 const root = 'notifications/'
 const refresh = 'portal:notifications'
@@ -97,7 +96,7 @@ export function NotificationBell() {
     }
   }, [retry])
   return <Dropdown label={data && !failure ? `Notifications, ${data.unread} unread` : 'Notifications'}
-    trigger={<><Bell aria-hidden="true" />{!failure && data?.unread > 0 && <Badge tone="info">{data.unread}</Badge>}</>}>
+    trigger={<><Bell aria-hidden="true" />{!failure && <NotificationIndicator count={data?.unread ?? 0} />}</>}>
     {(close) => <div className="notice-menu">
       <SectionHeader title="Notifications" />
       <FormError error={action.error || failure} />
@@ -116,32 +115,42 @@ export function NotificationBell() {
 
 export function NotificationsPage() {
   const [query, setQuery] = useState({ page: 1 })
-  const { user } = useAuth()
+  const [draft, setDraft] = useState({ search: '', state: '', category: '' })
   const { timezone } = useBranding()
   const { data, error, reload } = useData(root + '?' + new URLSearchParams(query))
   const action = useRead(() => query.page === 1 ? reload() : setQuery({ ...query, page: 1 }))
+  const activeFilters = [['search', 'Search'], ['state', 'Read status'], ['category', 'Category']]
+    .filter(([key]) => query[key]).map(([key, label]) => ({ key, label, value: query[key] }))
+  const change = (key) => (event) => setDraft((old) => ({ ...old, [key]: event.target.value }))
+  function clear() {
+    setDraft({ search: '', state: '', category: '' })
+    setQuery({ page: 1 })
+  }
   return <section className="stack">
     <PageHeader title="Notifications" actions={<>
       <Button tone="secondary" disabled={action.busy} onClick={() => action.read(null, false)}>Mark all as read</Button>
     </>} />
-    <FilterBar onSubmit={(event) => { event.preventDefault(); setQuery({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 }) }}>
-      <SearchField name="search" label="Search notifications" maxLength={150} />
-      <Select name="state" label="Read status"><option value="">All</option><option value="unread">Unread</option><option value="read">Read</option></Select>
-      <Select name="category" label="Category"><option value="">All categories</option>{groups.map((key) => <option key={key} value={key}>{key}</option>)}</Select>
+    <FilterBar mobileSheet activeFilters={activeFilters} onClear={clear}
+      onSubmit={(event) => { event.preventDefault(); setQuery({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 }) }}>
+      <SearchField name="search" label="Search notifications" maxLength={150} value={draft.search} onChange={change('search')} />
+      <Select name="state" label="Read status" value={draft.state} onChange={change('state')}><option value="">All</option><option value="unread">Unread</option><option value="read">Read</option></Select>
+      <Select name="category" label="Category" value={draft.category} onChange={change('category')}><option value="">All categories</option>{groups.map((key) => <option key={key} value={key}>{key}</option>)}</Select>
       <Button type="submit">Apply filters</Button>
     </FilterBar>
     <FormError error={action.error} />
     {error && <EventError {...{ error }} retry={reload} />}
     {!data && !error && <Skeleton label="Loading notifications…" />}
     {data?.count === 0 && <EmptyState title="No matching notifications" />}
-    {data?.results.map((item) => <Card key={item.id} className="stack">
-      <SectionHeader title={item.title} description={formatActivityTime(item.created_at, timezone)}
-        actions={<><Badge tone={item.read_at ? 'neutral' : 'info'}>{item.read_at ? 'Read' : 'Unread'}</Badge>
-          {item.priority !== 'normal' && <Badge tone="warning">{item.priority}</Badge>}</>} />
-      <p>{item.message}</p>
-      <div className="actions">{item.resource && <Button tone="secondary" disabled={action.busy} onClick={() => action.read(item, true)}>Open related record</Button>}
-        {!item.read_at && <Button tone="quiet" disabled={action.busy} onClick={() => action.read(item, false)}>Mark as read</Button>}</div>
-    </Card>)}
+    {data?.results.length > 0 && <RecordList label="Notifications">{data.results.map((item) => <li key={item.id}>
+      <RecordCard title={item.title} meta={formatActivityTime(item.created_at, timezone)}
+        status={<div className="actions"><Badge tone={item.read_at ? 'neutral' : 'info'}>{item.read_at ? 'Read' : 'Unread'}</Badge>
+          {item.priority !== 'normal' && <Badge tone="warning">{item.priority}</Badge>}</div>}
+        action={<div className="actions">{item.resource && <Button tone="secondary" disabled={action.busy}
+          onClick={() => action.read(item, true)}>Open related record</Button>}
+          {!item.read_at && <Button tone="quiet" disabled={action.busy} onClick={() => action.read(item, false)}>Mark as read</Button>}</div>}>
+        <p className="preserve-lines">{item.message}</p>
+      </RecordCard>
+    </li>)}</RecordList>}
     {data?.count > 0 && <Pagination {...data} page={query.page} onChange={(page) => setQuery({ ...query, page })} />}
   </section>
 }

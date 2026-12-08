@@ -1,4 +1,4 @@
-import { ArrowLeft, Eye } from 'lucide-react'
+import { Eye } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
@@ -8,7 +8,7 @@ import { EventError } from '../components/EventParts'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useToast } from '../components/Toast'
 import { RichTextField } from '../components/RichTextField'
-import { Alert, Button, Card, DateInput, Input, PageHeader, SectionHeader, Skeleton, Textarea } from '../components/ui'
+import { Alert, BackLink, Button, Card, DateInput, FormActions, Input, PageContainer, PageHeader, SectionHeader, Skeleton } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { eventLink, eventPath, localDate } from '../lib/events'
 import { useData } from '../lib/useData'
@@ -118,11 +118,10 @@ function ActivityForm({ initialRecord, event, correction }) {
   }
 
   const locked = busy || mediaBusy || Boolean(destination)
-  return <section className="stack">
+  return <PageContainer as="section" width="form" className="stack">
     <PageHeader title={correction ? 'Edit correction draft' : record ? 'Edit activity draft' : assigned ? 'Draft an event report' : 'Report an independent activity'}
       description={record?.reference_code || event?.title} actions={
-        <Button to={record ? activityLink(record.id) : event ? eventLink(event.id, '', true) : '/my-activities'}
-          tone="secondary" icon={ArrowLeft}>Back</Button>
+        <BackLink to={record ? activityLink(record.id) : event ? eventLink(event.id, '', true) : '/my-activities'} />
       } />
     {correction && <Alert tone="warning">
       <p className="preserve-lines">{record.correction_remarks}</p>
@@ -157,14 +156,14 @@ function ActivityForm({ initialRecord, event, correction }) {
         </Card>}
         <ReferenceFields references={fields.references} allowIncomplete onChange={(value) => update('references', value)} />
       </fieldset>
-      <div className="actions">
+      <FormActions sticky>
         <Button type="submit" busy={busy} disabled={locked || Boolean(record && !dirty)}>Save Draft</Button>
         {record && !dirty && !mediaBusy && !mediaDirty && <Button to={activityLink(record.id) + (correction ? '?preview=correction' : '?preview=1')} icon={Eye} tone="secondary">{correction ? "Preview correction" : "Preview final submission"}</Button>}
-      </div>
+      </FormActions>
     </form>
     {record ? <>
       <ActivityMediaEditor activity={record} {...{ correction }} onChange={changeMedia} onBusy={setMediaBusy} onDirty={setMediaDirty} disabled={busy} />
     </> : <Alert>Save the draft to attach evidence and preview the applicable requirements.</Alert>}
     {dialog}
-  </section>
+  </PageContainer>
 }

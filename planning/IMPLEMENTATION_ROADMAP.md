@@ -20,6 +20,10 @@ Each phase owns the changes listed below. M2 and M3 prepare backend compatibilit
 
 M3 shipped 57 canonical API paths. Use the M3 contracts sheet in API_SIMPLIFICATION_MATRIX.xlsx and the verification handoff in M3_IMPLEMENTATION_SUMMARY.md. A matched frontend and backend release is required. M4 can start from these contracts.
 
+## M4 source baseline
+
+The light design system and the component inventory are in M4_DESIGN_SYSTEM.md. M4 retired theme switching and its offline asset and hosting references. M5 can adopt the navigation primitives while keeping the M3 contracts and routes.
+
 ## Backend contract and integration notes
 
 API workbook defines the stable endpoint set, method access and current-to-target mapping. API prefixes are same-origin /api/. Use stable record IDs, SQL-backed scope and consistent paginated list shapes. Server chooses ownership and derived phase/state fields. Nested lineage is validated for files, revisions and assignments. Return field errors for validation, 401/403 for auth conditions, safe 404 for inaccessible records, and 409 for stale revisions or constraints that require refresh. Protect every unsafe method with session CSRF and revalidate actor/record eligibility under lock. Read endpoints return authorized summaries. Trade extra metadata calls for purpose-built scoped detail/status. Keep the small notification badge and paginated target/choice searches.
