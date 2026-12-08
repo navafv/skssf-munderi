@@ -1,4 +1,3 @@
-import { CalendarDays } from 'lucide-react'
 import { Card, ImagePreview, SectionHeader, Stack } from './ui'
 
 export function RecordCard({ title, description, meta, status, image, action, children }) {
@@ -10,12 +9,6 @@ export function RecordCard({ title, description, meta, status, image, action, ch
       {children}{action}
     </Stack>
   </Card>
-}
-
-export function EventCard({ dateTime, dateLabel, ...props }) {
-  return <RecordCard {...props} meta={dateLabel && <span className="inline-icon">
-    <CalendarDays aria-hidden="true" /><time dateTime={dateTime}>{dateLabel}</time>
-  </span>} />
 }
 
 export function RecordList({ label, children }) {

@@ -25,10 +25,8 @@
 .config-revision summary { cursor: pointer; font-weight: var(--weight-semibold); }
 .config-revision .detail-grid { margin-top: var(--space-3); }
 
-.event-cards, .event-metrics { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.event-metrics { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
 .event-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
-.event-deadline-list { display: grid; gap: var(--space-2); }
-.event-deadline-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2); }
 .event-text { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
 .event-text ul { list-style: disc; padding-left: var(--space-5); }
 .event-audit { width: min(28rem, 100%); overflow-wrap: anywhere; }

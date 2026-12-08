@@ -1,12 +1,15 @@
-import { ArrowLeft, Eye, Pencil, Trash2 } from 'lucide-react'
+import { Eye, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ActivityBadges, ActivityContent, activityLink, activityPath, activityRoot, SubmissionChecklist } from '../components/ActivityParts'
+import { activityLink, activityPath, activityRoot, activityTypes } from '../components/ActivityParts'
+import { ActivityHistory } from '../components/activities/ActivityHistory'
+import { ActivityContent } from '../components/activities/ActivityReport'
+import { FinalSubmission } from '../components/activities/FinalSubmission'
 import { FormError } from '../components/AuthForm'
-import { EventError, EventPolicies } from '../components/EventParts'
+import { EventError } from '../components/EventParts'
 import { ConfirmDialog } from '../components/overlays'
 import { useToast } from '../components/Toast'
-import { Alert, Button, PageHeader, Skeleton } from '../components/ui'
+import { Alert, BackLink, Button, Card, EmptyState, PageHeader, Skeleton, StatusIndicator } from '../components/ui'
 import { apiRequest } from '../lib/api'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useData } from '../lib/useData'
@@ -25,83 +28,85 @@ function ActivityDetail({ id, zone }) {
   const { timezone } = useBranding()
   const [deleteDraft, setDeleteDraft] = useState(false)
   const [failure, setFailure] = useState(null)
+  const [current, setCurrent] = useState(null)
   const { busy, submit } = useSubmission()
-  const { data: activity, error, reload } = useData(activityPath(id))
-  if (error) return <EventError error={error} retry={reload} />
-  if (!activity) return <Skeleton label="Loading activity details…" />
+  const path = activityPath(id)
+  const { data, error, reload } = useData(path)
+  const activity = current || data
+  if (error?.status === 404) return <EmptyState title="Activity unavailable"
+    description="This activity is unavailable to your account." action={<Button to={activityRoot(zone)}>Back to activities</Button>} />
+  if (error && !activity) return <EventError {...{ error }} retry={reload} />
+  if (!activity) return <Skeleton label="Loading activity…" />
   const draft = !zone && activity.status === 'draft'
-  const correctionPreview = !zone && activity.status === 'correction_requested' && params.get('preview') === 'correction'
-  const previewing = draft && params.get('preview') === '1' || correctionPreview
-  const close = () => setParams({})
+  const canPrepare = draft && activity.window?.can_prepare
+  const correction = !zone && activity.status === 'correction_requested' && params.get('preview') === 'correction'
+  const previewing = Boolean(canPrepare && params.get('preview') === '1' || correction)
+  const editUrl = activityLink(id, false, correction ? '/correction' : '/edit')
+  const closePreview = () => setParams((previous) => {
+    const next = new URLSearchParams(previous)
+    next.delete('preview')
+    return next
+  }, { replace: true })
   const localZone = activity.timezone || timezone
+  const ownedTitle = zone && activity.organization
+    ? `${activity.organization.name} · ${activity.organization.kind === 'unit' ? 'Unit' : 'Cluster'}`
+    : activityTypes[activity.activity_type]
+
+  async function refreshActivity() {
+    const latest = await apiRequest(path)
+    setCurrent(latest)
+    return latest
+  }
 
   function remove() {
     submit(async () => {
       setFailure(null)
       try {
-        await apiRequest(activityPath(id), { method: 'DELETE', body: { version: activity.version } })
+        await apiRequest(path, { method: 'DELETE', body: { version: activity.version } })
         toast({ message: 'Draft and its uploads removed.' })
         navigate(activityRoot(), { replace: true })
       } catch (exception) { setFailure(exception) }
     })
   }
 
-  return <section className="stack">
-    <PageHeader title={activity.title || 'Untitled activity'} description={activity.reference_code} actions={<>
-      <Button to={activityRoot(zone)} tone="secondary" icon={ArrowLeft}>{zone ? 'Activity Review' : 'My Activities'}</Button>
-      {draft && activity.window?.can_prepare && <Button to={activityLink(id, false, '/edit')} tone="secondary" icon={Pencil}>Edit draft</Button>}
-      {draft && <><Button icon={Eye} onClick={() => setParams({ preview: '1' })}>Preview final submission</Button>
-        <Button icon={Trash2} tone="quiet" onClick={() => { setDeleteDraft(true); setFailure(null) }}>Delete draft</Button></>}
-    </>} />
-    <ActivityBadges {...{ activity }} />
-    {draft && activity.window?.reason && <Alert tone="warning">{activity.window.reason}</Alert>}
-    {activity.submitted_at && <p className="muted">Submitted {formatActivityTime(activity.submitted_at, localZone)}
-      {activity.submitted_deadline_at && ` · Deadline at submission: ${formatActivityTime(activity.submitted_deadline_at, localZone)}`}</p>}
-    {activity.revision > 1 && <p className="muted">Revision {activity.revision} resubmitted {formatActivityTime(activity.revision_submitted_at, localZone)}</p>}
-    <ActivityContent {...{ activity, zone }} showEventLink={zone || Boolean(draft && activity.window?.can_prepare)} />
-    {!draft && <><EventPolicies scoring={activity.scoring_policy} submission={activity.submission_policy}
-      latePolicyApplicable={activity.activity_type === 'assigned'} />
-      <ActivityReview key={activity.version} {...{ activity, zone }} timezone={localZone} onSaved={reload} /></>}
-    {previewing && <FinalPreview id={id} correction={correctionPreview} onClose={close} onSaved={() => { close(); reload() }} />}
-    {deleteDraft && <ConfirmDialog title="Delete this draft?"
-      description="The draft and its attached uploads will be removed." destructive confirmLabel="Delete draft"
-      onClose={() => setDeleteDraft(false)} onConfirm={remove} busy={busy}>
-      <FormError error={failure} />
-    </ConfirmDialog>}
-  </section>
-}
+  function afterSubmission() {
+    closePreview()
+    setCurrent(null)
+    reload()
+  }
 
-function FinalPreview({ id, correction, onClose, onSaved }) {
-  const toast = useToast()
-  const { busy, submit } = useSubmission()
-  const [failure, setFailure] = useState(null)
-  const path = activityPath(id, correction ? 'submit/?draft=correction' : 'submit/')
-  const { data, error, reload } = useData(path)
-  function finalize() {
-    if (!data?.token) return
+  function latestDraft() {
     submit(async () => {
-      setFailure(null)
-      try {
-        await apiRequest(path, { method: 'POST', body: { token: data.token, ...(correction ? {} : { version: data.activity.version }) } })
-        toast({ message: correction ? 'Correction resubmitted.' : 'Activity submitted.' })
-        onSaved()
-      } catch (exception) {
-        setFailure(exception)
-        if ([400, 409].includes(exception.status)) reload()
-      }
+      try { await refreshActivity(); setDeleteDraft(false); setFailure(null) }
+      catch (exception) { setFailure(exception) }
     })
   }
-  return <ConfirmDialog title={correction ? "Preview corrected revision" : "Review final submission"} description="Confirm the report, evidence and requirements. A submitted report is read-only."
-    onConfirm={finalize} confirmLabel={correction ? "Resubmit activity" : "Submit activity"} onClose={onClose} busy={busy} disabled={!data?.token}>
-    <div className="stack">
-      <FormError error={failure || error} />
-      {error && <Button tone="secondary" onClick={reload}>Reload preview</Button>}
-      {!data && !error && <Skeleton label="Preparing final preview…" />}
-      {data && <>
-        <h2>{data.activity.title || 'Untitled activity'}</h2>
-        <ActivityContent activity={data.activity} />
-        <SubmissionChecklist preview={data} {...{ correction }} />
+
+  return <section className="stack activity-workspace">
+    <PageHeader title={activity.title || 'Untitled activity'} description={ownedTitle}
+      actions={<><BackLink to={activityRoot(zone)} className="desktop-back-action">Activities</BackLink>
+        {canPrepare && <Button to={editUrl} icon={Pencil}>Continue draft</Button>}
+        {canPrepare && <Button tone="secondary" icon={Eye} onClick={() => setParams({ preview: '1' })}>Review submission</Button>}
       </>}
+      secondaryActions={draft ? (close) => <button type="button" className="menu-item"
+        onClick={() => { close(); setDeleteDraft(true); setFailure(null) }}><Trash2 aria-hidden="true" />Delete draft</button> : undefined} />
+    <div className="actions"><StatusIndicator status={activity.status} />
+      {activity.submitted_at && <small className="muted">Submitted {formatActivityTime(activity.submitted_at, localZone)}</small>}
+      {activity.is_late && <small className="activity-warning-text">Submitted late</small>}
     </div>
-  </ConfirmDialog>
+    {draft && activity.window?.reason && <Alert tone="warning">{activity.window.reason}</Alert>}
+    {activity.submitted_deadline_at && <p className="muted">Deadline at submission · {formatActivityTime(activity.submitted_deadline_at, localZone)}</p>}
+    {activity.revision > 1 && <p className="muted">Latest resubmission · {formatActivityTime(activity.revision_submitted_at, localZone)}</p>}
+    <div className={draft ? 'activity-detail' : 'activity-detail activity-detail--final'}>
+      {!draft && <div className="activity-detail-review"><ActivityReview {...{ activity, zone }} timezone={localZone} onRefresh={refreshActivity} /></div>}
+      <Card className="activity-detail-content"><ActivityContent {...{ activity, zone }} showEventLink={zone || Boolean(canPrepare)} /></Card>
+    </div>
+    {!draft && <ActivityHistory {...{ activity, zone }} timezone={localZone} />}
+    {previewing && <FinalSubmission {...{ id, correction }} editTo={editUrl} onClose={closePreview} onSaved={afterSubmission} />}
+    {deleteDraft && <ConfirmDialog title="Delete draft?" description="The draft and its attached uploads will be removed."
+      destructive busy={busy} disabled={failure?.status === 409} confirmLabel="Delete draft" onClose={() => setDeleteDraft(false)} onConfirm={remove}>
+      <FormError error={failure} />
+      {failure?.status === 409 && <Button tone="outline" disabled={busy} onClick={latestDraft}>Reload draft</Button>}
+    </ConfirmDialog>}
+  </section>
 }

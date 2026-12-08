@@ -6,6 +6,7 @@
 @import "./styles/operations.css";
 
 @import "./styles/events.css";
+@import "./styles/activities.css";
 
 @theme inline {
   --color-canvas: var(--canvas);

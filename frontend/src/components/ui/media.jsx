@@ -1,4 +1,4 @@
-import { Download, ExternalLink, FileText, Image, Maximize2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Image, Maximize2 } from 'lucide-react'
 import { useState } from 'react'
 import { Modal } from '../overlays'
 import { Button } from './actions'
@@ -27,20 +27,32 @@ export function FileUpload({ label = 'Attachment', hint, error, onFiles, require
   </FormField>
 }
 
-function ImageViewer({ photo, close }) {
-  return <Modal title={photo.alt || 'Activity photograph'} onClose={close} wide actions={
+function ImageViewer({ photo, close, carousel }) {
+  return <Modal title={photo.alt || 'Activity photograph'} onClose={close} wide actions={<>
+    {carousel && <>
+      <Button icon={ChevronLeft} tone="outline" onClick={carousel.previous} disabled={carousel.index === 0}>Previous</Button>
+      <Button icon={ChevronRight} tone="outline" onClick={carousel.next} disabled={carousel.index === carousel.count - 1}>Next</Button>
+    </>}
     <Button href={photo.fullSize} target="_blank" rel="noopener noreferrer" tone="outline" icon={ExternalLink}>Open original</Button>
-  }>
+  </>}>
     <figure className="stack compact-stack">
+      {carousel && <small role="status">Photo {carousel.index + 1} of {carousel.count}</small>}
       <ImagePreview src={photo.fullSize} alt={photo.alt} contain />
       {photo.caption && <figcaption className="muted">{photo.caption}</figcaption>}
     </figure>
   </Modal>
 }
 
-export function PhotoGallery({ photos, label = 'Photo gallery' }) {
+export function PhotoGallery({ photos, label = 'Photo gallery', navigation = false }) {
   const [viewing, setViewing] = useState(null)
-  const photo = photos.find((item) => item.id === viewing)
+  const available = photos.filter((item) => item.fullSize)
+  const index = available.findIndex((item) => item.id === viewing)
+  const photo = available[index]
+  const carousel = navigation && available.length > 1 ? {
+    index, count: available.length,
+    previous: () => index > 0 && setViewing(available[index - 1].id),
+    next: () => index + 1 < available.length && setViewing(available[index + 1].id),
+  } : null
   return <>
     <ul className="gallery" aria-label={label}>
       {photos.map(({ id, src, alt, caption, fullSize, fullSizeLabel, photoActions }) => <li key={id}><figure>
@@ -52,7 +64,7 @@ export function PhotoGallery({ photos, label = 'Photo gallery' }) {
         </div>}
       </figure></li>)}
     </ul>
-    {photo?.fullSize && <ImageViewer photo={photo} close={() => setViewing(null)} />}
+    {photo?.fullSize && <ImageViewer photo={photo} {...{ carousel }} close={() => setViewing(null)} />}
   </>
 }
 

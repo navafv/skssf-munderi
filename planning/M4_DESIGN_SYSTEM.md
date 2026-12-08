@@ -41,7 +41,7 @@ The paths in this table are relative to `frontend/src/components/`. Existing imp
 | FormField, Input, PasswordInput, Textarea, SearchField, Select, SearchableSelect, OptionList | `ui/forms.jsx` | Native text, number, password, search and select fields, including native multiple selection. Label, hint, required treatment and field error. | Auth, content editors, accounts and scoped choices reuse one field treatment. Searchable selectors keep their existing pagination and abort behavior. |
 | Checkbox, Radio, FormSection, DateInput, DateTimeInput, DateRange, FormActions | `ui/forms.jsx` | Native choices, grouped multi-recipient checkboxes, date fields, ranges and action bars. | Event targeting, activity and event editing, rankings, activity review filters, points and reports. |
 | DataTable | `ui/data.jsx` | Typed columns, optional sort and renderer, compact rows, scoped row headers, local loading/error/empty slots and pagination. Record layout by default. Scroll variant for intrinsically comparative tables. | Organization, account, event, activity, ranking, audit, points and report tables. Activity title sorting follows the existing API options. |
-| RecordCard, EventCard, RecordList | `presentation.jsx` | Activity and inbox card anatomy and compact record lists. | Activity directories and notifications. Event workspaces use the M7 EventRecord. |
+| RecordCard, RecordList | `presentation.jsx` | Inbox card anatomy and compact record lists. | Notifications. Event and activity workspaces use their shared record cards. |
 | StatusIndicator, Badge, NotificationIndicator | `ui/status.jsx` | Lifecycle mapping with meaningful text and icons, compact status tones and unread count. | Organization, account, event, activity, Wing and announcement statuses. Bell trigger includes full unread count in its accessible name. |
 | BrandMark, SidebarItem, NavigationGroup, MobileNavItem, Breadcrumbs, BackLink, LinkTabs, ViewSwitch, Pagination | `ui/navigation.jsx` | Shared identity and navigation primitives, current-page semantics, labeled back controls, optional page size and result counts. | Existing sidebar, breadcrumb, tab and form consumers. MobileNavItem is ready for M5 bottom navigation. |
 | Overlay, Modal, Drawer, BottomSheet, ConfirmDialog | `overlays.jsx` | Native modal focus containment, focus return, Escape handling, background scroll lock and safe-area scrolling. Destructive confirmation becomes a sheet on phones. | Existing confirmations, navigation drawer, gallery viewer and mobile filters. Unsaved-change prompts retain the shared confirm path. |
@@ -90,3 +90,18 @@ The dashboard-specific analytics wrapper and announcement-card adapter have been
 | EventSubmissionAction, ReferenceFields | `frontend/src/components/ActivityParts.jsx`, `frontend/src/components/ReferenceFields.jsx` | Assigned event report state and existing content editors. M8 uses the same activity routes. |
 
 The event table/card switch, duplicated analytics presentation, countdown timer and standalone recipient picker were replaced. The generic record and media primitives remain available to other workspaces.
+
+## M8 shared activity adoption
+
+| Component | Source | Consumer |
+|---|---|---|
+| ActivityRecord and ActivityContent | `frontend/src/components/activities/ActivityReport.jsx` | Local workspaces, Zone queue, details, revisions and final submission preview. |
+| CorrectionNotice and RequirementChecks | `frontend/src/components/activities/ActivityReport.jsx` | Correction instructions, deadlines and server-returned submission checks. |
+| ActivityForm and AssignedEventSummary | `frontend/src/pages/ActivityForm.jsx` | One editor for assigned, independent, existing and correction drafts. |
+| ActivityMediaEditor | `frontend/src/pages/ActivityMedia.jsx` | Staged evidence, per-file progress and recovery, uploaded evidence and responsive edit actions. |
+| FinalSubmission | `frontend/src/components/activities/FinalSubmission.jsx` | Initial and correction previews and confirmations on existing activity routes. |
+| ActivityReview and DecisionSheet | `frontend/src/pages/ActivityReview.jsx` | Scoped review and outcomes, version-aware decision sheets and exact points confirmation. |
+| ActivityHistory, RevisionHistory, ReviewHistory | `frontend/src/components/activities/ActivityHistory.jsx` | On-demand record history, immutable evidence and ledger links. |
+| PhotoGallery navigation | `frontend/src/components/ui/media.jsx` | Activity evidence viewer uses optional Previous and Next controls with a single full-size image. |
+
+The event-shaped activity card, separate table mode, repeated scoring snapshot displays and inline review forms were replaced. M7 event cards and gallery consumers retain their existing presentation.

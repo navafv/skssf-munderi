@@ -1,0 +1,72 @@
+.activity-workspace > .link-tabs { flex-wrap: wrap; }
+.activity-record-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.activity-record { align-content: start; }
+.activity-record-head, .activity-revision-row {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: var(--space-3);
+}
+.activity-record-head > .stack { flex: 1 1 9rem; min-width: 0; }
+.activity-record-head h2 {
+  font-size: var(--text-heading); line-height: var(--leading-heading); overflow-wrap: anywhere;
+}
+.activity-record-head h2 a, .activity-record-action {
+  display: inline-flex; align-items: center; min-height: var(--control);
+}
+.activity-record-action { justify-self: start; }
+.activity-record > p, .activity-record-head p { font-size: var(--text-sm); overflow-wrap: anywhere; }
+.activity-warning-text { color: var(--warning); }
+.activity-thumb { flex: 0 1 clamp(3.75rem, 22%, 7rem); min-width: 0; }
+.activity-thumb .image-preview { aspect-ratio: 4 / 3; overflow: hidden; }
+.activity-thumb .image-preview > span { display: none; }
+
+.activity-form-sheet { padding: 0; }
+.activity-form-sheet fieldset { min-width: 0; }
+.activity-form-section { padding: var(--space-4); min-width: 0; }
+.activity-form-section + .activity-form-section,
+.activity-form-sheet > .activity-form-section,
+.activity-evidence-requirements { border-block-start: 1px solid var(--line); }
+.activity-evidence-requirements { padding: var(--space-3) var(--space-4); color: var(--muted); }
+.activity-disclosure > summary, .activity-optional > summary {
+  min-height: var(--control); align-content: center; color: var(--primary); cursor: pointer; overflow-wrap: anywhere;
+}
+.activity-optional > summary { font-weight: var(--weight-semibold); }
+.activity-disclosure[open] > summary, .activity-optional[open] > summary { margin-block-end: var(--space-2); }
+
+.evidence-pickers { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.evidence-list { display: grid; gap: var(--space-2); }
+.evidence-row {
+  display: grid; grid-template-columns: var(--space-10) minmax(0, 1fr);
+  align-items: start; gap: var(--space-3); padding-block: var(--space-3);
+  border-block-start: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.evidence-row .actions, .evidence-row .form-field { min-width: 0; }
+.evidence-thumb .image-preview { aspect-ratio: 1; min-height: 0; }
+.evidence-thumb .image-preview > span { display: none; }
+.evidence-edit-preview { max-inline-size: 13rem; }
+.evidence-edit-preview .image-preview { aspect-ratio: 4 / 3; }
+.evidence-icon { width: var(--icon); height: var(--icon); color: var(--muted); margin: var(--space-2); }
+.activity-facts {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3);
+}
+.activity-facts dt, .activity-history-list small, .activity-review-panel time { font-size: var(--text-sm); color: var(--muted); }
+.activity-facts dd { overflow-wrap: anywhere; }
+.activity-detail, .activity-read-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.activity-read-stack > section + section { border-block-start: 1px solid var(--line); padding-block-start: var(--space-4); }
+.activity-detail-review, .activity-detail-content { min-width: 0; }
+.activity-award { display: flex; gap: var(--space-2); align-items: baseline; color: var(--primary); }
+.activity-award strong { font-size: var(--text-stat); font-variant-numeric: tabular-nums; }
+.activity-decision-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.activity-decision-actions .button--primary { width: 100%; }
+.activity-history-list > li { display: grid; gap: var(--space-2); padding-block: var(--space-3); border-block-start: 1px solid var(--line); }
+.activity-history-list small { display: block; }
+.activity-history-list a { width: fit-content; }
+
+@media (min-width: 37.5rem) {
+  .activity-record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evidence-pickers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .activity-form-section { padding: var(--space-5); }
+}
+@media (min-width: 64rem) {
+  .activity-detail--final { grid-template-columns: minmax(0, 5fr) minmax(15rem, 3fr); }
+  .activity-detail-review { grid-column: 2; grid-row: 1; }
+  .activity-detail-content { grid-column: 1; grid-row: 1; }
+}
