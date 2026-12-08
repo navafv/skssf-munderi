@@ -12,8 +12,8 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from activity_config.services import eligible_querysets
-from organizations.models import Cluster, OrganizationStatus, Unit, Zone
+from config.inputs import optional_id
+from organizations.models import Cluster, Unit, Zone
 
 from .models import User, organization_access_issue
 from .permissions import ZoneAccess
@@ -61,9 +61,13 @@ def managed_accounts(instance, actor, scope, *, many=False):
     return ManagedAccountOutput(instance, many=many, context=context).data
 
 
-def organization_scope(actor, kind, pk):
-    if kind is None:
+def organization_scope(request, actor):
+    kind = request.query_params.get("organization_type")
+    pk = optional_id(request.query_params.get("organization"), "organization")
+    if not kind and pk is None:
         return {}
+    if kind not in {User.Role.CLUSTER, User.Role.UNIT} or pk is None:
+        raise ValidationError({"organization": "Select both the organization type and record."})
     lookup = {"zone_id": actor.zone_id} if kind == "cluster" else {"cluster__zone_id": actor.zone_id}
     get_object_or_404(ORGANIZATIONS[kind], pk=pk, **lookup)
     return {f"{kind}_id": pk, "role": kind}
@@ -111,6 +115,8 @@ def save_account(user):
 
 class AccountListPagination(PageNumberPagination):
     page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 50
 
 
 @sensitive_variables()
@@ -131,8 +137,8 @@ class ZoneAccountsView(APIView):
 
 
 class AccountList(ZoneAccountsView):
-    def get(self, request, kind=None, organization_pk=None):
-        scope = organization_scope(request.user, kind, organization_pk)
+    def get(self, request):
+        scope = organization_scope(request, request.user)
         queryset = User.objects.filter(**scope).select_related(*ACCOUNT_RELATIONS).order_by("username", "pk")
         search = request.query_params.get("search", "").strip()[:150]
         role = request.query_params.get("role", "")
@@ -156,9 +162,9 @@ class AccountList(ZoneAccountsView):
 
     @transaction.atomic
     @sensitive_variables()
-    def post(self, request, kind=None, organization_pk=None):
+    def post(self, request):
         actor = locked_zone_actor(request.user)
-        scope = organization_scope(actor, kind, organization_pk)
+        scope = organization_scope(request, actor)
         supplied = AccountInput(data=request.data)
         supplied.is_valid(raise_exception=True)
         user = User()
@@ -166,21 +172,20 @@ class AccountList(ZoneAccountsView):
         password = fields.pop("temporary_password", None)
         fields.pop("reason", None)
         enforce_account_scope(None, fields, scope)
+        if fields.get("role") == User.Role.ZONE and "organization_id" not in fields:
+            fields["organization_id"] = actor.zone_id
         update_account(user, fields)
         set_temporary_password(user, password)
         save_account(user)
         audit("account.created", actor=actor, target=user, **account_context(user))
-        return Response(
-            {"account": managed_accounts(user, actor, scope)},
-            status=status.HTTP_201_CREATED,
-        )
+        return Response(managed_accounts(user, actor, scope), status=status.HTTP_201_CREATED)
 
 
 class AccountDetail(ZoneAccountsView):
     @transaction.atomic
-    def patch(self, request, pk, kind=None, organization_pk=None):
+    def patch(self, request, pk):
         actor = locked_zone_actor(request.user)
-        scope = organization_scope(actor, kind, organization_pk)
+        scope = organization_scope(request, actor)
         target = manageable_account(actor, pk)
         supplied = AccountInput(data=request.data, partial=True)
         supplied.is_valid(raise_exception=True)
@@ -189,7 +194,7 @@ class AccountDetail(ZoneAccountsView):
         if "role" in supplied.validated_data and supplied.validated_data["role"] != target.role:
             if target.has_django_privileges:
                 raise ValidationError({"role": "Django staff and superuser privileges require the Zone role."})
-            if "organization_id" not in supplied.validated_data:
+            if "organization_id" not in supplied.validated_data and supplied.validated_data["role"] != User.Role.ZONE:
                 raise ValidationError({"organization_id": "Select an organization for the new role."})
         before = (target.username, target.email, target.role, target.organization.pk, target.is_active)
         previous_context = account_context(target)
@@ -200,6 +205,8 @@ class AccountDetail(ZoneAccountsView):
         if target.is_active and fields.get("is_active") is False and not reason:
             raise ValidationError({"reason": "Give a reason for suspending this account."})
         enforce_account_scope(target, fields, scope)
+        if fields.get("role") == User.Role.ZONE and "organization_id" not in fields:
+            fields["organization_id"] = actor.zone_id
         update_account(target, fields)
         if before[2] == User.Role.ZONE and before[4] and (target.role != User.Role.ZONE or not target.is_active):
             if not active_administrators().exclude(pk=target.pk).exists():
@@ -224,9 +231,9 @@ class AccountDetail(ZoneAccountsView):
 class AccountPasswordReset(ZoneAccountsView):
     @transaction.atomic
     @sensitive_variables()
-    def post(self, request, pk, kind=None, organization_pk=None):
+    def post(self, request, pk):
         actor = locked_zone_actor(request.user)
-        scope = organization_scope(actor, kind, organization_pk)
+        scope = organization_scope(request, actor)
         if pk == actor.pk:
             raise ValidationError({"detail": "Use account settings to change your own password."})
         target = manageable_account(actor, pk)
@@ -239,36 +246,3 @@ class AccountPasswordReset(ZoneAccountsView):
         audit("account.password_reset", actor=actor, target=target, **account_context(target),
               details={"reason": supplied.validated_data["reason"]})
         return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class AccountOrganizations(ZoneAccountsView):
-    def get(self, request):
-        kind = request.query_params.get("role")
-        if kind not in ORGANIZATIONS:
-            raise ValidationError({"role": "Choose a role."})
-        search = request.query_params.get("search", "").strip()[:150]
-        assignment = request.query_params.get("account_assignment", "")
-        if assignment not in {"", "active", "inactive"}:
-            raise ValidationError({"account_assignment": "Choose active or inactive account assignment."})
-        queryset = ORGANIZATIONS[kind].objects.all()
-        if assignment == "active":
-            queryset = (queryset.filter(status=OrganizationStatus.ACTIVE) if kind == User.Role.ZONE
-                        else eligible_querysets(kind)[f"{kind}s"])
-        if search:
-            queryset = queryset.filter(Q(name__icontains=search) | Q(code__icontains=search))
-        queryset = queryset.order_by("name", "pk")
-        paginator = AccountListPagination()
-        fields = ("id", "name", "code", "status")
-        if not assignment:
-            return paginator.get_paginated_response(list(
-                paginator.paginate_queryset(queryset.values(*fields), request, view=self)
-            ))
-        if kind == User.Role.UNIT:
-            queryset = queryset.select_related("cluster__zone")
-        elif kind == User.Role.CLUSTER:
-            queryset = queryset.select_related("zone")
-        page = paginator.paginate_queryset(queryset, request, view=self)
-        return paginator.get_paginated_response([
-            {**{field: getattr(org, field) for field in fields}, "role": kind,
-             **account_organization_access(org)} for org in page
-        ])

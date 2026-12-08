@@ -12,7 +12,7 @@ import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 
-const actions = { start: 'Start review', approve: 'Approve', reject: 'Reject', correction: 'Request correction', reverse: 'Reverse approval' }
+const actions = { start: 'Start review', approve: 'Approve and award points', reject: 'Reject', correction: 'Request correction', reverse: 'Reverse approval' }
 const pointsLink = (id, zone) => (zone ? '/points' : '/my-points') + '?transaction=' + id
 
 export function PointsBreakdown({ scoring }) {
@@ -24,37 +24,46 @@ export function PointsBreakdown({ scoring }) {
 }
 
 function DecisionForm({ activity, selected, setSelected, onSaved }) {
-  const [form, setForm] = useState({ remarks: '', internal_notes: '', points: activity.scoring_policy?.settings?.default_points ?? '', correction_date: '' })
+  const [initial] = useState(() => ({ remarks: '', internal_notes: '', points: activity.scoring_policy?.settings?.default_points ?? '', correction_date: '' }))
+  const [form, setForm] = useState(initial)
   const [preview, setPreview] = useState(null)
+  const [confirmReject, setConfirmReject] = useState(false)
   const [error, setError] = useState(null)
   const { busy, submit } = useSubmission()
   const toast = useToast()
-  const { confirm, dialog } = useUnsaved(Object.values(form).some(Boolean))
-  const path = activityPath(activity.id, 'review/')
+  const { confirm, dialog } = useUnsaved(JSON.stringify(form) !== JSON.stringify(initial))
+  const path = activityPath(activity.id, 'reviews/')
   const settings = activity.scoring_policy?.settings
   const set = (key) => (event) => setForm((old) => ({ ...old, [key]: event.target.value }))
   const required = ['reject', 'correction', 'reverse'].includes(selected)
-  function makePreview(event) {
+  const needsPreview = selected === 'reverse' ||
+    (selected === 'approve' && activity.scoring_policy?.source !== 'reviewer_award')
+  function decisionBody() {
+    const { remarks, internal_notes, correction_date, points } = form
+    return {
+      action: selected, version: activity.version, revision: activity.revision, remarks, internal_notes,
+      ...(selected === 'correction' && correction_date ? { correction_date } : {}),
+      ...(selected === 'approve' && points !== '' ? { points } : {}),
+    }
+  }
+
+  function saveDecision(event) {
     event.preventDefault()
+    if (selected === 'reject') { setConfirmReject(true); return }
+    if (!needsPreview) { decide(); return }
     submit(async () => {
       setError(null)
-      const { remarks, internal_notes, correction_date, points } = form
       try {
-        setPreview(await apiRequest(path + 'preview/', {
-          method: 'POST', body: {
-            action: selected, version: activity.version, revision: activity.revision, remarks, internal_notes,
-            ...(selected === 'correction' && correction_date ? { correction_date } : {}),
-            ...(selected === 'approve' && points !== '' ? { points } : {}),
-          },
-        }))
+        setPreview(await apiRequest(path + '?preview=1', { method: 'POST', body: decisionBody() }))
       } catch (failure) { setError(failure) }
     })
   }
+
   function decide() {
     submit(async () => {
       setError(null)
       try {
-        await apiRequest(path + 'decide/', { method: 'POST', body: { token: preview.token } })
+        await apiRequest(path, { method: 'POST', body: preview ? { token: preview.token } : decisionBody() })
         toast({ message: 'Review action recorded.' })
         onSaved()
       } catch (failure) { setError(failure) }
@@ -62,8 +71,8 @@ function DecisionForm({ activity, selected, setSelected, onSaved }) {
   }
   return <Card className="stack">
     <SectionHeader title={actions[selected]} description={`Submission revision ${activity.revision}`} />
-    <form className="stack" onSubmit={makePreview}>
-      {!preview && <FormError error={error} />}
+    <form className="stack" onSubmit={saveDecision}>
+      {!preview && !confirmReject && <FormError error={error} />}
       <Textarea label={selected === 'correction' ? 'Required corrections (visible to the organization)' : 'Remarks (visible to the organization)'}
         required={required} value={form.remarks} maxLength={4000} onChange={set('remarks')} disabled={busy} />
       <Textarea label="Private Zone notes" value={form.internal_notes} maxLength={4000} onChange={set('internal_notes')} disabled={busy} />
@@ -71,9 +80,14 @@ function DecisionForm({ activity, selected, setSelected, onSaved }) {
         value={form.correction_date} onChange={set('correction_date')} disabled={busy} />}
       {selected === 'approve' && settings?.mode === 'reviewer' && <Input label="Points to award" required type="number"
         min="0" max={settings.max_points} step="0.01" value={form.points} onChange={set('points')} disabled={busy} />}
-      <div className="actions"><Button type="submit" busy={busy}>Preview decision</Button>
+      <div className="actions"><Button type="submit" busy={busy}>{needsPreview ? 'Preview decision' : actions[selected]}</Button>
         <Button tone="secondary" disabled={busy} onClick={() => confirm(() => setSelected(null))}>Cancel</Button></div>
     </form>
+    {confirmReject && <ConfirmDialog title="Reject this activity?" confirmLabel="Reject" destructive
+      busy={busy} onConfirm={decide} onClose={() => { setConfirmReject(false); setError(null) }}>
+      <FormError error={error} />
+      <p className="preserve-lines">{form.remarks}</p>
+    </ConfirmDialog>}
     {preview && <ConfirmDialog title={`Confirm ${actions[preview.action].toLowerCase()}`}
       confirmLabel={actions[preview.action]} destructive={['reject', 'reverse'].includes(preview.action)}
       busy={busy} onClose={() => { setPreview(null); setError(null) }} onConfirm={decide}>
@@ -94,7 +108,7 @@ function DecisionForm({ activity, selected, setSelected, onSaved }) {
 
 function ReviewHistory({ activity, zone, timezone }) {
   const [page, setPage] = useState(1)
-  const { data, error, reload } = useData(activityPath(activity.id, `review/history/?page=${page}`))
+  const { data, error, reload } = useData(activityPath(activity.id, `reviews/?history=1&page=${page}`))
   return <Card className="stack">
     <SectionHeader title="Review history" />
     {error && <EventError error={error} retry={reload} />}
@@ -150,12 +164,12 @@ export function ActivityReview({ activity, zone, timezone, onSaved }) {
   const [showHistory, setShowHistory] = useState(false)
   const [showRevisions, setShowRevisions] = useState(false)
   const { busy, submit } = useSubmission()
-  const { data, error: failure, reload } = useData(activityPath(activity.id, 'review/'))
+  const { data, error: failure, reload } = useData(activityPath(activity.id, 'reviews/'))
   function openCorrection() {
     submit(async () => {
       setError(null)
       try {
-        await apiRequest(activityPath(activity.id, 'correction/'), { method: 'POST' })
+        await apiRequest(activityPath(activity.id, '?draft=correction'), { method: 'POST' })
         navigate(activityLink(activity.id, false, '/correction'))
       } catch (exception) { setError(exception) }
     })
@@ -184,7 +198,7 @@ export function ActivityReview({ activity, zone, timezone, onSaved }) {
       {zone && data.correction_unavailable_reason && <Alert tone="warning">{data.correction_unavailable_reason}</Alert>}
       <div className="actions">
         {!selected && (data.actions ?? []).map((action) =>
-          <Button key={action} tone={action === 'approve' || action === 'start' ? 'primary' : 'secondary'}
+          <Button key={action} tone={action === 'approve' ? 'primary' : 'secondary'}
             onClick={() => setSelected(action)}>{actions[action]}</Button>)}
         <Button tone="quiet" onClick={() => setShowHistory(!showHistory)} aria-expanded={showHistory}>Review decision history</Button>
         <Button tone="quiet" onClick={() => setShowRevisions(!showRevisions)} aria-expanded={showRevisions}>Submission revisions</Button>

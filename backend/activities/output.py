@@ -1,6 +1,7 @@
 from django.utils import timezone
 
 from accounts.models import User
+from activity_config.services import policy_display
 from reviews.revisions import asset_data, evidence_record
 
 from .models import SubmissionStatus
@@ -8,7 +9,7 @@ from .services import classified_as, draft_window, submission_checks
 
 
 def media_data(item):
-    url = f"/api/activities/{item.activity_id}/media/{item.pk}/download/"
+    url = f"/api/activities/{item.activity_id}/files/draft/{item.pk}/"
     return {
         "id": item.pk, "kind": item.kind, "title": item.title, "caption": item.caption,
         "display_order": item.display_order, "is_cover": item.is_cover, "original_size": item.original_size,
@@ -48,8 +49,8 @@ def activity_data(record, user, *, detail=False, now=None, current=True):
             report=record.report, venue=record.venue, participant_count=record.participant_count,
             references=record.references,
             media=media,
-            scoring_policy=record.scoring_snapshot if frozen else None,
-            submission_policy=record.submission_snapshot if frozen else None,
+            scoring_policy=policy_display(record.scoring_snapshot) if frozen else None,
+            submission_policy=policy_display(record.submission_snapshot) if frozen else None,
             submitted_deadline_at=record.submitted_deadline_at,
             timezone=labels.get("timezone"),
         )

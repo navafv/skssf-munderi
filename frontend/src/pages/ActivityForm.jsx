@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { FormError } from '../components/AuthForm'
 import { ActivityChoice } from '../components/ActivityChoice'
-import { activityLink, activityPath, SubmissionChecklist } from '../components/ActivityParts'
+import { activityLink, activityPath } from '../components/ActivityParts'
 import { EventError } from '../components/EventParts'
 import { formatActivityTime, useBranding } from '../lib/branding'
 import { useToast } from '../components/Toast'
@@ -18,7 +18,7 @@ import { ActivityMediaEditor } from './ActivityMedia'
 import { ReferenceFields } from './EventForm'
 
 const textFields = [
-  ['title', 'Activity title', 150], ['venue', 'Venue', 180],
+  ['title', 'Activity title', 150], ['venue', 'Venue (optional)', 180],
 ]
 const classification = [
   ['wing', 'Wing', 'wings'],
@@ -44,13 +44,11 @@ export function ActivityFormPage({ correction = false }) {
   const [params] = useSearchParams()
   const eventId = id ? null : params.get('event')
   const sourceEvent = useData(eventId ? eventPath(eventId) : null)
-  const record = useData(id ? activityPath(id, correction ? 'correction/' : '') : null)
-  const needsOptions = !correction && !eventId && (!id || record.data?.activity_type === 'independent')
-  const options = useData(needsOptions ? 'activities/options/?editor=1' : null)
-  for (const result of [sourceEvent, record, options]) {
+  const record = useData(id ? activityPath(id, correction ? '?draft=correction' : '') : null)
+  for (const result of [sourceEvent, record]) {
     if (result.error) return <EventError error={result.error} retry={result.reload} />
   }
-  if (eventId && !sourceEvent.data || id && !record.data || needsOptions && !options.data)
+  if (eventId && !sourceEvent.data || id && !record.data)
     return <Skeleton label="Loading the activity form…" />
   const event = sourceEvent.data
   const progress = event?.activity_submission
@@ -60,10 +58,10 @@ export function ActivityFormPage({ correction = false }) {
   if (record.data && (record.data.status !== 'draft' || !record.data.window?.can_prepare))
     return <Alert tone="warning">{record.data.window?.reason || 'This report is read-only.'}
       <Button tone="quiet" to={activityLink(id)}>View activity</Button></Alert>
-  return <ActivityForm key={correction ? `correction-${id}` : id || eventId || 'independent'} initialRecord={record.data} {...{ event, correction }} options={options.data} />
+  return <ActivityForm key={correction ? `correction-${id}` : id || eventId || 'independent'} initialRecord={record.data} {...{ event, correction }} />
 }
 
-function ActivityForm({ initialRecord, event, options, correction }) {
+function ActivityForm({ initialRecord, event, correction }) {
   const { timezone } = useBranding()
   const navigate = useNavigate()
   const toast = useToast()
@@ -80,8 +78,7 @@ function ActivityForm({ initialRecord, event, options, correction }) {
   const { dialog } = useUnsaved(Boolean(dirty || mediaDirty))
   const assigned = Boolean(event || record?.activity_type === 'assigned')
   const inherited = assigned || correction
-  const draftPath = correction ? 'correction/' : 'draft/'
-  const preview = useData(record ? activityPath(record.id, `${correction ? "correction/" : ""}submit/?version=${record.version}`) : null)
+  const draftPath = correction ? '?draft=correction' : ''
   const update = (key, value) => setFields((current) => ({ ...current, [key]: value }))
   useEffect(() => { if (destination) navigate(destination, { replace: true }) }, [destination, navigate])
 
@@ -97,9 +94,14 @@ function ActivityForm({ initialRecord, event, options, correction }) {
         else body[key] = fields[key] || null
       }
       if (record) body.version = record.version
-      else if (event) body.event_id = event.id
+      else if (event) {
+        body.event_id = event.id
+        for (const key of ['title', 'venue', 'start_date', 'end_date']) {
+          if (fields[key] === baseline[key]) delete body[key]
+        }
+      }
       try {
-        const saved = await apiRequest(record ? activityPath(record.id, draftPath) : 'activities/start/', {
+        const saved = await apiRequest(record ? activityPath(record.id, draftPath) : 'activities/', {
           method: record ? 'PATCH' : 'POST', body,
         })
         setRecord(saved)
@@ -135,7 +137,7 @@ function ActivityForm({ initialRecord, event, options, correction }) {
           <div className="form-grid">
             {textFields.map(([key, label, maxLength]) => <Input key={key} {...{ label, maxLength }} value={fields[key]}
               onChange={(event) => update(key, event.target.value)} />)}
-            <Input label="Participant count" type="number" min={0} max={2147483647} value={fields.participant_count}
+            <Input label="Participant count (optional)" type="number" min={0} max={2147483647} value={fields.participant_count}
               onChange={(event) => update('participant_count', event.target.value)} />
             <DateInput label="Activity start date" value={fields.start_date} onChange={(event) => update('start_date', event.target.value)} />
             <DateInput label="Activity end date (optional)" value={fields.end_date} min={fields.start_date || undefined}
@@ -147,7 +149,7 @@ function ActivityForm({ initialRecord, event, options, correction }) {
         {!inherited && <Card className="stack">
           <SectionHeader title="Activity classification" />
           <div className="form-grid">{classification.map(([key, label, lookup]) => <ActivityChoice key={key}
-            {...{ label, lookup, options }} editor value={fields[key]} fallbackLabel={choices[key]?.name || record?.[`${key}_name`]}
+            {...{ label, lookup }} endpoint="wings/" queryParams={{ choice: '1' }} paginated editor value={fields[key]} fallbackLabel={choices[key]?.name || record?.[`${key}_name`]}
             onChange={(id, item) => {
               setChoices((current) => ({ ...current, [key]: item }))
               update(key, id)
@@ -162,10 +164,6 @@ function ActivityForm({ initialRecord, event, options, correction }) {
     </form>
     {record ? <>
       <ActivityMediaEditor activity={record} {...{ correction }} onChange={changeMedia} onBusy={setMediaBusy} onDirty={setMediaDirty} disabled={busy} />
-      <SectionHeader title="Requirements and points" description={dirty ? 'Save changes to refresh the checklist and resolved rules.' : undefined} />
-      {preview.error && <EventError error={preview.error} retry={preview.reload} />}
-      {!preview.data && !preview.error && <Skeleton label="Loading submission requirements…" />}
-      {preview.data && <SubmissionChecklist preview={preview.data} {...{ correction }} />}
     </> : <Alert>Save the draft to attach evidence and preview the applicable requirements.</Alert>}
     {dialog}
   </section>

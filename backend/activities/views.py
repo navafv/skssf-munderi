@@ -13,15 +13,19 @@ from rest_framework.fields import DateField
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.api import PortalResource
 from accounts.models import User
-from accounts.permissions import PortalAccess, ZoneAccess
+from accounts.permissions import PortalAccess
 from accounts.security import audit
 from activity_config.models import ActivityType
+from activity_config.services import policy_display
 from accounts.security import lock_actor
 from config.inputs import optional_id
-from organizations.models import Cluster, ReportingYear, Unit, Wing, WingStatus
+from organizations.models import Cluster, ReportingYear, Unit, Wing
 from organizations.reporting import year_for_dates
 from organizations.views import paginate
+from reviews.correction_views import Correction, Download, EditMedia, Resubmit, Upload
+from reviews.review_views import RevisionDownload
 from reviews.revisions import initial_revision
 from zone_events.models import Event, EventStatus
 from zone_events.organization import OrganizationEventAccess
@@ -55,8 +59,12 @@ def request_version(data):
     return supplied.validated_data["version"]
 
 
-class Directory(ActivityRead):
+class Directory(PortalResource):
+    write_permission = OrganizationEventAccess
+
     def get(self, request):
+        if request.query_params.get("include") == "event_choices":
+            return self.event_choices(request)
         user = request.user
         now = timezone.now()
         queryset = activity_queryset(user).annotate(
@@ -128,49 +136,23 @@ class Directory(ActivityRead):
         if sort not in {"title", "-title", "-updated_at", "-submitted_at", "submitted_at", "-start_date"}:
             raise ValidationError({"sort": "Select a valid sort order."})
         sort = {"title": "latest_title", "-title": "-latest_title"}.get(sort, sort)
-        return paginate(self, request, queryset.order_by(sort, "-pk"),
+        response = paginate(self, request, queryset.order_by(sort, "-pk"),
                         lambda page: [activity_data(row, request.user, now=now) for row in page])
+        if request.user.role == User.Role.ZONE and request.query_params.get("include") == "summary":
+            response.data["summary"] = self.summary(request)
+        return response
 
+    def summary(self, request):
+        return activity_queryset(request.user).aggregate(
+            total=Count("pk"), submitted=Count("pk"), pending=Count("pk", filter=Q(status__in=PENDING_REVIEW)),
+            **{state: Count("pk", filter=Q(status=state)) for state in SubmissionStatus.values
+               if state not in {SubmissionStatus.DRAFT, SubmissionStatus.SUBMITTED}},
+            assigned=Count("pk", filter=Q(activity_type=ActivityType.ASSIGNED)),
+            independent=Count("pk", filter=Q(activity_type=ActivityType.INDEPENDENT)),
+            late=Count("pk", filter=Q(is_late=True)),
+        )
 
-class Options(ActivityRead):
-    def get(self, request):
-        actor = request.user
-        search = request.query_params.get("search", "").strip()[:150]
-        selected = request.query_params.get("filter", "")
-        editor = request.query_params.get("editor") == "1"
-        if editor and actor.role == User.Role.ZONE:
-            raise NotFound()
-        queryset = activity_queryset(actor).order_by()
-        if editor:
-            sources = {"wings": (Wing.objects.filter(status=WingStatus.ACTIVE), "name")}
-        else:
-            sources = {
-                key: (model.objects.filter(pk__in=queryset.values(field)), name) for key, model, field, name in (
-                    ("wings", Wing, "wing_id", "name"), ("years", ReportingYear, "reporting_year_id", "name"),
-                )
-            }
-            if actor.role == User.Role.ZONE:
-                sources.update({
-                    "clusters": (Cluster.objects.filter(Q(pk__in=queryset.values("cluster_id")) |
-                                                        Q(pk__in=queryset.values("parent_cluster_id"))), "name"),
-                    "units": (Unit.objects.filter(pk__in=queryset.values("unit_id")), "name"),
-                    "events": (Event.objects.filter(pk__in=queryset.values("event_id")), "title"),
-                })
-        if selected and selected not in sources:
-            raise ValidationError({"filter": "Select a valid choice type."})
-        result, more = {}, {}
-        for key, (choices, name) in sources.items():
-            if selected and selected != key:
-                continue
-            fields = [name]
-            rows = list(choices.filter(**{name + "__icontains": search}).order_by(name, "pk").values("id", *fields)[:41])
-            result[key] = [{"name": row[name], **row} for row in rows[:40]]
-            more[key] = len(rows) > 40
-        return Response({**result, "more": more})
-
-
-class AssignedEventChoices(ActivityRead):
-    def get(self, request):
+    def event_choices(self, request):
         actor = request.user
         if actor.role not in {User.Role.CLUSTER, User.Role.UNIT}:
             raise NotFound()
@@ -190,22 +172,6 @@ class AssignedEventChoices(ActivityRead):
             {"id": row["id"], "name": f'{row["title"]} · {row["reference_code"]}'} for row in page
         ])
 
-
-class ZoneSubmissionStats(APIView):
-    permission_classes = [ZoneAccess]
-
-    def get(self, request):
-        return Response(activity_queryset(request.user).aggregate(
-            total=Count("pk"), submitted=Count("pk"), pending=Count("pk", filter=Q(status__in=PENDING_REVIEW)),
-            **{state: Count("pk", filter=Q(status=state)) for state in SubmissionStatus.values
-               if state not in {SubmissionStatus.DRAFT, SubmissionStatus.SUBMITTED}},
-            assigned=Count("pk", filter=Q(activity_type=ActivityType.ASSIGNED)),
-            independent=Count("pk", filter=Q(activity_type=ActivityType.INDEPENDENT)),
-            late=Count("pk", filter=Q(is_late=True)),
-        ))
-
-
-class StartDraft(OrganizationWrite):
     @transaction.atomic
     def post(self, request):
         actor = lock_actor(request)
@@ -218,14 +184,69 @@ class StartDraft(OrganizationWrite):
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
-class Detail(ActivityRead):
+class Options(ActivityRead):
+    def get(self, request):
+        actor = request.user
+        search = request.query_params.get("search", "").strip()[:150]
+        selected = request.query_params.get("filter", "")
+        queryset = activity_queryset(actor).order_by()
+        sources = {
+            key: (model.objects.filter(pk__in=queryset.values(field)), name) for key, model, field, name in (
+                ("wings", Wing, "wing_id", "name"), ("years", ReportingYear, "reporting_year_id", "name"),
+            )
+        }
+        if actor.role == User.Role.ZONE:
+            sources.update({
+                "clusters": (Cluster.objects.filter(Q(pk__in=queryset.values("cluster_id")) |
+                                                    Q(pk__in=queryset.values("parent_cluster_id"))), "name"),
+                "units": (Unit.objects.filter(pk__in=queryset.values("unit_id")), "name"),
+                "events": (Event.objects.filter(pk__in=queryset.values("event_id")), "title"),
+            })
+        if selected and selected not in sources:
+            raise ValidationError({"filter": "Select a valid choice type."})
+        result, more = {}, {}
+        for key, (choices, name) in sources.items():
+            if selected and selected != key:
+                continue
+            fields = [name]
+            rows = list(choices.filter(**{name + "__icontains": search}).order_by(name, "pk").values("id", *fields)[:41])
+            result[key] = [{"name": row[name], **row} for row in rows[:40]]
+            more[key] = len(rows) > 40
+        return Response({**result, "more": more})
+
+
+def correction_mode(request):
+    mode = request.query_params.get("draft", "")
+    if mode not in {"", "correction"}:
+        raise ValidationError({"draft": "Choose a valid draft type."})
+    return mode == "correction"
+
+
+class LocalDraftResource(PortalResource):
+    write_permission = OrganizationEventAccess
+
+    def check_local(self, request):
+        if not self.write_permission().has_permission(request, self):
+            self.permission_denied(request)
+
+
+class ActivityMember(LocalDraftResource):
+
     def get(self, request, pk):
+        if correction_mode(request):
+            self.check_local(request)
+            return Correction().get(request, pk)
         return Response(activity_data(read_activity(request.user, pk), request.user, detail=True))
 
+    def post(self, request, pk):
+        if not correction_mode(request):
+            raise NotFound()
+        return Correction().post(request, pk)
 
-class ManageDraft(OrganizationWrite):
     @transaction.atomic
     def patch(self, request, pk):
+        if correction_mode(request):
+            return Correction().patch(request, pk)
         actor = lock_actor(request)
         current = read_activity(actor, pk)
         supplied = EditDraftInput(data=request.data, context={"assigned": bool(current.event_id)})
@@ -243,6 +264,8 @@ class ManageDraft(OrganizationWrite):
 
     @transaction.atomic
     def delete(self, request, pk):
+        if correction_mode(request):
+            raise NotFound()
         actor = lock_actor(request)
         record = draft_record(actor, pk, request_version(request.data))
         files = [file for item in record.shown_media for file in stored_files(item)]
@@ -254,14 +277,19 @@ class ManageDraft(OrganizationWrite):
 
 class Submission(OrganizationWrite):
     def get(self, request, pk):
+        if correction_mode(request):
+            return Resubmit().get(request, pk)
         record = read_activity(request.user, pk)
         if record.status != SubmissionStatus.DRAFT:
             raise ValidationError({"detail": "Submitted activities are read-only."})
-        return Response({**preview_submission(record, timezone.now()),
-                         "activity": activity_data(record, request.user, detail=True)})
+        data = preview_submission(record, timezone.now())
+        data["policies"] = {name: policy_display(policy) for name, policy in data["policies"].items()}
+        return Response({**data, "activity": activity_data(record, request.user, detail=True)})
 
     @transaction.atomic
     def post(self, request, pk):
+        if correction_mode(request):
+            return Resubmit().post(request, pk)
         actor = lock_actor(request)
         supplied = SubmitInput(data=request.data)
         supplied.is_valid(raise_exception=True)
@@ -335,15 +363,38 @@ def save_upload(request, pk, media_id=None):
 
 class UploadMedia(OrganizationWrite):
     def post(self, request, pk):
+        if correction_mode(request):
+            return Upload().post(request, pk)
         return save_upload(request, pk)
 
 
-class ManageMedia(OrganizationWrite):
-    def patch(self, request, pk, media_id):
+class ActivityFile(LocalDraftResource):
+
+    def get(self, request, pk, source, media_id):
+        if source == "revision":
+            return RevisionDownload().get(request, pk, media_id)
+        if source == "correction":
+            self.check_local(request)
+            return Download().get(request, pk, media_id)
+        if source != "draft":
+            raise NotFound()
+        scoped = activity_queryset(request.user).order_by().filter(pk=pk).values("pk")
+        item = get_object_or_404(ActivityMedia, activity_id__in=scoped, pk=media_id)
+        return private_download(item, request.query_params.get("size", ""))
+
+    def patch(self, request, pk, source, media_id):
+        if source == "correction":
+            return EditMedia().patch(request, pk, media_id)
+        if source != "draft":
+            raise NotFound()
         return save_upload(request, pk, media_id)
 
     @transaction.atomic
-    def delete(self, request, pk, media_id):
+    def delete(self, request, pk, source, media_id):
+        if source == "correction":
+            return EditMedia().delete(request, pk, media_id)
+        if source != "draft":
+            raise NotFound()
         actor = lock_actor(request)
         record = draft_record(actor, pk, request_version(request.data))
         require_editable(record)
@@ -355,10 +406,3 @@ class ManageMedia(OrganizationWrite):
         record.version += 1
         record.save(update_fields=("version", "updated_at"))
         return Response({"version": record.version})
-
-
-class DownloadMedia(ActivityRead):
-    def get(self, request, pk, media_id):
-        scoped = activity_queryset(request.user).order_by().filter(pk=pk).values("pk")
-        item = get_object_or_404(ActivityMedia, activity_id__in=scoped, pk=media_id)
-        return private_download(item, request.query_params.get("size", ""))

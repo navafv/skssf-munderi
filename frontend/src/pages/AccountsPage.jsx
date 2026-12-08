@@ -35,11 +35,11 @@ function accountDraft({ organization, ...account }) {
     .map((key) => [key, account[key]])), organization_id: String(organization.id) }
 }
 
-function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, scope }) {
+function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, scope, zone }) {
   const heading = useRef(null)
   const [selectedOrganization, setSelectedOrganization] = useState(account.organization ?? null)
   const sameOrganization = String(selectedOrganization?.id) === draft.organization_id
-  const eligibility = scope ? scope.accountEligibility : sameOrganization ? selectedOrganization : null
+  const eligibility = scope ? scope.accountEligibility : draft.role === 'zone' ? zone : sameOrganization ? selectedOrganization : null
   const needsEligibleOrganization = draft.is_active && eligibility?.eligible_for_active_account !== true
   const suspensionProtected = account.is_active && account.capabilities?.suspend !== true
   const roleProtected = account.id && account.capabilities?.change_role !== true
@@ -62,9 +62,10 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
           onChange={(event) => {
             const role = event.target.value
             setSelectedOrganization(null)
-            setDraft((previous) => ({ ...previous, role, organization_id: '' }))
+            setDraft((previous) => ({ ...previous, role, organization_id: role === 'zone' ? String(zone.id) : '' }))
           }}>{roleOptions}</Select>}
-        {!scope && <OrganizationPicker key={`${draft.role}-${draft.is_active}`} role={draft.role} selected={draft.organization_id}
+        {!scope && draft.role === 'zone' && <p className="muted">{zone.name}</p>}
+        {!scope && draft.role !== 'zone' && <OrganizationPicker key={`${draft.role}-${draft.is_active}`} role={draft.role} selected={draft.organization_id}
           accountAssignment={draft.is_active ? 'active' : 'inactive'}
           selectedOption={sameOrganization ? selectedOrganization : null} onSelect={(value, organization) => {
             setSelectedOrganization(organization ?? null)
@@ -85,8 +86,11 @@ function AccountForm({ account, draft, setDraft, busy, error, onSave, onCancel, 
 }
 
 export function AccountsPage({ scope }) {
-  const root = scope ? `organizations/${scope.kind}s/${scope.id}/accounts/` : 'accounts/'
+  const root = 'accounts/'
+  const scopeParams = scope ? { organization_type: scope.kind, organization: scope.id } : {}
+  const query = (params = {}) => '?' + new URLSearchParams({ ...scopeParams, ...params })
   const { user, restore } = useAuth()
+  const zone = { ...user.organization, eligible_for_active_account: true }
   const toast = useToast()
   const [filters, setFilters] = useState(filtersDefault)
   const [editing, setEditing] = useState(null)
@@ -100,7 +104,7 @@ export function AccountsPage({ scope }) {
   const { confirm, dialog } = useUnsaved(dirty)
   const { confirm: discardReason } = useUnsaved(Boolean(decision && reason))
 
-  const { data: list, error: listError, reload } = useData(root + '?' + new URLSearchParams(filters))
+  const { data: list, error: listError, reload } = useData(root + query(filters))
 
   function openForm(account) {
     confirm(() => {
@@ -128,9 +132,11 @@ export function AccountsPage({ scope }) {
       setActionError(null)
       try {
         const temporary = account.id ? null : newTemporaryPassword()
-        const response = await apiRequest(account.id ? `${root}${account.id}/` : root, {
+        const payload = { ...fields }
+        if (payload.role === 'zone') delete payload.organization_id
+        const response = await apiRequest((account.id ? `${root}${account.id}/` : root) + query(), {
           method: account.id ? 'PATCH' : 'POST',
-          body: temporary ? { ...fields, temporary_password: temporary } : fields,
+          body: temporary ? { ...payload, temporary_password: temporary } : payload,
         })
         const saved = response.account ?? response
         if (temporary) setPassword({ username: saved.username, value: temporary })
@@ -151,7 +157,7 @@ export function AccountsPage({ scope }) {
       setActionError(null)
       try {
         const temporary = newTemporaryPassword()
-        await apiRequest(`${root}${account.id}/reset-password/`, { method: 'POST', body: { temporary_password: temporary, reason } })
+        await apiRequest(`${root}${account.id}/reset-password/` + query(), { method: 'POST', body: { temporary_password: temporary, reason } })
         setPassword({ username: account.username, value: temporary })
         setDecision(null)
         refresh()
@@ -205,7 +211,7 @@ export function AccountsPage({ scope }) {
       <p>Share it privately. It is displayed here once.</p>
       <code className="temporary-password">{password.value}</code>
     </Alert>}
-    {editing && <AccountForm key={editing.id ?? 'new'} account={editing} {...{ draft, setDraft, scope, busy }}
+    {editing && <AccountForm key={editing.id ?? 'new'} account={editing} {...{ draft, setDraft, scope, busy, zone }}
       error={actionError} onSave={submitForm} onCancel={() => confirm(() => setEditing(null))} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()

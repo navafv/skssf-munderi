@@ -11,16 +11,11 @@ import { formatActivityTime } from '../lib/branding'
 import { useData } from '../lib/useData'
 import { useSubmission } from '../lib/useSubmission'
 
-const endpoint = 'office/reports/'
+const endpoint = 'reports/'
 const orgs = ['clusters', 'units', 'org_status', 'unit_distribution', 'profile']
 const events = ['events', 'recipients', 'outstanding', 'completion']
-const ledger = ['points', 'points_groups', 'awards', 'adjustments', 'reversals', 'event_points']
-const catalogGroups = [
-  ['Organizations', orgs], ['Events and participation', [...events, 'timeliness']],
-  ['Activities', ['activities', 'assigned', 'independent', 'activity_groups', 'statuses', 'approved', 'rejected']],
-  ['Points', ledger], ['Rankings', ['rankings']], ['Annual summary', ['annual_summary', 'wing_performance']],
-]
-const types = { award: 'Approval award', add: 'Manual addition', deduct: 'Manual deduction', reversal: 'Reversal' }
+const ledger = ['points', 'points_groups', 'event_points']
+const types = { award: 'Approval award', manual: 'All manual adjustments', add: 'Manual addition', deduct: 'Manual deduction', reversal: 'Reversal' }
 const filters = [['reporting_year', 'Reporting year'], ['wing', 'Wing'], ['event', 'Assigned event']]
 const title = (key) => key.replaceAll('_', ' ').replace(/^./u, (text) => text.toUpperCase())
 
@@ -35,9 +30,8 @@ export function ReportsPage() {
 function Workspace({ zone, catalog }) {
   const [search, setSearch] = useState('')
   const [report, setReport] = useState(zone ? 'clusters' : 'profile')
-  const known = new Set(catalogGroups.flatMap(([, keys]) => keys))
-  const groups = [...catalogGroups, ['More reports', Object.keys(catalog).filter((key) => !known.has(key))]]
-  const matches = (key) => catalog[key]?.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  const families = catalog.families
+  const matches = ({ name }) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   return <section className="stack">
     <PageHeader title={zone ? 'Reports' : 'My Reports'} description="Preview records and export the filtered results." />
     <Card className="stack">
@@ -46,15 +40,15 @@ function Workspace({ zone, catalog }) {
         <SearchField label="Find a report" placeholder="Search by report name" value={search}
           onChange={(event) => setSearch(event.target.value)} />
         <Select label="Report" value={report} onChange={(event) => setReport(event.target.value)}>
-          {groups.map(([label, keys]) => {
-            const visible = keys.filter((key) => catalog[key] && (key === report || matches(key)))
-            return visible.length > 0 && <optgroup key={label} label={label}>
-              {visible.map((key) => <option value={key} key={key}>{catalog[key]}</option>)}
+          {families.map(({ name, reports }) => {
+            const visible = reports.filter((row) => row.key === report || matches(row))
+            return visible.length > 0 && <optgroup key={name} label={name}>
+              {visible.map(({ key, name }) => <option value={key} key={key}>{name}</option>)}
             </optgroup>
           })}
         </Select>
       </div>
-      {!Object.keys(catalog).some(matches) && <p className="muted" role="status">No reports match your search.</p>}
+      {!families.some(({ reports }) => reports.some(matches)) && <p className="muted" role="status">No reports match your search.</p>}
     </Card>
     <Report key={report} {...{ report, zone }} />
   </section>
@@ -67,7 +61,7 @@ function Report({ report, zone }) {
   const [formatInProgress, setFormatInProgress] = useState(null)
   const [kind, setKind] = useState(report === 'rankings' || report === 'org_status' ? 'cluster' : '')
   const { submit, busy } = useSubmission()
-  const opts = useData('analytics/options/')
+  const opts = useData(report === 'profile' ? null : 'analytics/options/')
   const ranking = report === 'rankings'
   const organization = orgs.includes(report)
   const ledgerReport = ledger.includes(report)
@@ -77,7 +71,6 @@ function Report({ report, zone }) {
   const activity = !organization && !ranking && !ledgerReport && !events.includes(report) && !['wing_performance', 'annual_summary'].includes(report)
   const reportOrgChoices = report === 'clusters' || report === 'unit_distribution' || kind === 'cluster' ? ['cluster']
     : ['cluster', 'unit']
-  const applied = new URLSearchParams(query)
   const result = useData(endpoint + report + '/?' + new URLSearchParams({ ...query, page }))
   const data = result.data
   function download(format) {
@@ -85,7 +78,7 @@ function Report({ report, zone }) {
       setError(null)
       setFormatInProgress(format)
       try {
-        const blob = await apiRequest(`${endpoint}${report}/${format}/?${applied}`, { responseType: 'blob' })
+        const blob = await apiRequest(`${endpoint}${report}/?${new URLSearchParams({ ...query, export: format })}`, { responseType: 'blob' })
         const contentType = format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         if (blob.type !== contentType || !blob.size) throw new Error('The server did not return the requested report file.')
         const url = URL.createObjectURL(blob)
@@ -120,6 +113,8 @@ function Report({ report, zone }) {
       {activity && <>
         <Select label="Activity type" name="activity_type"><option value="">All types</option>
           {Object.entries(activityTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
+        <Select label="Submission timing" name="timing"><option value="">Any timing</option>
+          <option value="on_time">On time</option><option value="late">Late</option></Select>
         <Select label="Review status" name="status"><option value="">All statuses</option>
           {Object.entries(activityStates).filter(([key]) => key !== 'draft').map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>
       </>}

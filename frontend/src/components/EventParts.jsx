@@ -146,9 +146,9 @@ export function OrganizationPicker({ type, selection, onChange, disabled = false
   const kind = type === 'both' ? preferred : type
   const key = kind + '_ids'
   const picked = selection[key]
-  const parentData = useData(kind === 'unit' ? `events/eligible-organizations/?${new URLSearchParams({ kind: 'cluster', search: parentSearch })}` : null, { delay: parentSearch ? 250 : 0 })
-  const query = new URLSearchParams({ kind, search, page, ...(kind === 'unit' && parent ? { cluster: parent } : {}) })
-  const records = useData(`events/eligible-organizations/?${query}`)
+  const parentData = useData(kind === 'unit' ? `organizations/cluster/?${new URLSearchParams({ choice: 'eligible', search: parentSearch })}` : null, { delay: parentSearch ? 250 : 0 })
+  const query = new URLSearchParams({ choice: 'eligible', search, page, ...(kind === 'unit' && parent ? { cluster: parent } : {}) })
+  const records = useData(`organizations/${kind}/?${query}`)
   const matches = records.data?.results ?? []
 
   function toggle(item, active) {

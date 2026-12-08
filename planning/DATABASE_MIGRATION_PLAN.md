@@ -30,3 +30,7 @@ Use an isolated restore for rehearsal. Take a consistent Neon/PostgreSQL backup 
 - accounts/migrations/0005_audit_integrity.py adds the append-only audit trigger. Preserve original rows and restricted exported history. Remove historical storage imports only after a tested migration graph no longer needs them. The historical callable currently resides in committees/storage.py.
 - Before contract, rollback requires backward-compatible writes or temporarily disabling new-only mutations. After contract or new-only writes, rolling back code alone can break reads or lose those writes. Restore matched DB/media checkpoints under a maintenance window and reconcile post-checkpoint entries, or forward-fix with explicit operator authorization. Retain the old artifact and crosswalk until rollback verification is complete.
 - Unknowns include installed Neon schema, row counts, backup readiness, timezone overrides, real media completeness and legacy data shape. Preserve missing-parent warnings and explicit zero versus null values.
+
+## M3 status
+
+M3 leaves the M2 migration graph and historical retention steps in effect. Source comparison found no schema delta. Rehearse the M2 forward chain and review reporting-year exceptions and retention on an isolated restore before cutover.

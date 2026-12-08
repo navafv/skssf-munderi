@@ -12,7 +12,7 @@ import { useAuth } from '../lib/auth'
 import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 
-const root = 'office/notifications/'
+const root = 'notifications/'
 const refresh = 'portal:notifications'
 const groups = ['event', 'activity', 'review', 'points', 'announcement', 'reminder']
 
@@ -24,7 +24,7 @@ function useRead(onSaved) {
     return submit(async () => {
       setError(null)
       try {
-        const data = await apiRequest(root + (item ? item.id + '/read/' : 'read-all/'), { method: 'POST', body: { open } })
+        const data = await apiRequest(root + 'read/', { method: 'POST', body: item ? { id: item.id, open } : { all: true } })
         window.dispatchEvent(new Event(refresh))
         onSaved?.()
         const destination = typeof data.destination === 'string' &&

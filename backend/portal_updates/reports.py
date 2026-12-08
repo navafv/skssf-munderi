@@ -16,6 +16,7 @@ from accounts.security import audit
 from activities.models import SubmissionStatus
 from activity_config.models import ActivityType
 from config.inputs import optional_id
+from config.pagination import page_links
 from organizations.models import ReportingYear, Zone
 from reviews.analytics import (
     DIMENSIONS, ORGS, available_assignments, bounds, date_filters, dated, eligible_places, event_outcomes, filters,
@@ -36,14 +37,22 @@ CATALOG = {
     "org_status": "Organization status summary", "unit_distribution": "Unit distribution by Cluster",
     "events": "Published event register",
     "recipients": "Event recipient and participation register", "outstanding": "Outstanding event submissions",
-    "completion": "Event completion and approval", "timeliness": "On-time and late submissions",
-    "activities": "Activity submission history", "assigned": "Assigned-event submissions",
-    "independent": "Independent activities", "activity_groups": "Wing activity distribution",
-    "statuses": "Submission and review status summary", "approved": "Approved activities", "rejected": "Rejected activities",
-    "points": "Organization points statement", "awards": "Approval awards", "adjustments": "Manual adjustments and deductions",
-    "reversals": "Reversal transactions", "points_groups": "Wing points and net totals",
+    "completion": "Event completion and approval",
+    "activities": "Activity submission history",
+    "activity_groups": "Wing activity distribution",
+    "statuses": "Submission and review status summary",
+    "points": "Organization points statement",
+    "points_groups": "Wing points and net totals",
     "event_points": "Event-specific points", "wing_performance": "Wing-wise performance",
     "rankings": "Same-type leaderboard", "annual_summary": "Annual summary",
+}
+FAMILIES = {
+    "Organizations": ("clusters", "units", "profile", "org_status", "unit_distribution"),
+    "Events and participation": ("events", "recipients", "outstanding", "completion"),
+    "Activities": ("activities", "activity_groups", "statuses"),
+    "Points": ("points", "points_groups", "event_points"),
+    "Rankings": ("rankings",),
+    "Annual summary": ("annual_summary", "wing_performance"),
 }
 LOCAL = {"profile", "recipients", "completion", "activities",
          "statuses", "points", "points_groups", "wing_performance", "rankings", "annual_summary"}
@@ -187,6 +196,10 @@ def dataset(actor, key, params):
         if activity_type not in ActivityType.values:
             raise ValidationError({"activity_type": "Select a valid activity type."})
         reports = reports.filter(activity_type=activity_type)
+    if timing := params.get("timing"):
+        if timing not in {"on_time", "late"}:
+            raise ValidationError({"timing": "Select on time or late submissions."})
+        reports = reports.filter(is_late=timing == "late")
     if key == "events":
         from zone_events.models import Event
         rows = Event.objects.filter(pk__in=assignments.order_by().values("event_id")).order_by("-start_at", "pk")
@@ -233,18 +246,14 @@ def dataset(actor, key, params):
                 f"Unverified ({row.parent_cluster_name or 'unknown'})" if row.unit_id else "",
             row.assigned_at, row.withdrawn_at, "Yes" if row.has_report else "No",
         )
-    if key in {"points", "awards", "adjustments", "reversals", "points_groups", "event_points"}:
+    if key in {"points", "points_groups", "event_points"}:
         tx_kind = params.get("transaction_type")
-        if tx_kind:
+        if tx_kind == "manual":
+            points = points.filter(kind__in=(PointsKind.ADD, PointsKind.DEDUCT))
+        elif tx_kind:
             if tx_kind not in PointsKind.values:
                 raise ValidationError({"transaction_type": "Select a valid transaction type."})
             points = points.filter(kind=tx_kind)
-        if key == "awards":
-            points = points.filter(kind=PointsKind.AWARD)
-        if key == "adjustments":
-            points = points.filter(kind__in=(PointsKind.ADD, PointsKind.DEDUCT))
-        if key == "reversals":
-            points = points.filter(kind=PointsKind.REVERSAL)
         if key == "event_points":
             points = points.filter(event__isnull=False)
         summary = {key: Decimal(value) for key, value in totals(points).items()}
@@ -259,10 +268,6 @@ def dataset(actor, key, params):
             row.event.title if row.event_id else "", row.wing.name if row.wing_id else "General",
             row.reporting_year.name if row.reporting_year_id else "Unassigned", row.created_at,
         )
-    if key in {"assigned", "independent"}:
-        reports = reports.filter(activity_type=key)
-    if key in {"approved", "rejected"}:
-        reports = reports.filter(status=key)
     summary = submission_stats(reports)
     if key == "statuses":
         rows = reports.values("status").annotate(count=Count("pk")).order_by("status")
@@ -283,7 +288,7 @@ def dataset(actor, key, params):
 
 def report_filters(key, params):
     orgs = {"clusters", "units", "org_status", "unit_distribution", "profile"}
-    ledger = {"points", "awards", "adjustments", "reversals", "points_groups", "event_points"}
+    ledger = {"points", "points_groups", "event_points"}
     events = {"events", "recipients", "outstanding", "completion"}
     allowed = {"page"}
     if key != "profile":
@@ -303,7 +308,7 @@ def report_filters(key, params):
             if key in ledger:
                 allowed.add("transaction_type")
             elif key not in events and key not in {"wing_performance", "annual_summary"}:
-                allowed |= {"activity_type", "status"}
+                allowed |= {"activity_type", "status", "timing"}
     unknown = {field for field in params if params.get(field) and field not in allowed}
     if unknown:
         raise ValidationError({"detail": "Filters do not apply to this report: " + ", ".join(sorted(unknown))})
@@ -333,18 +338,26 @@ class ReportCatalog(APIView):
     permission_classes = [PortalAccess]
 
     def get(self, request):
-        return Response({key: name for key, name in CATALOG.items() if request.user.role == User.Role.ZONE or key in LOCAL})
+        zone = request.user.role == User.Role.ZONE
+        families = [
+            {"name": name, "reports": [{"key": key, "name": CATALOG[key]}
+                                       for key in keys if zone or key in LOCAL]}
+            for name, keys in FAMILIES.items()
+        ]
+        return Response({"families": [family for family in families if family["reports"]]})
 
 
 class Report(APIView):
     permission_classes = [PortalAccess]
 
-    def get(self, request, key, export=None):
+    def get(self, request, key):
+        export = request.query_params.get("export")
         if key not in CATALOG or request.user.role != User.Role.ZONE and key not in LOCAL:
             raise NotFound()
         if export and export not in {"pdf", "xlsx"}:
             raise NotFound()
-        params = request.query_params
+        params = request.query_params.copy()
+        params.pop("export", None)
         if request.user.role != User.Role.ZONE and (params.get("cluster") or params.get("unit") or
                                                    params.get("kind") not in (None, "", request.user.role)):
             raise NotFound()
@@ -379,7 +392,7 @@ class Report(APIView):
         data = [normalize(row, tz, not export) for row in data]
         selected = {name: params[name] for name in (
             "kind", "cluster", "unit", "reporting_year", "wing", "event", "from", "through",
-            "activity_type", "status", "transaction_type", "population", "year", "month", "search",
+            "activity_type", "status", "timing", "transaction_type", "population", "year", "month", "search",
         ) if params.get(name)}
         if not export:
             summary = {key: str(value) if isinstance(value, Decimal) else value for key, value in summary.items()}
@@ -392,7 +405,7 @@ class Report(APIView):
         if rank_scope:
             metadata["rank_scope"] = rank_scope
         if not export:
-            return Response({**metadata, "columns": columns, "results": data, "next": start + PAGE < count, "previous": page > 1})
+            return Response({**metadata, "columns": columns, "results": data, **page_links(request, page, PAGE, count)})
         if count > LIMIT or len(data) > LIMIT:
             raise ValidationError({"detail": f"This export exceeds {LIMIT} rows. Narrow the report filters and try again."})
         zone = Zone.objects.get(singleton=True)

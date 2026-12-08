@@ -15,7 +15,7 @@ const root = eventRoot(true)
 function viewLink(key) { return key === 'total' ? root : `${root}?view=${key}` }
 
 export function OrganizationDashboard({ user }) {
-  const { data, error, reload } = useData('events/assigned/dashboard/')
+  const { data, error, reload } = useData('dashboard/')
   if (error) return <EventError error={error} retry={reload} />
   if (!data) return <Skeleton label="Loading organization dashboard…" />
   const { organization, counts } = data
@@ -48,7 +48,7 @@ export function OrganizationDashboard({ user }) {
         <Link to="/my-activities?status=correction_requested" className="event-metric-link">
           <StatCard title="Corrections requested" value={data.activities.correction_requested} icon={ClipboardList} />
         </Link>
-        <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.points.net} icon={Wallet} /></Link>
+        <Link to="/my-points" className="event-metric-link"><StatCard title="Net points" value={data.performance.points.net} icon={Wallet} /></Link>
       </div>
     </section>
     <div className="dashboard-grid">
@@ -61,8 +61,8 @@ export function OrganizationDashboard({ user }) {
         </li>)}</ul> : <p className="muted">No assigned deadlines in the next seven days.</p>}
       </Card>
     </div>
-    <DashboardAnnouncements />
-    <DashboardPerformance />
+    <DashboardAnnouncements rows={data.announcements} />
+    <DashboardPerformance performance={data.performance} />
     <Card className="stack">
       <details className="metric-details">
         <summary>All assignment and report totals</summary>

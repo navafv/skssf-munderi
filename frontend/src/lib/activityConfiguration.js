@@ -1,5 +1,5 @@
 export const configRoot = '/activity-configuration'
-export const configApi = (section, id) => `activity-config/${section}/${id ? `${id}/` : ''}`
+export const configApi = (section, id) => `${section === 'years' ? 'reporting-years' : section}/${id ? `${id}/` : ''}`
 export const configLink = (section, suffix = '') => `${configRoot}/${section}${suffix}`
 
 export const sections = {

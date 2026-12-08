@@ -15,7 +15,7 @@ from .models import AssetKind, Event
 
 INSTAGRAM_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com"}
 MAX_PK = 2**63 - 1
-DATE_FIELDS = ("start_at", "end_at", "submission_opens_at", "deadline_at", "scheduled_at")
+DATE_FIELDS = ("start_at", "end_at", "deadline_at", "scheduled_at")
 DESCRIPTIVE_FIELDS = (
     "description", "venue", "references",
 )
@@ -79,7 +79,6 @@ class EventInput(StrictInput, serializers.ModelSerializer):
     start_at = ZoneDateTimeField()
     end_at = ZoneDateTimeField(required=False, allow_null=True)
     default_points = serializers.DecimalField(max_digits=11, decimal_places=2, min_value=0, required=False, allow_null=True)
-    submission_opens_at = ZoneDateTimeField()
     deadline_at = ZoneDateTimeField()
     scheduled_at = ZoneDateTimeField(required=False, allow_null=True)
     description = serializers.CharField(max_length=12000, validators=[format_text])

@@ -9,13 +9,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.account_views import locked_zone_actor
+from accounts.api import PortalResource
 from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from accounts.security import audit
 from activities.media import private_download
 from activities.services import DraftConflict
-from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES, eligible_querysets, resolve_eligibility
-from config.inputs import StrictInput
+from activity_config.services import ELIGIBILITY_TYPES, TARGET_MODES, resolve_eligibility
+from config.inputs import StrictInput, action_data
 from config.private_media import cleanup_private_files
 from organizations.models import Cluster, Unit
 from organizations.views import paginate
@@ -56,7 +57,7 @@ def announcement_row(row, detail=False):
 
 
 def asset_row(item):
-    url = f"/api/office/announcements/{item.announcement_id}/assets/{item.pk}/"
+    url = f"/api/announcements/{item.announcement_id}/files/{item.pk}/"
     return {"id": item.pk, "title": item.title, "kind": item.kind, "url": url,
             "thumbnail": url + "?size=thumbnail" if item.thumbnail else None}
 
@@ -137,11 +138,9 @@ def zone_input(data, serializer_class=Input):
         return dict(serializer.validated_data)
 
 
-class Announcements(APIView):
-    permission_classes = [PortalAccess]
-
+class Announcements(PortalResource):
     def get(self, request):
-        rows = visible_announcements(request.user)
+        rows = visible_announcements(request.user).defer("message", "references")
         state = request.query_params.get("status")
         if state:
             if state not in Announcement.Status.values:
@@ -150,10 +149,6 @@ class Announcements(APIView):
         if search := request.query_params.get("search", "").strip()[:150]:
             rows = rows.filter(Q(title__icontains=search) | Q(message__icontains=search))
         return paginate(self, request, rows, lambda page: [announcement_row(row) for row in page])
-
-
-class CreateAnnouncement(APIView):
-    permission_classes = [ZoneAccess]
 
     @transaction.atomic
     def post(self, request):
@@ -165,9 +160,7 @@ class CreateAnnouncement(APIView):
         return Response(announcement_row(row, True), status=status.HTTP_201_CREATED)
 
 
-class AnnouncementDetail(APIView):
-    permission_classes = [PortalAccess]
-
+class AnnouncementDetail(PortalResource):
     def get(self, request, pk):
         row = get_object_or_404(visible_announcements(request.user), pk=pk)
         data = announcement_row(row, True)
@@ -188,19 +181,8 @@ class AnnouncementDetail(APIView):
                     raise DraftConflict("The announcement changed during refresh. Try again.")
         return Response(data)
 
-
-def draft(pk, version=None):
-    row = get_object_or_404(Announcement, pk=pk, status=Announcement.Status.DRAFT)
-    if version is not None and version != row.version:
-        raise DraftConflict("The announcement changed. Reload before continuing.")
-    return row
-
-
-class EditAnnouncement(APIView):
-    permission_classes = [ZoneAccess]
-
     @transaction.atomic
-    def put(self, request, pk):
+    def patch(self, request, pk):
         actor = locked_zone_actor(request.user)
         values = zone_input(request.data, EditInput)
         if "version" not in values:
@@ -219,7 +201,14 @@ class EditAnnouncement(APIView):
         return Response(announcement_row(row, True))
 
 
-class PublishAnnouncement(APIView):
+def draft(pk, version=None):
+    row = get_object_or_404(Announcement, pk=pk, status=Announcement.Status.DRAFT)
+    if version is not None and version != row.version:
+        raise DraftConflict("The announcement changed. Reload before continuing.")
+    return row
+
+
+class AnnouncementActions(APIView):
     permission_classes = [ZoneAccess]
 
     def get(self, request, pk):
@@ -229,10 +218,19 @@ class PublishAnnouncement(APIView):
         return Response({"token": token, "counts": counts, "samples": samples, "scheduled_at": row.scheduled_at,
                          "version": row.version, **saved_audience(row)})
 
-    @transaction.atomic
     def post(self, request, pk):
+        data = action_data(request.data)
+        action = data.pop("action")
+        if action == "publish" and set(data) == {"token"}:
+            return self.publish(request, pk, data)
+        if action == "archive" and not data:
+            return self.archive(request, pk)
+        raise ValidationError({"action": "Choose an available action and provide its required fields."})
+
+    @transaction.atomic
+    def publish(self, request, pk, data):
         actor = locked_zone_actor(request.user)
-        token = serializers.CharField(max_length=4000).run_validation(request.data.get("token"))
+        token = serializers.CharField(max_length=4000).run_validation(data.get("token"))
         payload = confirmed_payload("announcement.publish", actor, token)
         row = draft(pk, payload["version"])
         pools, counts, _, digest = plan(row)
@@ -261,12 +259,8 @@ class PublishAnnouncement(APIView):
         admin_audit(actor, row, "published", recipients=counts, visible_at=visibility.isoformat())
         return Response(announcement_row(row, True))
 
-
-class ArchiveAnnouncement(APIView):
-    permission_classes = [ZoneAccess]
-
     @transaction.atomic
-    def post(self, request, pk):
+    def archive(self, request, pk):
         actor = locked_zone_actor(request.user)
         row = get_object_or_404(Announcement, pk=pk, status=Announcement.Status.PUBLISHED)
         row.status = Announcement.Status.ARCHIVED
@@ -285,18 +279,6 @@ class AnnouncementRecipients(APIView):
             {"id": item.pk, "name": item.name, "code": item.code, "parent": item.parent_cluster_name,
              "kind": "Cluster" if item.cluster_id else "Unit"} for item in page
         ])
-
-
-class TargetChoices(APIView):
-    permission_classes = [ZoneAccess]
-
-    def get(self, request):
-        kind = request.query_params.get("kind", "cluster")
-        if kind not in ("cluster", "unit"):
-            raise ValidationError({"kind": "Select Cluster or Unit."})
-        search = request.query_params.get("search", "").strip()[:150]
-        rows = eligible_querysets(kind)[kind + "s"].filter(Q(name__icontains=search) | Q(code__icontains=search))
-        return paginate(self, request, rows, lambda page: [{"id": row.pk, "name": row.name, "code": row.code} for row in page])
 
 
 def media_version(data):

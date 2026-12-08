@@ -1,15 +1,17 @@
+from collections.abc import Mapping
 from decimal import Decimal
 
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.account_views import locked_zone_actor
+from accounts.api import PortalResource
 from accounts.models import User
-from accounts.permissions import PortalAccess, ZoneAccess
+from accounts.permissions import PortalAccess
 from activities.media import private_download
 from activities.models import SubmissionStatus as State
 from activities.output import activity_data
@@ -21,9 +23,9 @@ from .points import award_dimensions, points_audit, reversal_values
 from .revisions import asset_data, evidence_record
 from .serializers import ConfirmInput, ReviewPreviewInput
 from .services import (
-    TRANSITIONS, activity_audit, can_correct, confirmed_payload, correction_unavailable, correction_window,
+    TRANSITIONS, activity_audit, confirmed_payload, correction_unavailable, correction_window,
     finalized_scope, read_finalized,
-    review_entry, review_plan, signed_preview,
+    review_entry, review_needs_preview, review_plan, signed_preview,
 )
 
 
@@ -46,10 +48,10 @@ def revision_row(row, zone):
     return result
 
 
-class ReviewSummary(APIView):
-    permission_classes = [PortalAccess]
-
+class Reviews(PortalResource):
     def get(self, request, pk):
+        if request.query_params.get("history") == "1":
+            return self.history(request, pk)
         record = read_finalized(request.user, pk)
         zone = request.user.role == User.Role.ZONE
         active = ActiveAward.objects.filter(activity=record).select_related("entry__decision").first()
@@ -60,11 +62,9 @@ class ReviewSummary(APIView):
             if correction_reason:
                 actions.remove(Action.CORRECTION)
         result = {
-            "current_revision": revision_row(record.current_revision, False),
             "award": {
                 "id": active.entry_id, "scoring": active.entry.decision.scoring,
             } if active else None,
-            "corrections_allowed": can_correct(record),
             "actions": actions,
         }
         if zone:
@@ -84,15 +84,83 @@ class ReviewSummary(APIView):
                 )
         return Response(result)
 
-
-class DecisionHistory(APIView):
-    permission_classes = [PortalAccess]
-
-    def get(self, request, pk):
+    def history(self, request, pk):
         record = read_finalized(request.user, pk)
         zone = request.user.role == User.Role.ZONE
         rows = ReviewEntry.objects.filter(revision__activity=record).select_related("revision", "actor", "points_entry")
         return paginate(self, request, rows, lambda page: [decision_row(row, zone) for row in page])
+
+    def post(self, request, pk):
+        if request.query_params.get("preview") == "1":
+            return self.preview(request, pk)
+        return self.decide(request, pk)
+
+    def preview(self, request, pk):
+        record = read_finalized(request.user, pk)
+        supplied = ReviewPreviewInput(data=request.data)
+        supplied.is_valid(raise_exception=True)
+        values = supplied.validated_data
+        target, deadline, scoring, original = review_plan(record, values)
+        payload = {
+            **supplied.data, "activity": record.pk, "award": original.pk if original else None,
+            "deadline": deadline.isoformat() if deadline else None,
+        }
+        return Response({
+            "token": signed_preview("reviews.decision", request.user, payload),
+            "action": values["action"], "status": target, "revision": values["revision"],
+            "remarks": values["remarks"], "internal_notes": values["internal_notes"], "correction_deadline": deadline,
+            "scoring": scoring, "reversed_amount": str(-original.amount) if original else None,
+            "manual_adjustments": record.points_entries.filter(kind__in=(PointsKind.ADD, PointsKind.DEDUCT)).count() if original else 0,
+            "timezone": deadline.tzinfo.key if deadline else record.classification_snapshot.get("timezone"),
+        })
+
+    @transaction.atomic
+    def decide(self, request, pk):
+        actor = locked_zone_actor(request.user)
+        data = request.data
+        signed = isinstance(data, Mapping) and "token" in data
+        if signed:
+            supplied = ConfirmInput(data=data)
+            supplied.is_valid(raise_exception=True)
+            data = confirmed_payload("reviews.decision", actor, supplied.validated_data["token"])
+            if data.pop("activity") != pk:
+                raise NotFound()
+            expected_award = data.pop("award")
+            expected_deadline = data.pop("deadline")
+        supplied = ReviewPreviewInput(data=data)
+        supplied.is_valid(raise_exception=True)
+        values = supplied.validated_data
+        record = read_finalized(actor, pk, lock=True)
+        action = values["action"]
+        if not signed and review_needs_preview(record, action):
+            raise ValidationError({"token": "Review the calculated points before confirming this decision."})
+        target, deadline, scoring, original = review_plan(record, values)
+        if signed and ((original.pk if original else None) != expected_award
+                       or (deadline.isoformat() if deadline else None) != expected_deadline):
+            raise DraftConflict("The active award or correction deadline changed. Prepare a new preview.")
+        decision = ReviewEntry.objects.create(
+            revision=record.current_revision, actor=actor, action=action, remarks=values["remarks"],
+            internal_notes=values["internal_notes"], correction_deadline=deadline, scoring=scoring,
+        )
+        if action == Action.APPROVE:
+            award = PointsTransaction.objects.create(
+                **award_dimensions(record), decision=decision, kind=PointsKind.AWARD,
+                amount=Decimal(scoring["final"]), reason="Activity approval", actor=actor,
+            )
+            ActiveAward.objects.create(activity=record, entry=award)
+            points_audit(actor, award)
+        elif action == Action.REVERSE:
+            reversal = PointsTransaction.objects.create(**reversal_values(original), decision=decision,
+                                                        reason=decision.remarks, actor=actor)
+            ActiveAward.objects.filter(activity=record, entry=original).delete()
+            points_audit(actor, reversal)
+        previous = record.status
+        record.status = target
+        record.version += 1
+        record.save(update_fields=("status", "version", "updated_at"))
+        activity_audit(actor, record, action, previous_status=previous, status=target, remarks=decision.remarks,
+                       decision_id=decision.pk, correction_deadline=deadline.isoformat() if deadline else None)
+        return Response({"status": target, "version": record.version})
 
 
 class Revisions(APIView):
@@ -132,72 +200,3 @@ class RevisionDownload(APIView):
         scoped = finalized_scope(request.user).filter(pk=pk).order_by().values("pk")
         item = get_object_or_404(RevisionAsset, pk=media_id, revision__activity_id__in=scoped)
         return private_download(item, request.query_params.get("size", ""), activity_id=pk)
-
-
-class DecisionPreview(APIView):
-    permission_classes = [ZoneAccess]
-
-    def post(self, request, pk):
-        record = read_finalized(request.user, pk)
-        supplied = ReviewPreviewInput(data=request.data)
-        supplied.is_valid(raise_exception=True)
-        values = supplied.validated_data
-        target, deadline, scoring, original = review_plan(record, values)
-        payload = {
-            **supplied.data, "activity": record.pk, "award": original.pk if original else None,
-            "deadline": deadline.isoformat() if deadline else None,
-        }
-        return Response({
-            "token": signed_preview("reviews.decision", request.user, payload),
-            "action": values["action"], "status": target, "revision": values["revision"],
-            "remarks": values["remarks"], "internal_notes": values["internal_notes"], "correction_deadline": deadline,
-            "scoring": scoring, "reversed_amount": str(-original.amount) if original else None,
-            "manual_adjustments": record.points_entries.filter(kind__in=(PointsKind.ADD, PointsKind.DEDUCT)).count() if original else 0,
-            "timezone": deadline.tzinfo.key if deadline else record.classification_snapshot.get("timezone"),
-        })
-
-
-class Decide(APIView):
-    permission_classes = [ZoneAccess]
-
-    @transaction.atomic
-    def post(self, request, pk):
-        actor = locked_zone_actor(request.user)
-        supplied = ConfirmInput(data=request.data)
-        supplied.is_valid(raise_exception=True)
-        payload = confirmed_payload("reviews.decision", actor, supplied.validated_data["token"])
-        if payload.pop("activity") != pk:
-            raise NotFound()
-        expected_award = payload.pop("award")
-        expected_deadline = payload.pop("deadline")
-        input_data = ReviewPreviewInput(data=payload)
-        input_data.is_valid(raise_exception=True)
-        values = input_data.validated_data
-        record = read_finalized(actor, pk, lock=True)
-        target, deadline, scoring, original = review_plan(record, values)
-        if (original.pk if original else None) != expected_award or (deadline.isoformat() if deadline else None) != expected_deadline:
-            raise DraftConflict("The active award or correction deadline changed. Prepare a new preview.")
-        action = values["action"]
-        decision = ReviewEntry.objects.create(
-            revision=record.current_revision, actor=actor, action=action, remarks=values["remarks"],
-            internal_notes=values["internal_notes"], correction_deadline=deadline, scoring=scoring,
-        )
-        if action == Action.APPROVE:
-            award = PointsTransaction.objects.create(
-                **award_dimensions(record), decision=decision, kind=PointsKind.AWARD,
-                amount=Decimal(scoring["final"]), reason="Activity approval", actor=actor,
-            )
-            ActiveAward.objects.create(activity=record, entry=award)
-            points_audit(actor, award)
-        elif action == Action.REVERSE:
-            reversal = PointsTransaction.objects.create(**reversal_values(original), decision=decision,
-                                                        reason=decision.remarks, actor=actor)
-            ActiveAward.objects.filter(activity=record, entry=original).delete()
-            points_audit(actor, reversal)
-        previous = record.status
-        record.status = target
-        record.version += 1
-        record.save(update_fields=("status", "version", "updated_at"))
-        activity_audit(actor, record, action, previous_status=previous, status=target, remarks=decision.remarks,
-                       decision_id=decision.pk, correction_deadline=deadline.isoformat() if deadline else None)
-        return Response({"status": target, "version": record.version})

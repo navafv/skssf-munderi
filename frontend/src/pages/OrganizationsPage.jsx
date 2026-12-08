@@ -19,7 +19,7 @@ const labels = { cluster: 'Cluster', unit: 'Unit' }
 const statuses = ['active', 'suspended', 'archived']
 const actionLabels = { activate: 'Activate', suspend: 'Suspend', archive: 'Archive', restore: 'Restore' }
 const statusTone = { active: 'success', suspended: 'warning', archived: 'neutral' }
-const apiRoot = (kind) => `organizations/${kind}s/`
+const apiRoot = (kind) => `organizations/${kind}/`
 const routeRoot = (kind) => `/${kind}s`
 
 function StatusBadge({ status }) {
@@ -124,7 +124,8 @@ function ProfileCard({ record, own = false }) {
 
 export function OwnOrganizationPage() {
   const { user } = useAuth()
-  const { data, error, reload } = useData(user.role === 'zone' ? null : 'organizations/me/')
+  const { data: settings, error, reload } = useData(user.role === 'zone' ? null : 'settings/')
+  const data = settings?.profile
   if (user.role === 'zone') return <Navigate to="/settings" replace />
   if (error) return <Failure {...{ error, reload }} />
   return <section className="stack"><PageHeader title={data?.name || 'My Organization'}
@@ -134,9 +135,9 @@ export function OwnOrganizationPage() {
 }
 
 function Lifecycle({ path, record, kind, action, onClose, onSaved }) {
-  const url = `${path}lifecycle/${action}/`
+  const url = `${path}lifecycle/`
   const [failure, setFailure] = useState(null)
-  const { data, error, reload } = useData(url)
+  const { data, error, reload } = useData(url + "?action=" + action)
   const { busy, submit } = useSubmission()
   const verb = actionLabels[action]
   const title = `${verb} ${record.name}?`
@@ -146,7 +147,7 @@ function Lifecycle({ path, record, kind, action, onClose, onSaved }) {
   function confirm() {
     submit(async () => {
       setFailure(null)
-      try { await apiRequest(url, { method: 'POST', body: { token: data.token, reason } }); setSaved(true); onSaved() }
+      try { await apiRequest(url, { method: 'POST', body: { action, token: data.token, reason } }); setSaved(true); onSaved() }
       catch (exception) {
         setFailure(exception)
         if (exception.status === 409) reload()
@@ -293,7 +294,7 @@ export function OrganizationFormPage({ kind }) {
 
 export function ZoneSettingsPage() {
   const { user } = useAuth()
-  const path = 'zone/profile/'
+  const path = 'settings/'
   const { data, error, reload } = useData(user.role === 'zone' ? path : null)
   if (user.role !== 'zone') return <Navigate to="/account" replace />
   if (error) return <Failure {...{ error, reload }} />

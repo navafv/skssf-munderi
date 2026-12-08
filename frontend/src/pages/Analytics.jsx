@@ -84,7 +84,7 @@ export function RankingsPage() {
   const initial = Object.fromEntries(params)
   const base = Object.fromEntries([...params].filter(([key]) => key !== 'page'))
   const page = Number(params.get('page')) || 1
-  const requests = useData('analytics/rankings/?' + encode({ ...initial, kind }))
+  const requests = useData('rankings/?' + encode({ ...initial, kind }))
   const options = useData(endpoint)
   return <section className="stack">
     <PageHeader title={`${roles[kind] || 'Organization'} rankings`}
@@ -205,7 +205,7 @@ function PerformanceWorkspace({ zone, scope }) {
   const [params, setParams] = useState(scope ? { scope: scope.kind, organization: scope.id } : {})
   const [view, setView] = useState('performance')
   const options = useData(endpoint)
-  const result = useData(view === 'performance' ? 'analytics/performance/?' + encode(params) : null)
+  const result = useData(view === 'performance' ? 'analytics/summary/?' + encode(params) : null)
   const chosen = scope || (params.organization && ['unit', 'cluster'].includes(params.scope) ? { kind: params.scope, id: params.organization } : null)
   return <>
     {zone && !scope && <div className="actions">
@@ -275,7 +275,7 @@ function Compare({ options }) {
 }
 
 export function EventPerformance({ id }) {
-  const result = useData(`analytics/events/${id}/`)
+  const result = useData(`analytics/summary/?event_scope=${id}`)
   return <Load {...{ result }} label="Loading event participation…">{(groups) => <>
     <Participation {...{ groups }} event />
     {Object.entries(groups).map(([kind, data]) => <Card className="stack" key={kind}>
@@ -287,8 +287,8 @@ export function EventPerformance({ id }) {
   </>}</Load>
 }
 
-export function DashboardPerformance({ zone = false }) {
-  const result = useData('analytics/performance/?dashboard=1')
+export function DashboardPerformance({ zone = false, performance }) {
+  const result = { data: performance }
   const { timezone } = useBranding()
   return <section className="stack">
     <SectionHeader title="Performance" actions={<Button to={zone ? '/analytics' : '/performance'} tone="quiet">View performance analysis</Button>} />

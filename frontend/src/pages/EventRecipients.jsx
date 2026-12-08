@@ -24,7 +24,7 @@ export function EventRecipients({ event }) {
   const [failure, setFailure] = useState(null)
   const { confirm, dialog } = useUnsaved(Boolean((adding && (reason || selection.cluster_ids.length || selection.unit_ids.length)) ||
     (withdraw && reason)))
-  const path = eventPath(event.id, 'recipients/')
+  const path = eventPath(event.id, 'assignments/')
   const { data, error, reload } = useData(path + '?' + new URLSearchParams(filters))
   const editable = event.status === 'published'
 
@@ -36,8 +36,8 @@ export function EventRecipients({ event }) {
     submit(async () => {
       setFailure(null)
       try {
-        const response = await apiRequest(action === 'add' ? path : `${path}${withdraw.id}/withdraw/`, {
-          method: 'POST', body: action === 'add' ? { ...selection, reason } : { reason },
+        const response = await apiRequest(action === 'add' ? path : `${path}${withdraw.id}/`, {
+          method: action === 'add' ? 'POST' : 'PATCH', body: action === 'add' ? { ...selection, reason } : { reason },
         })
         toast({ message: action === 'add' ? `Added ${response.counts.cluster + response.counts.unit} recipients.` : 'Recipient withdrawn.' })
         clear(); reload()

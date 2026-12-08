@@ -12,10 +12,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.account_views import AccountListPagination, locked_zone_actor
+from accounts.api import PortalResource
 from accounts.models import AuditEvent, User
-from accounts.permissions import PortalAccess, ZoneAccess
-from accounts.security import audit, audit_details
+from accounts.permissions import ZoneAccess
+from accounts.security import audit_details
 from accounts.serializers import account_organization_access
+from activity_config.services import eligible_querysets
+from config.inputs import optional_id
 
 from .models import Cluster, OrganizationStatus as Status, Unit, Zone
 from .serializers import ClusterSerializer, UnitSerializer, ZoneSerializer
@@ -44,8 +47,10 @@ class Conflict(APIException):
 
 def records(kind, zone_id):
     if kind == "cluster":
-        return Cluster.objects.filter(zone_id=zone_id)
-    return Unit.objects.filter(cluster__zone_id=zone_id).select_related("cluster")
+        return Cluster.objects.filter(zone_id=zone_id).select_related("zone")
+    if kind == "unit":
+        return Unit.objects.filter(cluster__zone_id=zone_id).select_related("cluster__zone")
+    raise NotFound()
 
 
 def paginate(view, request, queryset, serialize):
@@ -64,6 +69,11 @@ class OrganizationDirectory(ZoneView):
         params = request.query_params
         search = params.get("search", "").strip()[:150]
         status_filter = params.get("status", "")
+        picker = params.get("choice", "")
+        if picker not in {"", "eligible", "all"}:
+            raise ValidationError({"choice": "Select eligible or all organizations."})
+        if picker == "eligible":
+            queryset = queryset.filter(pk__in=eligible_querysets(kind)[f"{kind}s"].values("pk"))
         ordering = params.get("sort", "name")
         parent = params.get("cluster", "")
         if status_filter and status_filter not in Status.values:
@@ -81,12 +91,21 @@ class OrganizationDirectory(ZoneView):
             if kind != "unit" or not parent.isascii() or not parent.isdecimal() or len(parent) > 18:
                 raise ValidationError({"cluster": "Select a valid Cluster."})
             queryset = queryset.filter(cluster_id=int(parent))
+        queryset = queryset.order_by(ordering, "pk")
+        if picker:
+            return paginate(self, request, queryset, lambda page: [
+                {"id": row.pk, "name": row.name, "code": row.code, "status": row.status,
+                 **({"cluster_id": row.cluster_id, "cluster__name": row.cluster.name} if kind == "unit" else {}),
+                 **account_organization_access(row)}
+                for row in page
+            ])
         serializer = ORGANIZATIONS[kind][1]
-        return paginate(self, request, queryset.order_by(ordering, "pk"), lambda page: serializer(page, many=True).data)
+        return paginate(self, request, queryset, lambda page: serializer(page, many=True).data)
 
     @transaction.atomic
     def post(self, request, kind):
         actor = locked_zone_actor(request.user)
+        records(kind, actor.zone_id)  # Validate the organization kind even on writes.
         serializer = ORGANIZATIONS[kind][1](data=request.data)
         serializer.is_valid(raise_exception=True)
         if kind == "unit":
@@ -163,12 +182,16 @@ def lifecycle_impact(record, action):
 
 
 class OrganizationLifecycle(ZoneView):
-    def get(self, request, kind, pk, action):
+    def get(self, request, kind, pk):
+        action = request.query_params.get("action")
         record = get_object_or_404(records(kind, request.user.zone_id), pk=pk)
         return Response(lifecycle_impact(record, action))
 
     @transaction.atomic
-    def post(self, request, kind, pk, action):
+    def post(self, request, kind, pk):
+        action = request.data.get("action") if isinstance(request.data, Mapping) else None
+        if not isinstance(action, str):
+            raise ValidationError({"action": "Select a lifecycle action."})
         actor = locked_zone_actor(request.user)
         record = get_object_or_404(records(kind, actor.zone_id), pk=pk)
         impact = lifecycle_impact(record, action)
@@ -210,9 +233,17 @@ def activity_queryset():
 
 
 class ActivityLog(ZoneView):
-    def get(self, request, kind=None, pk=None):
+    def get(self, request):
         queryset = activity_queryset()
-        if kind:
+        kind = request.query_params.get("subject_type")
+        pk = optional_id(request.query_params.get("subject"), "subject")
+        if bool(kind) != bool(pk):
+            raise ValidationError({"subject": "Select both the subject type and record."})
+        if kind == "event":
+            from zone_events.models import Event
+            get_object_or_404(Event, pk=pk)
+            queryset = queryset.filter(subject_type="event", subject_id=pk, event__startswith="event.")
+        elif kind:
             get_object_or_404(records(kind, request.user.zone_id), pk=pk)
             scope = Q(subject_type=kind, subject_id=pk)
             if kind == "cluster":
@@ -238,7 +269,7 @@ class ActivityLog(ZoneView):
             queryset = queryset.filter(event=event)
         if search:
             queryset = queryset.filter(Q(event__icontains=search) | (~Q(event__startswith="committee.") & Q(subject_label__icontains=search)) |
-                                       Q(actor__username__icontains=search) | Q(target__username__icontains=search) | Q(details__member_name__icontains=search))
+                                       Q(actor__username__icontains=search) | Q(target__username__icontains=search))
         return paginate(self, request, queryset, lambda page: [activity_row(entry) for entry in page])
 
 
@@ -280,24 +311,16 @@ def own_organization_identity(user):
     }
 
 
-class OwnOrganization(APIView):
-    permission_classes = [PortalAccess]
-
+class Settings(PortalResource):
     def get(self, request):
         user = request.user
-        if user.role not in ORGANIZATIONS:
-            raise NotFound()
-        data = dict(ORGANIZATIONS[user.role][1](user.organization).data)
+        if user.role == User.Role.ZONE:
+            return Response({"profile": ZoneSerializer(user.zone).data, "settings": {"timezone": user.zone.timezone}})
+        profile = dict(ORGANIZATIONS[user.role][1](user.organization).data)
         for field in ("cluster", "cluster_name", "cluster_status"):
-            data.pop(field, None)
-        data.update(own_organization_identity(user))
-        return Response(data)
-
-
-class ZoneProfile(ZoneView):
-    def get(self, request):
-        zone = request.user.zone
-        return Response({"profile": ZoneSerializer(zone).data, "settings": {"timezone": zone.timezone}})
+            profile.pop(field, None)
+        profile.update(own_organization_identity(user))
+        return Response({"profile": profile})
 
     @transaction.atomic
     def patch(self, request):

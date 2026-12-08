@@ -165,6 +165,10 @@ def store_event(values, existing=None):
     for field, value in values.items():
         setattr(record, field, value)
     if record.status == EventStatus.DRAFT:
+        if record.submission_opens_at is None:
+            record.submission_opens_at = record.scheduled_at or min(timezone.now(), record.deadline_at)
+        elif "scheduled_at" in values and record.scheduled_at and record.scheduled_at > record.submission_opens_at:
+            record.submission_opens_at = record.scheduled_at
         if record.end_at is None or (single_instant and "start_at" in values and "end_at" not in values):
             record.end_at = record.start_at
         record.reporting_year = validate_dates(record, zone_timezone())

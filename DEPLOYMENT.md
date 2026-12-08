@@ -40,7 +40,7 @@ DATABASE_URL="$MIGRATION_DATABASE_URL" python manage.py provision_zone_admin --i
 
 Replace the username. Keep the one-time password in the private terminal and change it at sign-in. Do not put provisioning in a build step or paste credentials into deployment logs. On an existing provisioned database, skip these commands.
 
-For a later Phase M2 cutover, use a verified matched database and disk backup and place the application in maintenance and pause the reminder schedule for the entire migration graph. Rehearse on an isolated restore first. Review the reporting-year exceptions and rollback limits in planning/M2_IMPLEMENTATION_SUMMARY.md. Work that cannot be mapped safely remains visible as unassigned. A new deployment needs a Zone-defined reporting year before publishing events or finalizing independent activities.
+For the M2 database upgrade, use a verified matched database and disk backup and place the application in maintenance and pause the reminder schedule for the entire migration graph. Rehearse on an isolated restore first. Review the reporting-year exceptions and rollback limits in planning/M2_IMPLEMENTATION_SUMMARY.md. Work that cannot be mapped safely remains visible as unassigned. A new deployment needs a Zone-defined reporting year before publishing events or finalizing independent activities.
 
 ## 4. Deploy Vercel and finish the proxy setup
 
@@ -86,3 +86,5 @@ Vercel uses external routing here, so the 4.5 MB Vercel Function request/respons
 ## 8. Update and redeploy
 
 Back up Neon and the media disk separately before a release that changes schema or files. Push the updated source and existing lockfile. Trigger Render once and confirm the pre-deploy migration and health. Redeploy Vercel, keeping the proxy environment variable and expected production domain. Confirm sign-in, a private download and the service worker update again. If you change dependency declarations intentionally, update and review the frontend lockfile with the manifest. A code rollback does not undo a database migration. Coordinate any database restore separately with the matching media backup.
+
+The M3 interface requires the matching backend and frontend releases. Deploy them in the same maintenance window, then reload open browsers and verify the installed PWA is on the new release. M3 adds no migrations. An installation still on the pre-M2 schema needs the existing M2 upgrade first.

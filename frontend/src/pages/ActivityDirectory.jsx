@@ -15,10 +15,8 @@ const references = [
 ]
 const zoneReferences = [['cluster', 'Cluster', 'clusters'], ['unit', 'Unit', 'units'], ['event', 'Assigned event', 'events']]
 
-function ZoneStats() {
-  const { data, error, reload } = useData('activities/zone/statistics/')
-  if (error) return <EventError error={error} retry={reload} />
-  if (!data) return <Skeleton label="Loading submission statistics…" />
+function ZoneStats({ data }) {
+  if (!data) return null
   const labels = { total: 'Finalized submissions', pending: 'Pending review', under_review: 'Under review',
     correction_requested: 'Corrections requested', resubmitted: 'Resubmitted', approved: 'Approved',
     rejected: 'Rejected', late: 'Late submissions' }
@@ -41,7 +39,7 @@ function ActivityDirectory({ zone, state, options }) {
   const [activityType, setActivityType] = useState('')
   const [eventId, setEventId] = useState('')
   const independent = activityType === 'independent'
-  const { data, error, reload } = useData('activities/?' + new URLSearchParams(filters))
+  const { data, error, reload } = useData('activities/?' + new URLSearchParams({ ...filters, ...(zone ? { include: 'summary' } : {}) }))
   const columns = [
     { key: 'title', label: 'Activity', rowHeader: true, render: (row) => <>
       <Button to={activityLink(row.id, zone)} tone="quiet">{row.title || 'Untitled activity'}</Button><small>{row.reference_code}</small>
@@ -60,7 +58,7 @@ function ActivityDirectory({ zone, state, options }) {
     <PageHeader title={zone ? 'Activity Review' : 'My Activities'}
       description={zone ? 'Review finalized reports and evidence from Cluster and Unit organizations.' : 'Event reports and independent activities for your organization.'}
       actions={!zone && <Button to="/my-activities/new" icon={Plus}>Report an independent activity</Button>} />
-    {zone && <ZoneStats />}
+    {zone && <ZoneStats data={data?.summary} />}
     {options.error && <EventError error={options.error} retry={options.reload} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()
@@ -72,7 +70,7 @@ function ActivityDirectory({ zone, state, options }) {
         setActivityType(next)
         if (!zone && next === 'independent') setEventId('')
       }}><option value="">All types</option><OptionList entries={activityTypes} /></Select>
-      {!zone && <ActivityChoice name="event" label="Assigned event" endpoint="activities/event-options/" paginated
+      {!zone && <ActivityChoice name="event" label="Assigned event" endpoint="activities/" queryParams={{ include: "event_choices" }} paginated
         emptyLabel="All events" value={eventId} onChange={setEventId} disabled={independent}
         hint={independent ? 'Independent activities do not have an assigned event.' : undefined} />}
       <Select name="status" label="Status" defaultValue={state}><option value="">All statuses</option>

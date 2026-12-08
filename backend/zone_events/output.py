@@ -1,5 +1,7 @@
 from django.utils import timezone
 
+from activity_config.services import policy_display
+
 from activities.eligibility import event_activity_progress
 
 from .models import AssetKind, EventStatus
@@ -12,11 +14,11 @@ def instant(value):
 
 
 def media_row(asset, *, zone=False):
-    endpoint = f"/api/events/{asset.event_id}/assets/{asset.pk}/"
+    endpoint = f"/api/events/{asset.event_id}/files/{asset.pk}/"
     result = {
         "id": asset.pk, "kind": asset.kind, "title": asset.title, "caption": asset.caption,
-        "display_order": asset.display_order, "url": endpoint + "download/",
-        "thumbnail": endpoint + "download/?size=thumbnail" if asset.thumbnail else None,
+        "display_order": asset.display_order, "url": endpoint,
+        "thumbnail": endpoint + "?size=thumbnail" if asset.thumbnail else None,
     }
     if zone:
         result["zone_only"] = asset.zone_only
@@ -48,15 +50,10 @@ def event_row(event, *, zone=False, detail=False, tz=None, now=None):
     elif hasattr(event, "activity_status"):
         result["activity_submission"] = event_activity_progress(event, now)
     if detail:
-        def policy_view(snapshot):
-            if not snapshot or zone:
-                return snapshot
-            return {"name": snapshot["name"], "settings": snapshot["settings"], "source": snapshot.get("source")}
-
         result.update(
             description=event.description, venue=event.venue, references=event.references,
             assets=[media_row(asset, zone=zone) for asset in event.visible_assets],
-            scoring_policy=policy_view(event.scoring_snapshot), submission_policy=policy_view(event.submission_snapshot),
+            scoring_policy=policy_display(event.scoring_snapshot), submission_policy=policy_display(event.submission_snapshot),
         )
         if zone:
             result.update(

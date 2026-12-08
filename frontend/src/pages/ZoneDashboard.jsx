@@ -9,7 +9,7 @@ import { ActivityTable } from './ActivityPage'
 const lifecycle = ['total', 'active', 'suspended', 'archived']
 
 export function ZoneDashboard() {
-  const { data, error, reload } = useData('zone/dashboard/')
+  const { data, error, reload } = useData('dashboard/')
   if (error) return <ErrorState description={error.message} action={<Button onClick={reload}>Reload dashboard</Button>} />
   if (!data) return <Skeleton label="Loading Zone statistics…" />
   return <div className="stack">
@@ -28,8 +28,8 @@ export function ZoneDashboard() {
         </Card>
       ))}
     </div>
-    <DashboardPerformance zone />
-    <DashboardAnnouncements />
+    <DashboardPerformance zone performance={data.performance} />
+    <DashboardAnnouncements rows={data.announcements} />
     <Card className="stack">
       <SectionHeader title="Accounts by role" actions={<Button to="/accounts" tone="secondary">Manage accounts</Button>} />
       <div className="role-metrics">{Object.entries(roleNames).map(([role, label]) => <section key={role}>

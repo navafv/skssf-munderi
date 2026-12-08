@@ -51,7 +51,7 @@ function EventOverview({ event }) {
 
 function EventHistory({ id }) {
   const [page, setPage] = useState(1)
-  const { data, error, reload } = useData(eventPath(id, `history/?page=${page}`))
+  const { data, error, reload } = useData(`audit/?subject_type=event&subject=${id}&page=${page}`)
   return <Card className="stack">
     <SectionHeader title="Administrative history" />
     {error && <EventError error={error} retry={reload} />}
@@ -147,7 +147,7 @@ function PublishDialog({ event, onClose, onSaved }) {
   const toast = useToast()
   const { busy, submit } = useSubmission()
   const [failure, setFailure] = useState(null)
-  const path = eventPath(event.id, 'publication/')
+  const path = eventPath(event.id, 'actions/')
   const { data, error, reload } = useData(path)
 
   function publish() {
@@ -155,7 +155,7 @@ function PublishDialog({ event, onClose, onSaved }) {
     submit(async () => {
       setFailure(null)
       try {
-        await apiRequest(path, { method: 'POST', body: { token: data.token } })
+        await apiRequest(path, { method: 'POST', body: { action: 'publish', token: data.token } })
         toast({ message: 'Event published and recipient assignments recorded.' }); onSaved()
       } catch (exception) {
         setFailure(exception)
@@ -208,10 +208,9 @@ function EventAction({ event, action, onClose, onSaved }) {
   function confirm() {
     submit(async () => {
       setFailure(null)
-      const suffix = duplicate ? 'duplicate/' : extend ? 'extend-deadline/' : `lifecycle/${action}/`
       const body = duplicate ? { title } : extend ? { deadline_at: deadline, reason } : { reason }
       try {
-        const updated = await apiRequest(eventPath(event.id, suffix), { method: 'POST', body })
+        const updated = await apiRequest(eventPath(event.id, 'actions/'), { method: 'POST', body: { action, ...body } })
         toast({ message: duplicate ? 'Event duplicated as a draft.' : extend ? 'Deadline extended.' : 'Event lifecycle updated.' })
         setSaved(true)
         onSaved()

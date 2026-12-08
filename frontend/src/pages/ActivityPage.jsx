@@ -63,8 +63,8 @@ export function ActivityTable({ rows, onDetail }) {
 export function ActivityPage({ scope }) {
   const [selected, setSelected] = useState(null)
   const [filters, setFilters] = useState({ search: '', category: '', page: 1 })
-  const path = scope ? `organizations/${scope.kind}s/${scope.id}/activity/` : 'zone/activity/'
-  const { data, error, reload } = useData(`${path}?${new URLSearchParams(filters)}`)
+  const query = new URLSearchParams({ ...filters, ...(scope ? { subject_type: scope.kind, subject: scope.id } : {}) })
+  const { data, error, reload } = useData('audit/?' + query)
   return <section className="stack">
     {scope ? <SectionHeader title="Administrative history" /> : <PageHeader title="Activity log" description="Review organization and account administration." />}
     {selected && <AuditDetail id={selected} onClose={() => setSelected(null)} />}
@@ -88,7 +88,7 @@ export function ActivityPage({ scope }) {
 
 function AuditDetail({ id, onClose }) {
   const { timezone } = useBranding()
-  const result = useData(`zone/activity/${id}/`)
+  const result = useData(`audit/${id}/`)
   return <Modal title="Audit record" onClose={onClose}>
     {result.error && <ErrorState description={result.error.message} action={<Button onClick={result.reload}>Retry</Button>} />}
     {!result.error && !result.data && <Skeleton label="Loading audit record…" />}

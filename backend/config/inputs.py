@@ -25,3 +25,12 @@ def optional_id(value, field):
     if not 1 <= number <= 2**63 - 1:
         raise ValidationError({field: "Select a valid identifier."})
     return number
+
+
+def action_data(data):
+    if not isinstance(data, Mapping):
+        raise ValidationError({"action": "Provide an action and its fields."})
+    action = data.get("action")
+    if not isinstance(action, str) or not action:
+        raise ValidationError({"action": "Select an available action."})
+    return {key: data[key] for key in data}

@@ -39,7 +39,7 @@ function ActivityDetail({ id, zone }) {
     submit(async () => {
       setFailure(null)
       try {
-        await apiRequest(activityPath(id, 'draft/'), { method: 'DELETE', body: { version: activity.version } })
+        await apiRequest(activityPath(id), { method: 'DELETE', body: { version: activity.version } })
         toast({ message: 'Draft and its uploads removed.' })
         navigate(activityRoot(), { replace: true })
       } catch (exception) { setFailure(exception) }
@@ -75,7 +75,7 @@ function FinalPreview({ id, correction, onClose, onSaved }) {
   const toast = useToast()
   const { busy, submit } = useSubmission()
   const [failure, setFailure] = useState(null)
-  const path = activityPath(id, correction ? 'correction/submit/' : 'submit/')
+  const path = activityPath(id, correction ? 'submit/?draft=correction' : 'submit/')
   const { data, error, reload } = useData(path)
   function finalize() {
     if (!data?.token) return

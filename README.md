@@ -34,4 +34,4 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Vite forwards local API cal
 
 Zone accounts manage Wings and reporting years at **Activity configuration**. Set explicit year dates before publishing new events or submitting independent activity. Historical records without a verified annual mapping remain in unfiltered lists and reports.
 
-`GET /api/activity-config/choices/` returns active Wings, years and the current year to eligible signed-in accounts. Scoring on new work is confirmed by the Zone reviewer. Previously frozen activity and event terms remain attached to their evidence.
+Use `GET /api/wings/?choice=1` for active Wing choices and `GET /api/reporting-years/?choice=1` for years and the current year. The Zone reviewer confirms the points for new work. Previously frozen activity and event terms remain attached to their evidence. The M3 sheet in `planning/API_SIMPLIFICATION_MATRIX.xlsx` records the frontend and backend contracts.

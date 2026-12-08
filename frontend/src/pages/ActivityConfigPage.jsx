@@ -101,7 +101,7 @@ export function ActivityConfigDetailPage() {
     submit(async () => {
       setFailure(null)
       try {
-        await apiRequest(`${configApi(section, id)}status/${action}/`, { method: 'POST' })
+        await apiRequest(configApi(section, id), { method: 'PATCH', body: { action } })
         setAction(null); reload(); toast({ message: 'Wing status updated.' })
       } catch (exception) { setFailure(exception) }
     })

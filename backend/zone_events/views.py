@@ -16,14 +16,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.account_views import locked_zone_actor
-from accounts.models import AuditEvent, User
+from accounts.api import PortalResource
+from activity_config.services import policy_display
+from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from activities.eligibility import pending_assignments
-from activity_config.services import ELIGIBILITY_TYPES, eligible_querysets
+from activity_config.services import ELIGIBILITY_TYPES
 from config.private_media import cleanup_private_files, private_file_response
-from config.inputs import optional_id
-from organizations.models import ReportingYear, Wing, WingStatus
-from organizations.views import activity_row, paginate
+from config.inputs import action_data, optional_id
+from organizations.views import paginate
 
 from .media import prepare_attachment
 from .timing import assigned_views, deadline_filters
@@ -58,37 +59,6 @@ def zone_event(actor, pk):
 
 def render_event(event, actor, *, detail=False, tz=None, now=None):
     return event_row(event, zone=actor.role == User.Role.ZONE, detail=detail, tz=tz or zone_timezone().key, now=now)
-
-
-class EventOptions(ZoneEventView):
-    def get(self, request):
-        return Response({
-            "timezone": zone_timezone().key,
-            "years": list(ReportingYear.objects.values("id", "name", "start_date", "end_date")),
-            "wings": [{**row, "is_active": row["status"] == WingStatus.ACTIVE}
-                      for row in Wing.objects.values("id", "name", "status")],
-        })
-
-
-class EligibleOrganizations(ZoneEventView):
-    def get(self, request):
-        params = request.query_params
-        kind = params.get("kind", "cluster")
-        if kind not in {"cluster", "unit"}:
-            raise ValidationError({"kind": "Select Cluster or Unit."})
-        queryset = eligible_querysets(kind)[kind + "s"]
-        search = params.get("search", "").strip()[:150]
-        if search:
-            queryset = queryset.filter(Q(name__icontains=search) | Q(code__icontains=search))
-        fields = ["id", "name", "code"]
-        parent_id = optional_id(params.get("cluster"), "cluster")
-        if kind == "unit":
-            fields += ["cluster_id", "cluster__name"]
-            if parent_id:
-                queryset = queryset.filter(cluster_id=parent_id)
-        elif parent_id:
-            raise ValidationError({"cluster": "Parent Cluster filters apply only to Units."})
-        return paginate(self, request, queryset.order_by("name", "pk").values(*fields), list)
 
 
 def filter_events(queryset, params, *, zone, now):
@@ -136,7 +106,17 @@ def filter_events(queryset, params, *, zone, now):
     return queryset.order_by(ordering, "pk")
 
 
-class EventList(EventReader):
+def event_counts(now):
+    return Event.objects.aggregate(
+        total=Count("pk"),
+        scheduled=Count("pk", filter=Q(status=EventStatus.PUBLISHED, visible_at__gt=now)),
+        due_soon=Count("pk", filter=Q(status=EventStatus.PUBLISHED, visible_at__lte=now, deadline_at__gte=now,
+                                      deadline_at__lte=now + timedelta(days=7))),
+        **{state: Count("pk", filter=Q(status=state)) for state in EventStatus.values},
+    )
+
+
+class EventList(PortalResource):
     def get(self, request):
         now = timezone.now()
         queryset = filter_events(
@@ -144,11 +124,14 @@ class EventList(EventReader):
             zone=request.user.role == User.Role.ZONE, now=now,
         )
         zone_key = zone_timezone().key
-        return paginate(self, request, queryset,
+        response = paginate(self, request, queryset,
                         lambda page: [render_event(row, request.user, tz=zone_key, now=now) for row in page])
+        if request.query_params.get("include") == "summary":
+            if request.user.role != User.Role.ZONE:
+                raise NotFound()
+            response.data["summary"] = event_counts(now)
+        return response
 
-
-class CreateEvent(ZoneEventView):
     @transaction.atomic
     def post(self, request):
         actor = locked_zone_actor(request.user)
@@ -160,12 +143,10 @@ class CreateEvent(ZoneEventView):
         return Response(render_event(zone_event(actor, record.pk), actor, detail=True), status=status.HTTP_201_CREATED)
 
 
-class EventDetail(EventReader):
+class EventDetail(PortalResource):
     def get(self, request, pk):
         return Response(render_event(zone_event(request.user, pk), request.user, detail=True))
 
-
-class EditEvent(ZoneEventView):
     @transaction.atomic
     def patch(self, request, pk):
         actor = locked_zone_actor(request.user)
@@ -188,17 +169,29 @@ class EditEvent(ZoneEventView):
         return Response(render_event(zone_event(actor, pk), actor, detail=True))
 
 
-class Publication(ZoneEventView):
+class EventActions(ZoneEventView):
     def get(self, request, pk):
         event = zone_event(request.user, pk)
         preview, _ = preview_publication(event)
+        preview["policies"] = {name: policy_display(policy) for name, policy in preview["policies"].items()}
         return Response(preview)
 
-    @transaction.atomic
     def post(self, request, pk):
+        data = action_data(request.data)
+        action = data.pop("action")
+        if action == "publish":
+            return self.publish(request, pk, data)
+        if action == "duplicate":
+            return self.duplicate(request, pk, data)
+        if action == "extend":
+            return self.extend(request, pk, data)
+        return self.lifecycle(request, pk, data, action)
+
+    @transaction.atomic
+    def publish(self, request, pk, data):
         actor = locked_zone_actor(request.user)
         event = zone_event(actor, pk)
-        serializer = PublishInput(data=request.data)
+        serializer = PublishInput(data=data)
         serializer.is_valid(raise_exception=True)
         preview, querysets = preview_publication(event)
         if not constant_time_compare(preview["token"], serializer.validated_data["token"]):
@@ -220,17 +213,8 @@ class Publication(ZoneEventView):
                     recipients=preview["counts"], visible_at=event.visible_at.isoformat())
         return Response(render_event(event, actor, detail=True))
 
-
-LIFECYCLE = {
-    "close": ({EventStatus.PUBLISHED}, EventStatus.CLOSED),
-    "cancel": ({EventStatus.DRAFT, EventStatus.PUBLISHED}, EventStatus.CANCELLED),
-    "archive": ({EventStatus.CLOSED, EventStatus.CANCELLED}, EventStatus.ARCHIVED),
-}
-
-
-class EventLifecycle(ZoneEventView):
     @transaction.atomic
-    def post(self, request, pk, action):
+    def lifecycle(self, request, pk, data, action):
         actor = locked_zone_actor(request.user)
         event = zone_event(actor, pk)
         if action not in LIFECYCLE:
@@ -240,7 +224,7 @@ class EventLifecycle(ZoneEventView):
             raise ValidationError({"detail": "This action is unavailable for the current event state."})
         if action == "close" and event.visible_at > timezone.now():
             raise ValidationError({"detail": "Cancel this event if it must be withdrawn before scheduled visibility."})
-        supplied = ReasonInput(data=request.data)
+        supplied = ReasonInput(data=data)
         supplied.is_valid(raise_exception=True)
         before = event.status
         event.status = state
@@ -248,16 +232,14 @@ class EventLifecycle(ZoneEventView):
         audit_event(actor, state, event, from_status=before, to_status=state, reason=supplied.validated_data["reason"])
         return Response(render_event(event, actor, detail=True))
 
-
-class ExtendDeadline(ZoneEventView):
     @transaction.atomic
-    def post(self, request, pk):
+    def extend(self, request, pk, data):
         actor = locked_zone_actor(request.user)
         event = zone_event(actor, pk)
         if event.status != EventStatus.PUBLISHED:
             raise ValidationError({"detail": "Only a published event can have its deadline extended."})
         with timezone.override(event_zone(event)):
-            supplied = DeadlineInput(data=request.data)
+            supplied = DeadlineInput(data=data)
             supplied.is_valid(raise_exception=True)
         updated = supplied.validated_data["deadline_at"]
         previous = event.deadline_at
@@ -269,13 +251,11 @@ class ExtendDeadline(ZoneEventView):
                     deadline=updated.isoformat(), reason=supplied.validated_data["reason"])
         return Response(render_event(event, actor, detail=True))
 
-
-class DuplicateEvent(ZoneEventView):
     @transaction.atomic
-    def post(self, request, pk):
+    def duplicate(self, request, pk, data):
         actor = locked_zone_actor(request.user)
         source = zone_event(actor, pk)
-        supplied = DuplicateInput(data=request.data)
+        supplied = DuplicateInput(data=data)
         supplied.is_valid(raise_exception=True)
         fields = {**editable_values(source), **supplied.validated_data, "scheduled_at": None}
         record = store_event(fields, Event(duplicated_from=source))
@@ -286,6 +266,13 @@ class DuplicateEvent(ZoneEventView):
         ])
         audit_event(actor, "duplicated", record, source_id=source.pk, source_code=source.reference_code)
         return Response(render_event(zone_event(actor, record.pk), actor, detail=True), status=status.HTTP_201_CREATED)
+
+
+LIFECYCLE = {
+    "close": ({EventStatus.PUBLISHED}, EventStatus.CLOSED),
+    "cancel": ({EventStatus.DRAFT, EventStatus.PUBLISHED}, EventStatus.CANCELLED),
+    "archive": ({EventStatus.CLOSED, EventStatus.CANCELLED}, EventStatus.ARCHIVED),
+}
 
 
 class RecipientDirectory(ZoneEventView):
@@ -331,7 +318,7 @@ class RecipientDirectory(ZoneEventView):
 
 class WithdrawRecipient(ZoneEventView):
     @transaction.atomic
-    def post(self, request, pk, assignment_id):
+    def patch(self, request, pk, assignment_id):
         actor = locked_zone_actor(request.user)
         event = zone_event(actor, pk)
         if event.status != EventStatus.PUBLISHED:
@@ -421,24 +408,7 @@ class AddAsset(ZoneEventView):
         return Response(mutate_asset(request, pk), status=status.HTTP_201_CREATED)
 
 
-class ManageAsset(ZoneEventView):
-    def patch(self, request, pk, asset_id):
-        return Response(mutate_asset(request, pk, asset_id))
-
-    @transaction.atomic
-    def delete(self, request, pk, asset_id):
-        actor = locked_zone_actor(request.user)
-        event = zone_event(actor, pk)
-        validate_asset_changes(event)
-        asset = get_object_or_404(event.assets, pk=asset_id, removed_at__isnull=True)
-        asset.removed_at = timezone.now()
-        asset.save(update_fields=("removed_at", "updated_at"))
-        event.save(update_fields=("updated_at",))
-        audit_event(actor, "media_removed", event, asset_id=asset.pk, title=asset.title, kind=asset.kind)
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class AssetDownload(EventReader):
+class EventFile(PortalResource):
     def get(self, request, pk, asset_id):
         scoped = visible_events(request.user).filter(pk=pk).order_by().values("pk")
         assets = EventAsset.objects.filter(event_id__in=scoped, removed_at__isnull=True)
@@ -453,27 +423,20 @@ class AssetDownload(EventReader):
         return private_file_response(field, mime="application/pdf" if pdf else "image/png", attachment=pdf,
                                      filename=f"event-reference-{asset.pk}.{'pdf' if pdf else 'png'}")
 
+    def patch(self, request, pk, asset_id):
+        return Response(mutate_asset(request, pk, asset_id))
 
-class EventHistory(ZoneEventView):
-    def get(self, request, pk):
-        event = zone_event(request.user, pk)
-        queryset = AuditEvent.objects.filter(subject_type="event", subject_id=event.pk, event__startswith="event.")
-        return paginate(self, request, queryset.select_related("actor", "target"), lambda page: [activity_row(row) for row in page])
-
-
-class EventDashboard(ZoneEventView):
-    def get(self, request):
-        now = timezone.now()
-        stats = Event.objects.aggregate(total=Count("id"), **{
-            state: Count("id", filter=Q(status=state)) for state in EventStatus.values
-        })
-        stats["scheduled"] = Event.objects.filter(status=EventStatus.PUBLISHED, visible_at__gt=now).count()
-        pending = visible_events(request.user).filter(
-            status=EventStatus.PUBLISHED, deadline_at__gte=now, deadline_at__lte=now + timedelta(days=7),
-        ).order_by("deadline_at", "pk")
-        tz = zone_timezone().key
-        stats["due_soon"] = pending.count()
-        return Response({"counts": stats, "next_deadlines": [render_event(row, request.user, tz=tz) for row in pending[:6]]})
+    @transaction.atomic
+    def delete(self, request, pk, asset_id):
+        actor = locked_zone_actor(request.user)
+        event = zone_event(actor, pk)
+        validate_asset_changes(event)
+        asset = get_object_or_404(event.assets, pk=asset_id, removed_at__isnull=True)
+        asset.removed_at = timezone.now()
+        asset.save(update_fields=("removed_at", "updated_at"))
+        event.save(update_fields=("updated_at",))
+        audit_event(actor, "media_removed", event, asset_id=asset.pk, title=asset.title, kind=asset.kind)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class EventCalendar(EventReader):

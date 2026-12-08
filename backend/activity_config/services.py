@@ -67,3 +67,20 @@ def reviewer_scoring(default_points=None):
             str(default_points) if default_points is not None else None
         ),
     }}
+
+
+POLICY_DISPLAY_FIELDS = frozenset((
+    "eligible", "mode", "default_points", "fixed_points", "max_points", "late_deduction",
+    "require_title", "require_description", "require_activity_date", "require_venue",
+    "require_participant_count", "require_photos", "require_instagram", "require_documents",
+    "min_photos", "max_photos", "max_attachments", "max_photo_mb", "max_attachment_mb",
+    "allow_corrections", "allow_resubmission", "late_policy", "grace_days",
+))
+
+
+def policy_display(snapshot):
+    if not snapshot:
+        return None
+    return {"name": snapshot.get("name"), "source": snapshot.get("source"),
+            "settings": {key: value for key, value in snapshot.get("settings", {}).items()
+                         if key in POLICY_DISPLAY_FIELDS}}

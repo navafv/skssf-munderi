@@ -6,9 +6,8 @@ export function OrganizationPicker({ role, selected, label, onSelect, accountAss
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [picked, setPicked] = useState({ id: selected, name: label })
-  const query = new URLSearchParams({ role, search, page })
-  if (accountAssignment) query.set('account_assignment', accountAssignment)
-  const options = useData('accounts/organizations/?' + query, { delay: search ? 250 : 0 })
+  const query = new URLSearchParams({ choice: accountAssignment === 'active' ? 'eligible' : 'all', search, page })
+  const options = useData(`organizations/${role}/?` + query, { delay: search ? 250 : 0 })
   const rows = options.data?.results || []
   const current = selectedOption || (picked.id === selected ? picked : null)
   const activeOnly = accountAssignment === 'active'

@@ -14,6 +14,7 @@ from activities.output import activity_data
 from activities.serializers import AddMediaInput, EditMediaInput, VersionInput
 from activities.services import DraftConflict, submission_checks
 from accounts.security import lock_actor
+from activity_config.services import policy_display
 from zone_events.organization import OrganizationEventAccess
 
 from .models import CorrectionDraft, RevisionAsset, SubmissionRevision
@@ -96,7 +97,7 @@ class Resubmit(Local):
         return Response({
             "activity": draft_data(record, draft, request.user, window, assets),
             "checks": checks, "window": window,
-            "policies": {"scoring": record.scoring_snapshot, "submission": record.submission_snapshot},
+            "policies": {"scoring": policy_display(record.scoring_snapshot), "submission": policy_display(record.submission_snapshot)},
             "token": signed_preview("reviews.correction", request.user, payload) if ready else None,
         })
 

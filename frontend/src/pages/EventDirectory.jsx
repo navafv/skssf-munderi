@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarDays, ChevronLeft, ChevronRight, LayoutGrid, List, P
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { LinkTabs, OptionList } from '../components/ui'
+import { ActivityChoice } from '../components/ActivityChoice'
 import { EventSubmissionAction } from "../components/ActivityParts"
 import { Deadline, EventError, EventStatus } from '../components/EventParts'
 import { EventCard } from '../components/presentation'
@@ -10,21 +11,11 @@ import { formatActivityTime, useBranding } from '../lib/branding'
 import { assignedViews, deadlineStates, eventLink, eventRoot, eventStates, localDate, targetTypes } from '../lib/events'
 import { useData } from '../lib/useData'
 
-function EventStats() {
-  const { data, error, reload } = useData('events/dashboard/')
-  if (error) return <EventError error={error} retry={reload} />
-  if (!data) return <Skeleton label="Loading event statistics…" />
+function EventStats({ data }) {
+  if (!data) return null
   const labels = { total: 'Total events', ...eventStates, scheduled: 'Scheduled visibility', due_soon: 'Deadlines within 7 days' }
-  return <>
-    <div className="event-metrics">{Object.entries(labels).map(([key, title]) =>
-      <StatCard key={key} title={title} value={data.counts[key]} />)}</div>
-    {data.next_deadlines.length > 0 && <Card className="stack">
-      <SectionHeader title="Next deadlines" />
-      <ul className="event-deadline-list">{data.next_deadlines.map((event) => <li key={event.id}>
-        <Button to={eventLink(event.id)} tone="quiet">{event.title}</Button><Deadline event={event} />
-      </li>)}</ul>
-    </Card>}
-  </>
+  return <div className="event-metrics">{Object.entries(labels).map(([key, title]) =>
+    <StatCard key={key} title={title} value={data[key]} />)}</div>
 }
 
 export function EventDirectoryCard({ event, assigned = false }) {
@@ -45,46 +36,20 @@ export function EventDirectoryPage({ assigned = false }) {
   const [params] = useSearchParams()
   const requested = params.get('view')
   const view = assigned && Object.hasOwn(assignedViews, requested) ? requested : 'all'
-  const options = useData(assigned ? 'events/assigned/options/' : 'events/options/')
-  return <EventDirectory key={`${assigned}-${view}`} {...{ assigned, options, view }} />
+  return <EventDirectory key={`${assigned}-${view}`} {...{ assigned, view }} />
 }
 
-function ReferenceFilter({ name, label, items, extra, lookup, canSearch }) {
-  const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState(null)
-  const query = canSearch && search.trim()
-    ? 'events/assigned/options/?' + new URLSearchParams({ filter: lookup, search }) : null
-  const result = useData(query)
-  const visible = query ? result.data?.[lookup] ?? [] : items ?? []
-  return <div className="stack compact-stack">
-    {canSearch && <SearchField label={`Find ${label.toLowerCase()}`} maxLength={150} value={search}
-      onChange={(event) => setSearch(event.target.value)} />}
-    <Select {...{ name, label }} value={selected?.id ?? ''} onChange={(event) => {
-      const value = event.target.value
-      setSelected(value ? { id: value, name: event.target.selectedOptions[0].textContent } : null)
-    }}>
-      <option value="">All</option>{extra}
-      {selected && selected.id !== 'general' && !visible.some((item) => String(item.id) === selected.id)
-        && <option value={selected.id}>{selected.name}</option>}
-      {visible.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </Select>
-    {query && !result.data && !result.error && <small role="status">Searching choices…</small>}
-    {result.error && <Button tone="quiet" onClick={result.reload}>Retry choice search</Button>}
-    {(query ? result.data?.more?.[lookup] : canSearch) && <small className="muted">Search to find additional choices.</small>}
-  </div>
-}
-
-function EventDirectory({ assigned, options, view }) {
+function EventDirectory({ assigned, view }) {
   const [mode, setMode] = useState('cards')
   const [filters, setFilters] = useState({ page: 1 })
   const { data, error, reload } = useData('events/?' + new URLSearchParams({
-    ...filters, ...(view === 'all' ? {} : { view }),
+    ...filters, ...(view === 'all' ? {} : { view }), ...(!assigned ? { include: 'summary' } : {}),
   }))
   const root = eventRoot(assigned)
   const link = (id) => eventLink(id, '', assigned)
   const references = [
     ['wing', 'Wing', 'wings', <option key="general" value="general">General activity</option>],
-    ['reporting_year', 'Reporting year', 'years', <option key="unassigned" value="unassigned">Unassigned</option>],
+    ['reporting_year', 'Reporting year', 'reporting-years', <option key="unassigned" value="unassigned">Unassigned</option>],
   ]
   const columns = [
     { key: 'title', label: 'Event', rowHeader: true, render: (row) => <>
@@ -111,15 +76,13 @@ function EventDirectory({ assigned, options, view }) {
     </>} />
     {assigned ? <LinkTabs label="Assigned event views" current={view}
       items={Object.entries(assignedViews).map(([id, label]) => ({ id, label, to: id === 'all' ? root : `${root}?view=${id}` }))} />
-      : <EventStats />}
-    {options.error && <EventError error={options.error} retry={options.reload} />}
+      : <EventStats data={data?.summary} />}
     <FilterBar onSubmit={(event) => {
       event.preventDefault()
       setFilters({ ...Object.fromEntries(new FormData(event.currentTarget)), page: 1 })
     }}>
       <SearchField name="search" label="Search events" placeholder="Title or reference code" maxLength={150} />
-      {references.map(([name, label, lookup, extra]) => <ReferenceFilter key={name}
-        {...{ name, label, lookup, extra }} items={options.data?.[lookup]} canSearch={assigned && options.data?.more?.[lookup]} />)}
+      {references.map(([name, label, lookup, extra]) => <ActivityChoice key={name} {...{ name, label, extra }} endpoint={lookup + '/'} queryParams={{ choice: '1', usage: 'events' }} paginated />)}
       {!assigned && <Select name="target_type" label="Target type"><option value="">All targets</option><OptionList entries={targetTypes} /></Select>}
       <Select name="status" label="Lifecycle"><option value="">All states</option><OptionList entries={assigned
         ? { published: 'Published', closed: 'Closed', cancelled: 'Cancelled' } : eventStates} /></Select>
@@ -178,7 +141,7 @@ export function EventCalendarPage({ assigned = false }) {
   const layout = params.get('layout') === 'agenda' ? 'agenda' : 'month'
   const requestedPage = Number(params.get('page'))
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
-  const { data, error, reload } = useData('events/calendar/?' + new URLSearchParams({ page, category, ...(month ? { month } : {}) }))
+  const { data, error, reload } = useData('calendar/?' + new URLSearchParams({ page, category, ...(month ? { month } : {}) }))
   const root = eventRoot(assigned)
   const displayed = data?.month || month || localDate(Date.now(), timezone).slice(0, 7)
   const [year, number] = displayed.split('-').map(Number)

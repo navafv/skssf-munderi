@@ -151,7 +151,7 @@ function PointsAdjustment({ id }) {
       setError(null)
       const values = reversal ? { reason: input.reason } : Object.fromEntries(Object.entries(input).filter(([, value]) => value !== ''))
       try {
-        const result = await apiRequest(reversal ? `points/${id}/reverse/preview/` : 'points/preview/',
+        const result = await apiRequest(reversal ? `points/${id}/reverse/` : 'points/?preview=1',
           { method: 'POST', body: { ...values, request_key: requestKey } })
         if (result.posted) setPosted(result.posted)
         else setPreview(result)
@@ -163,7 +163,7 @@ function PointsAdjustment({ id }) {
     submit(async () => {
       setError(null)
       try {
-        const result = await apiRequest('points/post/', { method: 'POST', body: { token: preview.token } })
+        const result = await apiRequest('points/', { method: 'POST', body: { token: preview.token } })
         toast({ message: reversal ? 'Reversal posted.' : 'Adjustment posted.' })
         setPosted(result.posted)
       } catch (failure) { setError(failure) }
@@ -192,7 +192,7 @@ function PointsAdjustment({ id }) {
             {choice('organization', kindLabels[input.organization_type], input.organization_type + 's', { required: true, key: input.organization_type })}
             {choice('reporting_year', 'Reporting year', 'years', { required: !input.activity })}
             {choice('wing', 'Wing (optional)', 'wings')}
-            {choice('activity', 'Activity (optional)', 'activities', { options: related.data, key: input.organization,
+            {choice('activity', 'Activity (optional)', 'activities', { options: related.data, key: input.organization, disabled: !input.organization,
               queryParams: { organization: input.organization, organization_type: input.organization_type } })}
             <Input label="Original transaction ID (optional)" type="number" min="1" step="1" value={input.original}
               onChange={(event) => update('original', event.target.value)} />

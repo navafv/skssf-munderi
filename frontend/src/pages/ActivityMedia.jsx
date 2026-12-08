@@ -29,7 +29,8 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
   const [failure, setFailure] = useState(null)
   const [progress, setProgress] = useState(null)
   const [fileKey, setFileKey] = useState(0)
-  const path = activityPath(activity.id, correction ? 'correction/media/' : 'media/')
+  const path = activityPath(activity.id, 'files/')
+  const member = (id) => `${path}${correction ? 'correction' : 'draft'}/${id}/`
 
   useEffect(() => { onBusy(busy); return () => onBusy(false) }, [busy, onBusy])
   useEffect(() => {
@@ -66,7 +67,7 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
         body.set('version', version)
         setProgress({ completed, total: queue.length, value: 0, name: item.file.name })
         try {
-          const result = await apiUpload(path, body, {
+          const result = await apiUpload(path + (correction ? '?draft=correction' : ''), body, {
             onProgress: (value) => setProgress({ completed, total: queue.length, value, name: item.file.name }),
           })
           rows = replaceRow(rows, result.asset)
@@ -89,7 +90,7 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
   function update(item, fields, file) {
     submit(async () => {
       setFailure(null)
-      const url = `${path}${item.id}/`
+      const url = member(item.id)
       const values = { version: activity.version, ...fields }
       try {
         let result
@@ -115,7 +116,7 @@ export function ActivityMediaEditor({ activity, onChange, onBusy, onDirty, disab
     submit(async () => {
       setFailure(null)
       try {
-        const result = await apiRequest(`${path}${remove.id}/`, { method: 'DELETE', body: { version: activity.version } })
+        const result = await apiRequest(member(remove.id), { method: 'DELETE', body: { version: activity.version } })
         onChange(activity.media.filter((item) => item.id !== remove.id), result.version)
         setRemove(null)
         toast({ message: 'File removed.' })

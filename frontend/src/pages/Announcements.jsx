@@ -15,7 +15,7 @@ import { useSubmission } from '../lib/useSubmission'
 import { useUnsaved } from '../lib/useUnsaved'
 import { ReferenceFields } from './EventForm'
 
-const path = 'office/announcements/'
+const path = 'announcements/'
 const link = (id, suffix = '') => `/announcements/${id}${suffix}`
 const kinds = ['cluster', 'unit']
 const typeLabels = { cluster: 'Clusters', unit: 'Units', both: 'Clusters and Units' }
@@ -109,8 +109,8 @@ function AnnouncementRows({ result, zone = false, compact = false }) {
   </Card>)}</div>
 }
 
-export function DashboardAnnouncements() {
-  const result = useData(path + '?status=published')
+export function DashboardAnnouncements({ rows }) {
+  const result = { data: { results: rows } }
   return <section className="stack">
     <SectionHeader title="Zone announcements" actions={<Button tone="quiet" to="/announcements">All announcements</Button>} />
     <AnnouncementRows {...{ result }} compact />
@@ -129,7 +129,7 @@ function AnnouncementDetail({ id }) {
   const [action, setAction] = useState('')
   const [showRecipients, setShowRecipients] = useState(false)
   const [page, setPage] = useState(1)
-  const preview = useData(action === 'publish' ? path + id + '/publish/' : null)
+  const preview = useData(action === 'publish' ? path + id + '/actions/' : null)
   const recipients = useData(zone && showRecipients ? path + id + '/recipients/?page=' + page : null)
   const [failure, setFailure] = useState(null)
   const { busy, submit } = useSubmission()
@@ -151,7 +151,7 @@ function AnnouncementDetail({ id }) {
     submit(async () => {
       setFailure(null)
       try {
-        await apiRequest(path + id + '/' + action + '/', { method: 'POST', body: action === 'publish' ? { token: preview.data.token } : {} })
+        await apiRequest(path + id + '/actions/', { method: 'POST', body: { action, ...(action === 'publish' ? { token: preview.data.token } : {}) } })
         setAction('')
         result.reload()
       } catch (error) { setFailure(error) }
@@ -231,7 +231,7 @@ function validDraftMedia(media, id) {
 function Targets({ kind, selected, labels, setSelected, remember }) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const result = useData(path + 'targets/?' + new URLSearchParams({ kind, search, page }), { delay: search ? 250 : 0 })
+  const result = useData(`organizations/${kind}/?` + new URLSearchParams({ choice: 'eligible', search, page }), { delay: search ? 250 : 0 })
   return <Card className="stack">
     <SectionHeader title={kind === 'cluster' ? 'Select Clusters' : 'Select Units'} description={`${selected.length} selected`} />
     {selected.length > 0 && <details>
@@ -313,8 +313,8 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
     submit(async () => {
       setError(null)
       try {
-        const item = await apiRequest(path + (initial ? initial.id + '/edit/' : 'new/'),
-          { method: initial ? 'PUT' : 'POST', body })
+        const item = await apiRequest(path + (initial ? initial.id + '/' : ''),
+          { method: initial ? 'PATCH' : 'POST', body })
         setConfirmation(null)
         setSaved(item.id)
       } catch (failure) {
@@ -387,7 +387,7 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
       const body = new FormData()
       body.set('file', source); body.set('kind', kind); body.set('title', source.name.slice(0, 120))
       body.set('version', String(media.version))
-      return apiUpload(path + initial.id + '/assets/', body)
+      return apiUpload(path + initial.id + '/files/', body)
     }, control)
   }
 
@@ -431,7 +431,7 @@ function AnnouncementForm({ initial, initialAudience, refresh }) {
         onFiles={([source], control) => file('document', source, control)} />
       {media.assets.map((asset) => <div className="actions" key={asset.id}><Button href={asset.url} tone="quiet">{asset.title || asset.kind}</Button>
         <Button tone="danger" disabled={mediaDisabled} onClick={(event) => changeMedia(() =>
-          apiRequest(path + initial.id + '/assets/' + asset.id + '/?version=' + media.version, { method: 'DELETE' }),
+          apiRequest(path + initial.id + '/files/' + asset.id + '/?version=' + media.version, { method: 'DELETE' }),
         event.currentTarget)}>Remove</Button></div>)}
     </Card>}
     {confirmation && <ConfirmDialog title={confirmation.expansion ? 'Confirm audience expansion' : 'Confirm audience change'}

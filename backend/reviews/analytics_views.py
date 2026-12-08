@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from config.inputs import optional_id
+from config.pagination import page_links
 from zone_events.models import Event, EventStatus
 from zone_events.services import zone_timezone
 
@@ -37,7 +38,7 @@ class Rankings(APIView):
         count, rows, pinned = rank_rows(kind, query, search=params.get("search", ""), sort=params.get("sort", "rank"),
                                         offset=(page - 1) * 20, identities=own)
         return Response({"kind": kind, "count": count, "results": rows, "own": pinned[0] if pinned else None,
-                         "previous": page > 1, "next": page * 20 < count, "rank_scope": scope})
+                         **page_links(request, page, 20, count), "rank_scope": scope})
 
 
 class Options(APIView):
@@ -87,6 +88,13 @@ class Performance(APIView):
     permission_classes = [PortalAccess]
 
     def get(self, request):
+        if request.query_params.get("event_scope"):
+            if request.user.role != User.Role.ZONE:
+                raise NotFound()
+            return self.event_performance(request, optional_id(request.query_params["event_scope"], "event_scope"))
+        return self.performance(request)
+
+    def performance(self, request, *, dashboard=False):
         actor, params = request.user, request.query_params
         tz, now = zone_timezone(), timezone.now()
         values = filters(actor, params)
@@ -98,7 +106,6 @@ class Performance(APIView):
             raise ValidationError({"interval": "Select monthly or annual trends."})
         rows, points, assignments = datasets(actor, values, limits, scope)
         summary = submission_stats(rows)
-        dashboard = params.get("dashboard") == "1"
         zone = actor.role == User.Role.ZONE
         ranking_dates = {key: params.get(key) for key in ("from", "through")}
         current_scope = ranking_scope(values, ranking_dates, tz)
@@ -146,10 +153,7 @@ class Performance(APIView):
         return Response(result)
 
 
-class EventPerformance(APIView):
-    permission_classes = [ZoneAccess]
-
-    def get(self, request, pk):
+    def event_performance(self, request, pk):
         event = get_object_or_404(Event, pk=pk)
         result = {}
         now = timezone.now()

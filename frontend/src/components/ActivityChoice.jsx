@@ -31,7 +31,7 @@ export function ActivityChoice({ lookup, name, label, options, editor = false, v
       {...result.data} page={page} onChange={setPage} />}
   </>}>
       <option value="">{emptyLabel ?? (required ? 'Select a value' : editor ? 'Select or leave blank' : 'All')}</option>{extra}
-      {selected && selected !== 'general' && !visible.some((item) => String(item.id) === selected)
+      {selected && !['general', 'unassigned'].includes(selected) && !visible.some((item) => String(item.id) === selected)
         && <option value={selected}>{fallbackLabel || (picked?.id === selected && picked.name) || `Record #${selected}`}</option>}
       {visible.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
   </SearchableSelect>

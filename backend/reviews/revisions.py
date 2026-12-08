@@ -44,8 +44,8 @@ def evidence_record(activity, content, assets):
 
 
 def asset_data(item, activity_id):
-    base = "correction/media" if item.draft_id else "revisions/media"
-    url = f"/api/activities/{activity_id}/{base}/{item.pk}/download/"
+    source = "correction" if item.draft_id else "revision"
+    url = f"/api/activities/{activity_id}/files/{source}/{item.pk}/"
     return {
         "id": item.pk, "kind": item.kind, "title": item.title, "caption": item.caption,
         "display_order": item.display_order, "is_cover": item.is_cover, "original_size": item.original_size,

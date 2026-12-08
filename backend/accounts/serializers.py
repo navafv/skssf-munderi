@@ -21,7 +21,7 @@ class AccountOutput(serializers.ModelSerializer):
         model = User
         fields = (
             "id", "username", "email", "first_name", "last_name", "role",
-            "organization", "is_active", "is_staff", "must_change_password",
+            "organization", "is_staff", "must_change_password",
         )
 
     def get_organization(self, user):
@@ -38,7 +38,7 @@ class ManagedAccountOutput(AccountOutput):
     capabilities = serializers.SerializerMethodField()
 
     class Meta(AccountOutput.Meta):
-        fields = (*AccountOutput.Meta.fields, "capabilities")
+        fields = (*AccountOutput.Meta.fields, "is_active", "capabilities")
 
     def get_organization(self, user):
         return {**super().get_organization(user), **account_organization_access(user.organization)}
@@ -75,7 +75,7 @@ class AccountInput(serializers.Serializer):
     first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
     role = serializers.ChoiceField(choices=User.Role.choices)
-    organization_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+    organization_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
     is_active = serializers.BooleanField(required=False)
     temporary_password = serializers.RegexField(r"\A[A-Za-z0-9_-]{43}\Z", write_only=True,
                                                 trim_whitespace=False, required=False)

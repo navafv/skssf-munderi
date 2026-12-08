@@ -9,9 +9,7 @@ from accounts.models import AuditEvent, User
 from accounts.permissions import PortalAccess
 from activities.eligibility import pending_assignments
 from activities.models import Activity, PENDING_REVIEW, SubmissionStatus
-from organizations.models import ReportingYear, Wing
 from organizations.views import own_organization_identity, paginate
-from reviews.points import ledger_for, totals
 
 from .output import event_row
 from .services import visible_events, zone_timezone
@@ -61,25 +59,6 @@ def update_row(entry):
     return result
 
 
-class AssignedEventOptions(OrganizationEventView):
-    def get(self, request):
-        queryset = visible_events(request.user).order_by()
-        references = {
-            "wings": (Wing, "wing_id"), "years": (ReportingYear, "reporting_year_id"),
-        }
-        selected = request.query_params.get("filter", "")
-        if selected and selected not in references:
-            raise ValidationError({"filter": "Select a valid filter type."})
-        search = request.query_params.get("search", "").strip()[:150]
-        choices, more = {}, {}
-        for key, (model, field) in references.items():
-            if selected and key != selected:
-                continue
-            rows = list(model.objects.filter(pk__in=queryset.values(field), name__icontains=search)
-                        .order_by("name", "pk").values("id", "name")[:41])
-            choices[key] = rows[:40]
-            more[key] = len(rows) > 40
-        return Response({**choices, "more": more})
 
 
 class OrganizationDashboard(OrganizationEventView):
@@ -109,7 +88,6 @@ class OrganizationDashboard(OrganizationEventView):
             "next_deadlines": [event_row(event, tz=zone_key, now=now) for event in deadlines],
             "updates": [update_row(entry) for entry in public_updates(queryset)[:8]],
             "activities": activity_counts,
-            "points": totals(ledger_for(actor)),
         })
 
 

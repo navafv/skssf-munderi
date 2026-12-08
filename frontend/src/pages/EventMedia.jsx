@@ -51,7 +51,7 @@ export function EventMedia({ event, onChange }) {
   const { confirm, dialog } = useUnsaved(dirty)
   const editable = ['draft', 'published'].includes(event.status)
   const update = (key, value) => setDraft((current) => ({ ...current, [key]: value }))
-  const path = eventPath(event.id, 'assets/')
+  const path = eventPath(event.id, 'files/')
 
   useEffect(() => {
     if (!file || draft.kind === 'document') { setPreview(null); return }

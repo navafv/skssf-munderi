@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.account_views import locked_zone_actor
+from accounts.api import PortalResource
 from accounts.models import User
 from accounts.permissions import PortalAccess, ZoneAccess
 from activities.models import Activity, SubmissionStatus
@@ -93,9 +94,7 @@ def filtered_ledger(request):
     return rows
 
 
-class Ledger(APIView):
-    permission_classes = [PortalAccess]
-
+class Ledger(PortalResource):
     def get(self, request):
         rows = filtered_ledger(request)
         sort = request.query_params.get("sort", "-created_at")
@@ -118,6 +117,35 @@ class Ledger(APIView):
         response.data.update(summary=summary, organization=owner)
         return response
 
+    def post(self, request):
+        if request.query_params.get("preview") == "1":
+            return self.preview(request)
+        return self.commit(request)
+
+    def preview(self, request):
+        return preview_adjustment(request)
+
+    @transaction.atomic
+    def commit(self, request):
+        actor = locked_zone_actor(request.user)
+        supplied = ConfirmInput(data=request.data)
+        supplied.is_valid(raise_exception=True)
+        payload = confirmed_payload("reviews.points", actor, supplied.validated_data["token"])
+        original = payload["original"]
+        inputs = (ReversalInput if original is not None else AdjustmentInput)(data=payload["inputs"])
+        inputs.is_valid(raise_exception=True)
+        values = inputs.validated_data
+        fingerprint = fingerprint_for(inputs.data, original)
+        entry = already_posted(actor, values["request_key"], fingerprint)
+        if not entry:
+            plan = reversal_plan(original) if original is not None else adjustment_plan(values)
+            if str(organization_balance(plan)) != payload["balance"] or preview_dimensions(plan) != payload["dimensions"]:
+                raise DraftConflict("The balance or linked records changed. Preview this transaction again.")
+            entry = PointsTransaction.objects.create(**plan, reason=values["reason"], actor=actor,
+                                                     request_key=values["request_key"], request_fingerprint=fingerprint)
+            points_audit(actor, entry)
+        return Response({"posted": entry.pk, "reference": entry.reference})
+
 
 class Options(APIView):
     permission_classes = [PortalAccess]
@@ -135,7 +163,7 @@ class Options(APIView):
             raise ValidationError({"filter": "Select a valid choice type."})
         result, more = {}, {}
         for key, (model, field, label) in sources.items():
-            if selected and selected != key:
+            if selected and selected != key or editor and not selected and key in {"activities", "events"}:
                 continue
             rows = model.objects.all() if editor else model.objects.filter(pk__in=ledger.values(field))
             match = Q(**{f"{label}__icontains": search})
@@ -238,40 +266,8 @@ def preview_adjustment(request, original=None):
     })
 
 
-class AdjustmentPreview(APIView):
-    permission_classes = [ZoneAccess]
-
-    def post(self, request):
-        return preview_adjustment(request)
-
-
 class ReversalPreview(APIView):
     permission_classes = [ZoneAccess]
 
     def post(self, request, pk):
         return preview_adjustment(request, pk)
-
-
-class PostAdjustment(APIView):
-    permission_classes = [ZoneAccess]
-
-    @transaction.atomic
-    def post(self, request):
-        actor = locked_zone_actor(request.user)
-        supplied = ConfirmInput(data=request.data)
-        supplied.is_valid(raise_exception=True)
-        payload = confirmed_payload("reviews.points", actor, supplied.validated_data["token"])
-        original = payload["original"]
-        inputs = (ReversalInput if original is not None else AdjustmentInput)(data=payload["inputs"])
-        inputs.is_valid(raise_exception=True)
-        values = inputs.validated_data
-        fingerprint = fingerprint_for(inputs.data, original)
-        entry = already_posted(actor, values["request_key"], fingerprint)
-        if not entry:
-            plan = reversal_plan(original) if original is not None else adjustment_plan(values)
-            if str(organization_balance(plan)) != payload["balance"] or preview_dimensions(plan) != payload["dimensions"]:
-                raise DraftConflict("The balance or linked records changed. Preview this transaction again.")
-            entry = PointsTransaction.objects.create(**plan, reason=values["reason"], actor=actor,
-                                                     request_key=values["request_key"], request_fingerprint=fingerprint)
-            points_audit(actor, entry)
-        return Response({"posted": entry.pk, "reference": entry.reference})

@@ -16,12 +16,15 @@ from .models import ActiveAward, ReviewAction as Action, ReviewEntry
 from .scoring import calculate_points
 
 
+REVIEW_DECISIONS = {
+    Action.APPROVE: State.APPROVED,
+    Action.CORRECTION: State.CORRECTION_REQUESTED,
+    Action.REJECT: State.REJECTED,
+}
 TRANSITIONS = {
-    State.SUBMITTED: {Action.START: State.UNDER_REVIEW},
-    State.RESUBMITTED: {Action.START: State.UNDER_REVIEW},
-    State.UNDER_REVIEW: {
-        Action.APPROVE: State.APPROVED, Action.REJECT: State.REJECTED, Action.CORRECTION: State.CORRECTION_REQUESTED,
-    },
+    State.SUBMITTED: {**REVIEW_DECISIONS, Action.START: State.UNDER_REVIEW},
+    State.RESUBMITTED: {**REVIEW_DECISIONS, Action.START: State.UNDER_REVIEW},
+    State.UNDER_REVIEW: REVIEW_DECISIONS,
     State.APPROVED: {Action.REVERSE: State.UNDER_REVIEW},
 }
 
@@ -84,6 +87,12 @@ def confirmed_payload(scope, actor, token):
     if payload.pop("actor") != actor.pk or payload.pop("session") != actor.session_version:
         raise DraftConflict("Prepare a new preview from this account.")
     return payload
+
+
+def review_needs_preview(record, action):
+    return action == Action.REVERSE or (
+        action == Action.APPROVE and (record.scoring_snapshot or {}).get("source") != "reviewer_award"
+    )
 
 
 def review_plan(record, values):
